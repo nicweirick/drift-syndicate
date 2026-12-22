@@ -1,0 +1,1378 @@
+import * as THREE from 'three';
+import {
+  ActiveBuffs,
+  BoxCollider,
+  CarSpec,
+  FloatingPopupData,
+  HudSnapshot,
+  InputState,
+  MissionHudState,
+  PoliceHudState,
+  ROUNDABOUT_CENTER,
+  RadioState,
+  SaveData,
+  SpeechBubbleData,
+  VehicleState,
+} from '../types';
+import { CARS, getCarById } from '../data/cars';
+import { loadSave, saveProgress } from '../storage';
+import { WorldSystem } from '../world';
+import {
+  CarPhysics,
+  ChaseCamera,
+  DriftVFX,
+  PlayerCarHandle,
+  buildPlayerCar,
+  buildPoliceCar,
+} from '../vehicles';
+import {
+  CollectiblesManager,
+  MissionDefinition,
+  MissionManager,
+  MissionPoint,
+  PoliceManager,
+} from '../missions';
+import { AudioManager } from '../audio';
+import { UICallbacks, UISystem } from '../ui';
+
+const MAX_DT = 0.05;
+const MAX_POPUPS = 24;
+const SHADOW_HALF_EXTENT = 68;
+const SUN_OFFSET = new THREE.Vector3(-56, 94, 42);
+
+interface DriftDebugApi {
+  getState: () => {
+    mode: 'title' | 'playing';
+    paused: boolean;
+    garageOpen: boolean;
+    isMobile: boolean;
+    touchControlsVisible: boolean;
+    fps: number;
+    cash: number;
+    sessionCash: number;
+    bestDrift: number;
+    district: string;
+    districtLabel: string;
+    activeCarId: string;
+    activeCarName: string;
+    unlockedCars: string[];
+    completedMissions: string[];
+    vehicle: VehicleState;
+    mission: MissionHudState;
+    police: PoliceHudState;
+    radio: RadioState;
+    buffs: ActiveBuffs;
+    speechBubbleCount: number;
+    popupCount: number;
+    colliderCount: number;
+    inDriftZone: boolean;
+    onRoad: boolean;
+  };
+  startGame: () => void;
+  startMission: (id: string) => boolean;
+  getMissions: () => Array<{ id: string; title: string; type: string; reward: number }>;
+  setTouchControlsVisible: (visible: boolean) => void;
+}
+
+declare global {
+  interface Window {
+    __DRIFT_GAME__?: DriftDebugApi;
+  }
+}
+
+function parseHexNumber(hex: string, fallback = 0xffffff): number {
+  const cleaned = hex.replace('#', '');
+  const parsed = Number.parseInt(cleaned, 16);
+  return Number.isFinite(parsed) ? parsed : fallback;
+}
+
+function parseFixerQuote(rawQuote: string): { speaker: string; text: string } {
+  const idx = rawQuote.indexOf(':');
+  if (idx > 0 && idx < 24) {
+    const speaker = rawQuote.slice(0, idx).trim();
+    const text = rawQuote.slice(idx + 1).trim();
+    if (speaker.length > 0 && text.length > 0) {
+      return { speaker, text };
+    }
+  }
+  return { speaker: 'DISPATCH', text: rawQuote };
+}
+
+function createIdleVehicleSnapshot(src: VehicleState): VehicleState {
+  return {
+    ...src,
+    vx: 0,
+    vz: 0,
+    angularVel: 0,
+    speed: 0,
+    speedKmh: 0,
+    forwardSpeed: 0,
+    lateralSpeed: 0,
+    isDrifting: false,
+    isBoosting: false,
+    driftAngleDeg: 0,
+  };
+}
+
+const ZERO_POLICE_HUD: PoliceHudState = {
+  wantedStars: 0,
+  heatProgress: 0,
+  evading: false,
+  evadeProgress: 0,
+  bustedProgress: 0,
+  activeCops: 0,
+  closestCopDist: 999,
+};
+
+export class GameEngine {
+  private readonly container: HTMLElement;
+  private readonly renderer: THREE.WebGLRenderer;
+  private readonly scene: THREE.Scene;
+  private readonly sunLight: THREE.DirectionalLight;
+
+  private readonly world: WorldSystem;
+  private readonly colliders: BoxCollider[];
+  private readonly chaseCamera: ChaseCamera;
+  private readonly driftVfx: DriftVFX;
+  private readonly audio: AudioManager;
+  private readonly collectibles: CollectiblesManager;
+  private readonly police: PoliceManager;
+  private readonly missions: MissionManager;
+  private readonly ui: UISystem;
+
+  private save: SaveData;
+  private activeSpec: CarSpec;
+  private carPhysics: CarPhysics;
+  private playerCar: PlayerCarHandle;
+
+  private mode: 'title' | 'playing' = 'title';
+  private readonly isMobile: boolean;
+  private mutedForBackground = false;
+  private sessionCash = 0;
+  private lastDistrictId = '';
+  private suppressNextFailBanner = false;
+
+  private readonly input: InputState = {
+    throttle: false,
+    brake: false,
+    left: false,
+    right: false,
+    handbrake: false,
+    nitro: false,
+  };
+  private readonly mergedInput: InputState = {
+    throttle: false,
+    brake: false,
+    left: false,
+    right: false,
+    handbrake: false,
+    nitro: false,
+  };
+  private interactPressed = false;
+  private wasUiBlocking = true;
+
+  private popups: FloatingPopupData[] = [];
+  private popupSeq = 0;
+  private lastSpeechBubbles: SpeechBubbleData[] = [];
+  private lastPoliceHud: PoliceHudState = { ...ZERO_POLICE_HUD };
+  private lastMissionHud: MissionHudState = { active: false };
+  private lastBuffs: ActiveBuffs = { magnet: 0, shield: 0, doubleCash: 0 };
+  private lastMinimapCops: Array<{ x: number; z: number; heading: number }> = [];
+  private lastMinimapCollectibles: Array<{
+    x: number;
+    z: number;
+    kind: 'cash' | 'powerup';
+    color: string;
+  }> = [];
+
+  private width = 1280;
+  private height = 720;
+  private rafId: number | null = null;
+  private orientationResizeTimer: number | null = null;
+  private lastTimestamp = 0;
+  private smoothedFps = 60;
+  private disposed = false;
+
+  private readonly handleResizeBound: () => void;
+  private readonly handleOrientationChangeBound: () => void;
+  private readonly handleVisibilityChangeBound: () => void;
+  private readonly handleKeyDownBound: (e: KeyboardEvent) => void;
+  private readonly handleKeyUpBound: (e: KeyboardEvent) => void;
+  private readonly handleBlurBound: () => void;
+  private readonly handleGestureUnlockBound: () => void;
+
+  constructor(container: HTMLElement) {
+    this.container = container;
+    this.isMobile =
+      (typeof window !== 'undefined' &&
+        typeof window.matchMedia === 'function' &&
+        window.matchMedia('(pointer: coarse)').matches) ||
+      (typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0);
+
+    const vv = typeof window !== 'undefined' ? window.visualViewport : null;
+    this.width = Math.max(1, Math.round(container.clientWidth || vv?.width || window.innerWidth));
+    this.height = Math.max(1, Math.round(container.clientHeight || vv?.height || window.innerHeight));
+
+    // 1. Renderer — crisp cel colors, soft shadows, mobile-tuned DPR cap for locked 60fps
+    this.renderer = new THREE.WebGLRenderer({
+      antialias: true,
+      alpha: false,
+      powerPreference: 'high-performance',
+    });
+    const maxDpr = this.isMobile ? 1.5 : 2;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
+    this.renderer.setSize(this.width, this.height);
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.toneMapping = THREE.NoToneMapping;
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.domElement.className = 'game-canvas';
+    this.container.appendChild(this.renderer.domElement);
+
+    // 2. Scene & Stylized Cel Lighting (warm sunlit faces + cool blue-violet shadows)
+    this.scene = new THREE.Scene();
+    this.scene.background = new THREE.Color('#c9e1f6');
+    this.scene.fog = new THREE.Fog('#c9e1f6', 250, 490);
+
+    const hemiLight = new THREE.HemisphereLight(0xdceaff, 0x6779aa, 0.96);
+    this.scene.add(hemiLight);
+
+    const ambientFill = new THREE.AmbientLight(0xd6e0ff, 0.16);
+    this.scene.add(ambientFill);
+
+    const shadowRes = this.isMobile ? 1024 : 2048;
+    this.sunLight = new THREE.DirectionalLight(0xfff4e0, 1.52);
+    this.sunLight.castShadow = true;
+    this.sunLight.shadow.mapSize.set(shadowRes, shadowRes);
+    this.sunLight.shadow.camera.left = -SHADOW_HALF_EXTENT;
+    this.sunLight.shadow.camera.right = SHADOW_HALF_EXTENT;
+    this.sunLight.shadow.camera.top = SHADOW_HALF_EXTENT;
+    this.sunLight.shadow.camera.bottom = -SHADOW_HALF_EXTENT;
+    this.sunLight.shadow.camera.near = 10;
+    this.sunLight.shadow.camera.far = 260;
+    this.sunLight.shadow.bias = -0.0005;
+    this.sunLight.shadow.normalBias = 0.04;
+    this.scene.add(this.sunLight);
+    this.scene.add(this.sunLight.target);
+    this.updateShadowLight(ROUNDABOUT_CENTER.x, ROUNDABOUT_CENTER.z);
+
+    // 3. Load Save & Build World
+    this.save = loadSave();
+    this.activeSpec = getCarById(this.save.selectedCarId);
+
+    this.world = new WorldSystem(this.scene);
+    this.colliders = this.world.getColliders();
+    const spawn = this.world.getSpawnPoint();
+
+    // 4. Build Player Vehicle, Physics, VFX & Isometric Chase Camera
+    this.carPhysics = new CarPhysics(this.activeSpec, spawn.x, spawn.z, spawn.heading);
+    this.driftVfx = new DriftVFX(this.scene);
+    this.playerCar = this.spawnPlayerCarMesh(this.activeSpec);
+    this.playerCar.updateVisuals(this.carPhysics.getState(), 0.016);
+
+    this.chaseCamera = new ChaseCamera(this.width / this.height);
+    this.chaseCamera.snapTo(spawn.x, spawn.z);
+
+    // 5. Audio, Collectibles, Police & Missions
+    this.audio = new AudioManager();
+    this.collectibles = new CollectiblesManager(this.scene, this.colliders);
+    this.police = new PoliceManager(this.scene, () => buildPoliceCar());
+
+    this.missions = new MissionManager(
+      this.scene,
+      {
+        onMissionStart: (mission) => this.handleMissionStart(mission),
+        onMissionComplete: (mission, reward, timeRemaining) =>
+          this.handleMissionComplete(mission, reward, timeRemaining),
+        onMissionFail: (mission, reason) => this.handleMissionFail(mission, reason),
+        onCheckpointHit: (mission, index, total, point) =>
+          this.handleCheckpointHit(mission, index, total, point),
+        onRequestHeat: (stars, amount) => {
+          this.police.setMinStars(stars);
+          if (amount && amount > 0) {
+            this.police.addHeat(0, amount);
+          }
+        },
+      },
+      this.colliders
+    );
+
+    // 6. Arcade HUD, Floating Overlay, Minimap, Title & Garage Modals
+    const uiCallbacks: UICallbacks = {
+      onStartGame: () => this.startGame(),
+      onSelectCar: (carId) => this.selectCar(carId),
+      onBuyCar: (carId) => this.buyCar(carId),
+      onSelectColor: (carId, hex) => this.selectCarColor(carId, hex),
+      onPrevRadio: () => {
+        this.audio.unlock();
+        this.audio.prevStation();
+      },
+      onNextRadio: () => {
+        this.audio.unlock();
+        this.audio.nextStation();
+      },
+      onToggleMute: () => {
+        this.audio.unlock();
+        this.audio.toggleMute();
+      },
+      onStartMission: (missionId) => this.startMissionFromUI(missionId),
+      onCancelMission: () => {
+        this.audio.playUiClick();
+        this.missions.cancelMission();
+      },
+      onResetCar: () => this.resetCarToNearestRoad(),
+      onResume: () => {
+        this.audio.unlock();
+        this.audio.playUiClick();
+        if (this.ui.isGarageOpen()) {
+          this.ui.closeGarage();
+        }
+        if (this.ui.isPaused()) {
+          this.ui.setPaused(false);
+        }
+        this.resetInput();
+      },
+    };
+    this.ui = new UISystem(this.container, uiCallbacks);
+    this.ui.showTitleScreen();
+
+    // 7. Listeners & Debug Hook (including mobile orientation, visualViewport & iOS audio unlock)
+    this.handleResizeBound = () => this.onResize();
+    this.handleOrientationChangeBound = () => this.onOrientationChange();
+    this.handleVisibilityChangeBound = () => this.onVisibilityChange();
+    this.handleKeyDownBound = (e) => this.onKeyDown(e);
+    this.handleKeyUpBound = (e) => this.onKeyUp(e);
+    this.handleBlurBound = () => this.resetInput();
+    this.handleGestureUnlockBound = () => {
+      this.audio.unlock();
+    };
+
+    window.addEventListener('resize', this.handleResizeBound);
+    window.addEventListener('orientationchange', this.handleOrientationChangeBound);
+    window.visualViewport?.addEventListener('resize', this.handleResizeBound);
+    document.addEventListener('visibilitychange', this.handleVisibilityChangeBound);
+    window.addEventListener('keydown', this.handleKeyDownBound);
+    window.addEventListener('keyup', this.handleKeyUpBound);
+    window.addEventListener('blur', this.handleBlurBound);
+    window.addEventListener('pointerdown', this.handleGestureUnlockBound, { passive: true });
+    window.addEventListener('touchstart', this.handleGestureUnlockBound, { passive: true });
+
+    this.installDebugHook();
+    this.lastDistrictId = this.world.getDistrictAt(spawn.x, spawn.z).id;
+    this.lastMinimapCollectibles = this.collectibles.getMinimapMarkers();
+  }
+
+  public start(): void {
+    if (this.rafId !== null || this.disposed) return;
+    this.lastTimestamp = performance.now();
+    const tick = (now: number) => {
+      if (this.disposed) return;
+      if (document.hidden) {
+        this.lastTimestamp = now;
+        this.rafId = window.requestAnimationFrame(tick);
+        return;
+      }
+
+      const rawDt = (now - this.lastTimestamp) / 1000;
+      this.lastTimestamp = now;
+      const dt = Math.min(Math.max(Number.isFinite(rawDt) ? rawDt : 0.016, 0.0001), MAX_DT);
+
+      if (rawDt > 0.001 && rawDt < 0.5) {
+        this.smoothedFps = this.smoothedFps * 0.92 + (1 / rawDt) * 0.08;
+      }
+
+      this.update(dt);
+      this.rafId = window.requestAnimationFrame(tick);
+    };
+    this.rafId = window.requestAnimationFrame(tick);
+  }
+
+  public dispose(): void {
+    this.disposed = true;
+    if (this.rafId !== null) {
+      window.cancelAnimationFrame(this.rafId);
+      this.rafId = null;
+    }
+    if (this.orientationResizeTimer !== null) {
+      window.clearTimeout(this.orientationResizeTimer);
+      this.orientationResizeTimer = null;
+    }
+
+    window.removeEventListener('resize', this.handleResizeBound);
+    window.removeEventListener('orientationchange', this.handleOrientationChangeBound);
+    window.visualViewport?.removeEventListener('resize', this.handleResizeBound);
+    document.removeEventListener('visibilitychange', this.handleVisibilityChangeBound);
+    window.removeEventListener('keydown', this.handleKeyDownBound);
+    window.removeEventListener('keyup', this.handleKeyUpBound);
+    window.removeEventListener('blur', this.handleBlurBound);
+    window.removeEventListener('pointerdown', this.handleGestureUnlockBound);
+    window.removeEventListener('touchstart', this.handleGestureUnlockBound);
+
+    if (window.__DRIFT_GAME__) {
+      delete window.__DRIFT_GAME__;
+    }
+
+    this.scene.remove(this.playerCar.group);
+    this.playerCar.dispose();
+    this.driftVfx.dispose();
+    this.collectibles.dispose();
+    this.police.dispose();
+    this.missions.dispose();
+    this.audio.dispose();
+    this.ui.dispose();
+    this.renderer.dispose();
+    this.renderer.domElement.remove();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Lifecycle & Car Switching
+  // ---------------------------------------------------------------------------
+
+  private startGame(): void {
+    if (this.mode === 'playing') return;
+    this.mode = 'playing';
+    this.audio.unlock();
+    this.audio.setStation('synthwave');
+    this.audio.playUiClick();
+    this.ui.hideTitleScreen();
+    this.resetInput();
+
+    const v = this.carPhysics.getState();
+    this.chaseCamera.snapTo(v.x, v.z);
+    this.updateShadowLight(v.x, v.z);
+
+    const driftTip = this.ui.isTouchControlsVisible()
+      ? 'Welcome to Cherry Blossom Plaza! Hold DRIFT while steering to slide the pink ring or tap a glowing beacon.'
+      : 'Welcome to Cherry Blossom Plaza! Hold SPACE to slide the pink drift ring or hit a glowing beacon.';
+    this.ui.showFixerToast('SORA', driftTip, 5.5);
+  }
+
+  private spawnPlayerCarMesh(spec: CarSpec): PlayerCarHandle {
+    const paintHex = this.save.carColors[spec.id] ?? spec.defaultColor;
+    const handle = buildPlayerCar(spec, paintHex);
+    this.scene.add(handle.group);
+    const wheelOffsets = handle.getRearWheelOffsets();
+    this.driftVfx.setRearWheelOffsets(wheelOffsets.trackHalf, wheelOffsets.rearZ);
+    return handle;
+  }
+
+  private swapPlayerCar(spec: CarSpec): void {
+    this.activeSpec = spec;
+    this.carPhysics.setSpec(spec);
+
+    this.scene.remove(this.playerCar.group);
+    this.playerCar.dispose();
+    this.playerCar = this.spawnPlayerCarMesh(spec);
+    this.playerCar.updateVisuals(this.carPhysics.getState(), 0.016);
+  }
+
+  private selectCar(carId: string): void {
+    if (!this.save.unlockedCars.includes(carId)) return;
+    const spec = getCarById(carId);
+    this.save.selectedCarId = spec.id;
+    saveProgress(this.save);
+    this.swapPlayerCar(spec);
+    this.audio.unlock();
+    this.audio.playUiClick();
+
+    const v = this.carPhysics.getState();
+    this.driftVfx.spawnBurst(v.x, 1.3, v.z, 0x00d9ff, 14);
+  }
+
+  private buyCar(carId: string): void {
+    const spec = getCarById(carId);
+    if (this.save.unlockedCars.includes(spec.id)) {
+      this.selectCar(spec.id);
+      return;
+    }
+    if (this.save.cash < spec.price) {
+      this.audio.playUiClick();
+      return;
+    }
+
+    this.save.cash -= spec.price;
+    this.save.unlockedCars = [...this.save.unlockedCars, spec.id];
+    this.save.selectedCarId = spec.id;
+    saveProgress(this.save);
+
+    this.swapPlayerCar(spec);
+    this.audio.unlock();
+    this.audio.playMissionComplete();
+
+    const v = this.carPhysics.getState();
+    this.driftVfx.spawnBurst(v.x, 1.6, v.z, 0xffd23f, 22);
+    this.spawnPopup(`UNLOCKED ${spec.name.toUpperCase()}!`, v.x, 2.8, v.z, '#ffd23f', 1.25);
+  }
+
+  private selectCarColor(carId: string, hex: string): void {
+    this.save.carColors = {
+      ...this.save.carColors,
+      [carId]: hex,
+    };
+    saveProgress(this.save);
+
+    if (carId === this.activeSpec.id) {
+      this.playerCar.setColor(hex);
+    }
+    this.audio.unlock();
+    this.audio.playUiClick();
+  }
+
+  private startMissionFromUI(missionId: string): void {
+    this.audio.unlock();
+    this.audio.playUiClick();
+
+    if (this.ui.isGarageOpen()) {
+      this.ui.closeGarage();
+    }
+    if (this.ui.isPaused()) {
+      this.ui.setPaused(false);
+    }
+
+    const targetMission = this.missions.getAllMissions().find((m) => m.id === missionId);
+    if (targetMission) {
+      const v = this.carPhysics.getState();
+      const dist = Math.hypot(
+        v.x - targetMission.startPoint.x,
+        v.z - targetMission.startPoint.z
+      );
+
+      // When launching a distant mission from the Missions drawer, warp cleanly to its start point
+      if (dist > 45) {
+        const startX = targetMission.startPoint.x;
+        const startZ = targetMission.startPoint.z;
+        let heading = this.world.getNearestRoadPoint(startX, startZ).heading;
+        const firstTarget =
+          targetMission.checkpoints?.[0] ?? targetMission.safehousePoint ?? null;
+        if (firstTarget) {
+          heading = Math.atan2(firstTarget.x - startX, firstTarget.z - startZ);
+        }
+        this.carPhysics.reset(startX, startZ, heading);
+        this.driftVfx.reset();
+        this.playerCar.updateVisuals(this.carPhysics.getState(), 0.016);
+        this.chaseCamera.snapTo(startX, startZ);
+        this.updateShadowLight(startX, startZ);
+      }
+    }
+
+    this.missions.startMissionById(missionId);
+  }
+
+  private resetCarToNearestRoad(): void {
+    const v = this.carPhysics.getState();
+    const safe = this.world.getNearestRoadPoint(v.x, v.z);
+    this.carPhysics.reset(safe.x, safe.z, safe.heading);
+    this.driftVfx.reset();
+    this.playerCar.updateVisuals(this.carPhysics.getState(), 0.016);
+    this.chaseCamera.snapTo(safe.x, safe.z);
+    this.updateShadowLight(safe.x, safe.z);
+    this.resetInput();
+
+    if (this.ui.isPaused()) {
+      this.ui.setPaused(false);
+    }
+
+    this.audio.unlock();
+    this.audio.playUiClick();
+    this.spawnPopup('CAR RESET', safe.x, 2.2, safe.z, '#38bdf8', 1.05);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Mission Event Handlers
+  // ---------------------------------------------------------------------------
+
+  private handleMissionStart(mission: MissionDefinition): void {
+    this.audio.playMissionStart();
+    const { speaker, text } = parseFixerQuote(mission.fixerQuote);
+    this.ui.showFixerToast(speaker, text, 5.2);
+  }
+
+  private handleMissionComplete(
+    mission: MissionDefinition,
+    reward: number,
+    _timeRemaining: number
+  ): void {
+    const finalReward = Math.round(reward * this.collectibles.getCashMultiplier());
+    this.addCash(finalReward);
+
+    if (!this.save.completedMissions.includes(mission.id)) {
+      this.save.completedMissions = [...this.save.completedMissions, mission.id];
+      saveProgress(this.save);
+    }
+
+    this.audio.playMissionComplete();
+    this.triggerHaptic([20, 40, 30]);
+    const v = this.carPhysics.getState();
+    this.driftVfx.spawnBurst(v.x, 1.8, v.z, 0xffd23f, 26);
+    this.spawnPopup(
+      `+$${finalReward.toLocaleString()}`,
+      v.x,
+      3.0,
+      v.z,
+      '#ffd23f',
+      1.35
+    );
+    this.ui.showBanner(
+      'MISSION COMPLETE!',
+      `${mission.title.toUpperCase()} · +$${finalReward.toLocaleString()}`,
+      '#ffd23f',
+      3.6
+    );
+  }
+
+  private handleMissionFail(mission: MissionDefinition, reason: string): void {
+    if (this.suppressNextFailBanner) return;
+    if (reason.toLowerCase().includes('cancel')) return;
+
+    this.audio.playBusted();
+    this.ui.showBanner(
+      'MISSION FAILED',
+      `${mission.title.toUpperCase()} · ${reason.toUpperCase()}`,
+      '#ff4757',
+      3.0
+    );
+  }
+
+  private handleCheckpointHit(
+    _mission: MissionDefinition,
+    index: number,
+    total: number,
+    point: MissionPoint
+  ): void {
+    this.audio.playCash(true);
+    this.driftVfx.spawnBurst(point.x, 1.5, point.z, 0x00d9ff, 16);
+    this.spawnPopup(
+      `CHECKPOINT ${index + 1}/${total}`,
+      point.x,
+      2.6,
+      point.z,
+      '#00d9ff',
+      1.15
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // Main Simulation & Render Loop
+  // ---------------------------------------------------------------------------
+
+  private update(dt: number): void {
+    const isUiBlocking =
+      this.mode !== 'playing' || this.ui.isPaused() || this.ui.isGarageOpen();
+
+    if (isUiBlocking && !this.wasUiBlocking) {
+      this.resetInput();
+    }
+    this.wasUiBlocking = isUiBlocking;
+
+    if (this.mode === 'title') {
+      this.updateTitleMode(dt);
+      this.renderer.render(this.scene, this.chaseCamera.camera);
+      return;
+    }
+
+    if (isUiBlocking) {
+      // Keep radio & visuals cleanly alive while paused / browsing Garage
+      const idleVehicle = createIdleVehicleSnapshot(this.carPhysics.getState());
+      this.audio.update(dt, idleVehicle, ZERO_POLICE_HUD, this.activeSpec.tuning.enginePitch);
+      this.pushHudSnapshot();
+      this.renderer.render(this.scene, this.chaseCamera.camera);
+      return;
+    }
+
+    // 1. Physics Step (merge keyboard + mobile touch inputs)
+    const prevState = this.carPhysics.getState();
+    const inDriftZone = this.world.isInDriftZone(prevState.x, prevState.z);
+    const shieldActive = this.collectibles.isShieldActive();
+
+    const touchInput = this.ui.getTouchInput();
+    this.mergedInput.throttle = this.input.throttle || touchInput.throttle;
+    this.mergedInput.brake = this.input.brake || touchInput.brake;
+    this.mergedInput.left = this.input.left || touchInput.left;
+    this.mergedInput.right = this.input.right || touchInput.right;
+    this.mergedInput.handbrake = this.input.handbrake || touchInput.handbrake;
+    this.mergedInput.nitro = this.input.nitro || touchInput.nitro;
+
+    const phys = this.carPhysics.update(this.mergedInput, dt, this.colliders, {
+      inDriftZone,
+      shieldActive,
+    });
+    const vState = phys.state;
+
+    // 2. Player Mesh & Drift VFX
+    this.playerCar.updateVisuals(vState, dt);
+    this.driftVfx.update(vState, this.activeSpec.tuning.smokeStyle, dt);
+
+    if (phys.multiplierUp >= 3) {
+      const burstCol =
+        phys.multiplierUp >= 5 ? 0xffd23f : phys.multiplierUp >= 4 ? 0xff2e97 : 0xa855f7;
+      this.driftVfx.spawnBurst(vState.x, 1.1, vState.z, burstCol, 10);
+    }
+
+    // Wall collisions
+    if (phys.collisionIntensity > 0.12) {
+      this.audio.playCrash(phys.collisionIntensity);
+      this.chaseCamera.addShake(phys.collisionIntensity * 0.85);
+      if (phys.collisionIntensity > 0.45) {
+        this.triggerHaptic([30]);
+      }
+      if (phys.collisionPoint && phys.collisionNormal) {
+        this.driftVfx.spawnCollisionSparks(
+          phys.collisionPoint.x,
+          0.9,
+          phys.collisionPoint.z,
+          phys.collisionNormal.x,
+          phys.collisionNormal.z,
+          phys.collisionIntensity
+        );
+      }
+    }
+
+    if (phys.driftCancelled && phys.cancelledCash >= 25) {
+      this.spawnPopup('DRIFT LOST!', vState.x, 2.6, vState.z, '#ff4757', 1.05);
+    }
+
+    // Drift banking
+    let bankedDriftCash = 0;
+    if (phys.bankedCash > 0) {
+      const mult = this.collectibles.getCashMultiplier();
+      bankedDriftCash = Math.round(phys.bankedCash * mult);
+      this.addCash(bankedDriftCash);
+
+      if (bankedDriftCash > this.save.bestDrift) {
+        this.save.bestDrift = bankedDriftCash;
+        saveProgress(this.save);
+      }
+
+      this.audio.playDriftBank(phys.bankedMultiplier);
+      this.triggerHaptic([15]);
+      const bankBurstHex =
+        mult > 1 || phys.bankedMultiplier >= 5
+          ? 0xffd23f
+          : phys.bankedMultiplier >= 4
+            ? 0xff2e97
+            : 0x38bdf8;
+      this.driftVfx.spawnBurst(vState.x, 1.35, vState.z, bankBurstHex, 14);
+
+      const popupColor =
+        mult > 1 || phys.bankedMultiplier >= 4 ? '#ffd23f' : '#38bdf8';
+      const label =
+        mult > 1
+          ? `2X BANKED +$${bankedDriftCash.toLocaleString()}!`
+          : `BANKED +$${bankedDriftCash.toLocaleString()}!`;
+      this.spawnPopup(label, vState.x, 2.7, vState.z, popupColor, 1.25);
+    }
+
+    // 3. World Props, Pedestrians & Ambient Life
+    const worldRes = this.world.update(dt, {
+      x: vState.x,
+      z: vState.z,
+      vx: vState.vx,
+      vz: vState.vz,
+      speed: vState.speed,
+      isDrifting: vState.isDrifting,
+      driftAngleDeg: vState.driftAngleDeg,
+    });
+    this.lastSpeechBubbles = worldRes.speechBubbles;
+
+    if (worldRes.smashedCount > 0) {
+      const smashEarned = Math.round(
+        worldRes.smashCash * this.collectibles.getCashMultiplier()
+      );
+      if (smashEarned > 0) {
+        this.addCash(smashEarned);
+      }
+      this.audio.playSmash();
+      this.triggerHaptic([10]);
+      this.chaseCamera.addShake(Math.min(0.45, 0.16 * worldRes.smashedCount));
+      this.police.addHeat(0, 0.2 * worldRes.smashedCount);
+
+      for (const pos of worldRes.smashPositions) {
+        this.driftVfx.spawnBurst(pos.x, 0.85, pos.z, 0xff7b29, 9);
+      }
+      const firstPos = worldRes.smashPositions[0] ?? { x: vState.x, z: vState.z };
+      this.spawnPopup(`+$${smashEarned}`, firstPos.x, 1.9, firstPos.z, '#ffb703', 0.95);
+    }
+
+    // 4. Collectibles & Power-Ups
+    const collRes = this.collectibles.update(dt, vState.x, vState.z);
+    this.lastBuffs = collRes.buffs;
+    this.lastMinimapCollectibles = collRes.minimapMarkers;
+
+    if (collRes.cashCollected > 0) {
+      this.addCash(collRes.cashCollected);
+      this.audio.playCash(collRes.cashCollected >= 150);
+      for (const pos of collRes.cashPickupPositions) {
+        this.driftVfx.spawnBurst(pos.x, 1.2, pos.z, 0x22c55e, 10);
+      }
+    }
+
+    if (collRes.nitroAdded > 0) {
+      this.carPhysics.addNitro(collRes.nitroAdded);
+    }
+
+    if (collRes.heatClearedStars > 0) {
+      this.police.reduceHeat(collRes.heatClearedStars);
+    }
+
+    for (const pu of collRes.powerUpsCollected) {
+      this.audio.playPowerUp(pu.type);
+      this.driftVfx.spawnBurst(pu.x, 1.4, pu.z, parseHexNumber(pu.color, 0x00e5ff), 16);
+    }
+
+    if (collRes.popups.length > 0) {
+      for (const p of collRes.popups) {
+        this.pushPopup(p);
+      }
+    }
+
+    // 5. Police AI, Chases, Evasion & Busts
+    const policeRes = this.police.update(
+      dt,
+      {
+        x: vState.x,
+        z: vState.z,
+        vx: vState.vx,
+        vz: vState.vz,
+        heading: vState.heading,
+        speed: vState.speed,
+        speedKmh: vState.speedKmh,
+      },
+      this.colliders
+    );
+    this.lastPoliceHud = policeRes.hud;
+    this.lastMinimapCops = policeRes.cops;
+
+    if (policeRes.copBumpIntensity > 0) {
+      this.carPhysics.applyImpulse(policeRes.playerPushX, policeRes.playerPushZ);
+      this.audio.playCrash(Math.max(0.35, policeRes.copBumpIntensity));
+      this.chaseCamera.addShake(Math.max(0.38, policeRes.copBumpIntensity * 0.9));
+      if (policeRes.copBumpIntensity > 0.35) {
+        this.triggerHaptic([30]);
+      }
+      if (policeRes.bumpPoint) {
+        this.driftVfx.spawnCollisionSparks(
+          policeRes.bumpPoint.x,
+          1.0,
+          policeRes.bumpPoint.z,
+          policeRes.playerPushX,
+          policeRes.playerPushZ,
+          policeRes.copBumpIntensity
+        );
+      }
+    }
+
+    if (policeRes.escaped && policeRes.escapeBonus > 0) {
+      const bonus = Math.round(
+        policeRes.escapeBonus * this.collectibles.getCashMultiplier()
+      );
+      this.addCash(bonus);
+      this.audio.playMissionComplete();
+      this.driftVfx.spawnBurst(vState.x, 1.6, vState.z, 0x22c55e, 20);
+      this.spawnPopup(`+$${bonus.toLocaleString()}`, vState.x, 2.8, vState.z, '#22c55e', 1.3);
+      this.ui.showBanner(
+        'CLEAN GETAWAY!',
+        `ESCAPED ${policeRes.escapedStars}★ HEAT · +$${bonus.toLocaleString()}`,
+        '#22c55e',
+        3.2
+      );
+    }
+
+    // 6. Missions Update (runs before bust clears heat so active mission fails cleanly)
+    const interact = this.interactPressed;
+    this.interactPressed = false;
+
+    if (policeRes.busted) {
+      this.suppressNextFailBanner = true;
+    }
+
+    this.lastMissionHud = this.missions.update(dt, {
+      playerX: vState.x,
+      playerZ: vState.z,
+      playerHeading: vState.heading,
+      playerSpeedKmh: vState.speedKmh,
+      wantedStars: policeRes.hud.wantedStars,
+      interactPressed: interact,
+      bankedDriftCash,
+      smashedCount: worldRes.smashedCount,
+      busted: policeRes.busted,
+      completedIds: this.save.completedMissions,
+    });
+
+    this.suppressNextFailBanner = false;
+
+    // Handle Busted after mission manager processes the bust flag
+    if (policeRes.busted) {
+      this.handleBusted(vState.x, vState.z);
+    }
+
+    // 7. Camera, Shadow Light, Audio, Popups & HUD
+    const finalState = this.carPhysics.getState();
+    this.chaseCamera.update(finalState, dt);
+    this.updateShadowLight(finalState.x, finalState.z);
+    this.audio.update(dt, finalState, this.lastPoliceHud, this.activeSpec.tuning.enginePitch);
+    this.updatePopups(dt);
+
+    // Track district transitions
+    const district = this.world.getDistrictAt(finalState.x, finalState.z);
+    if (district.id !== this.lastDistrictId) {
+      this.lastDistrictId = district.id;
+    }
+
+    this.pushHudSnapshot();
+    this.renderer.render(this.scene, this.chaseCamera.camera);
+  }
+
+  private updateTitleMode(dt: number): void {
+    const v = this.carPhysics.getState();
+    this.world.update(dt, {
+      x: v.x,
+      z: v.z,
+      vx: 0,
+      vz: 0,
+      speed: 0,
+      isDrifting: false,
+      driftAngleDeg: 0,
+    });
+    this.collectibles.update(dt, 99999, 99999);
+    this.chaseCamera.updateTitleOrbit(dt, ROUNDABOUT_CENTER.x, ROUNDABOUT_CENTER.z);
+    this.updateShadowLight(ROUNDABOUT_CENTER.x, ROUNDABOUT_CENTER.z);
+
+    const idleVehicle = createIdleVehicleSnapshot(v);
+    this.audio.update(dt, idleVehicle, ZERO_POLICE_HUD, this.activeSpec.tuning.enginePitch);
+    this.pushHudSnapshot();
+  }
+
+  private handleBusted(x: number, z: number): void {
+    const bail = Math.min(150, this.save.cash);
+    if (bail > 0) {
+      this.save.cash = Math.max(0, this.save.cash - bail);
+      saveProgress(this.save);
+    }
+
+    this.audio.playBusted();
+    this.police.clearHeat();
+    this.lastPoliceHud = this.police.getHudState();
+    this.lastMinimapCops = [];
+
+    const safe = this.world.getNearestRoadPoint(x, z);
+    this.carPhysics.reset(safe.x, safe.z, safe.heading);
+    this.driftVfx.reset();
+    this.playerCar.updateVisuals(this.carPhysics.getState(), 0.016);
+    this.chaseCamera.snapTo(safe.x, safe.z);
+    this.updateShadowLight(safe.x, safe.z);
+    this.resetInput();
+
+    this.ui.showBanner(
+      'BUSTED!',
+      bail > 0
+        ? `PAID $${bail} BAIL · HEAT CLEARED`
+        : 'RELEASED WITH A WARNING · HEAT CLEARED',
+      '#ef4444',
+      3.4
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // HUD Snapshot, Popups & Lighting Helpers
+  // ---------------------------------------------------------------------------
+
+  private pushHudSnapshot(): void {
+    const vState = this.carPhysics.getState();
+    const district = this.world.getDistrictAt(vState.x, vState.z);
+    const minimapStatic = this.world.getMinimapStaticData();
+    const beacons = this.missions.getMinimapBeacons(this.save.completedMissions);
+    const activeTarget = this.missions.getActiveTarget();
+    const radioState = this.audio.getRadioState();
+
+    const nearBeacon =
+      !this.lastMissionHud.active &&
+      this.lastMissionHud.nearestBeacon &&
+      this.lastMissionHud.nearestBeacon.dist < 20
+        ? this.lastMissionHud.nearestBeacon
+        : null;
+
+    const promptPrefix = this.ui.isTouchControlsVisible() ? 'TAP' : 'PRESS [F]';
+    const nearbyMissionPrompt = nearBeacon
+      ? `${promptPrefix} — ${nearBeacon.title.toUpperCase()} ($${nearBeacon.reward.toLocaleString()})`
+      : null;
+
+    const snapshot: HudSnapshot = {
+      vehicle: vState,
+      cash: this.save.cash,
+      sessionCash: this.sessionCash,
+      bestDrift: this.save.bestDrift,
+      district: district.id,
+      districtLabel: district.label,
+      mission: this.lastMissionHud,
+      police: this.lastPoliceHud,
+      radio: radioState,
+      buffs: this.lastBuffs,
+      activeCarName: this.activeSpec.name,
+      minimap: {
+        roads: minimapStatic.roads,
+        roundabouts: minimapStatic.roundabouts,
+        waterZones: minimapStatic.waterZones,
+        player: {
+          x: vState.x,
+          z: vState.z,
+          heading: vState.heading,
+        },
+        beacons,
+        activeTarget,
+        cops: this.lastMinimapCops,
+        collectibles: this.lastMinimapCollectibles,
+      },
+      speechBubbles: this.lastSpeechBubbles,
+      popups: this.popups,
+      nearbyMissionPrompt,
+    };
+
+    const availableMissions = this.missions.getMissionListForUI(
+      this.save.completedMissions
+    );
+
+    this.ui.update(
+      snapshot,
+      this.chaseCamera.camera,
+      this.width,
+      this.height,
+      availableMissions,
+      this.save,
+      CARS
+    );
+  }
+
+  private addCash(amount: number): void {
+    const clean = Math.floor(amount);
+    if (clean <= 0) return;
+    this.save.cash += clean;
+    this.save.totalEarned += clean;
+    this.sessionCash += clean;
+    saveProgress(this.save);
+  }
+
+  private spawnPopup(
+    text: string,
+    x: number,
+    y: number,
+    z: number,
+    color: string,
+    scale = 1
+  ): void {
+    this.pushPopup({
+      id: `pop-${++this.popupSeq}`,
+      text,
+      x,
+      y,
+      z,
+      color,
+      scale,
+      age: 0,
+      duration: 1.45,
+    });
+  }
+
+  private pushPopup(popup: FloatingPopupData): void {
+    this.popups.push(popup);
+    if (this.popups.length > MAX_POPUPS) {
+      this.popups.splice(0, this.popups.length - MAX_POPUPS);
+    }
+  }
+
+  private updatePopups(dt: number): void {
+    let writeIdx = 0;
+    for (let i = 0; i < this.popups.length; i++) {
+      const p = this.popups[i];
+      p.age += dt;
+      if (p.age < p.duration) {
+        this.popups[writeIdx++] = p;
+      }
+    }
+    this.popups.length = writeIdx;
+  }
+
+  private updateShadowLight(focusX: number, focusZ: number): void {
+    // Texel-snap shadow frustum center to eliminate shadow edge crawl while driving
+    const snap = 2.0;
+    const sx = Math.round(focusX / snap) * snap;
+    const sz = Math.round(focusZ / snap) * snap;
+
+    this.sunLight.target.position.set(sx, 0, sz);
+    this.sunLight.position.set(sx + SUN_OFFSET.x, SUN_OFFSET.y, sz + SUN_OFFSET.z);
+    this.sunLight.target.updateMatrixWorld();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Input & Window Events
+  // ---------------------------------------------------------------------------
+
+  private resetInput(): void {
+    this.input.throttle = false;
+    this.input.brake = false;
+    this.input.left = false;
+    this.input.right = false;
+    this.input.handbrake = false;
+    this.input.nitro = false;
+    this.interactPressed = false;
+  }
+
+  private onKeyDown(e: KeyboardEvent): void {
+    const code = e.code;
+
+    // Prevent browser scrolling on game keys
+    if (
+      code === 'Space' ||
+      code === 'ArrowUp' ||
+      code === 'ArrowDown' ||
+      code === 'ArrowLeft' ||
+      code === 'ArrowRight'
+    ) {
+      e.preventDefault();
+    }
+
+    if (this.mode === 'title') {
+      if (!e.repeat && (code === 'Enter' || code === 'Space')) {
+        this.startGame();
+      } else if (!e.repeat && code === 'KeyM') {
+        this.audio.unlock();
+        this.audio.toggleMute();
+      }
+      return;
+    }
+
+    this.audio.unlock();
+
+    // Non-repeating action hotkeys
+    if (!e.repeat) {
+      if (code === 'Escape' || code === 'KeyP') {
+        if (this.ui.isGarageOpen()) {
+          this.ui.closeGarage();
+          this.audio.playUiClick();
+          this.resetInput();
+        } else {
+          const nextPaused = !this.ui.isPaused();
+          this.ui.setPaused(nextPaused);
+          this.audio.playUiClick();
+          if (nextPaused) this.resetInput();
+        }
+        return;
+      }
+
+      if (code === 'KeyG') {
+        if (this.ui.isGarageOpen()) {
+          this.ui.closeGarage();
+          this.audio.playUiClick();
+        } else {
+          if (this.ui.isPaused()) {
+            this.ui.setPaused(false);
+          }
+          this.resetInput();
+          this.ui.openGarage(this.save, CARS);
+          this.audio.playUiClick();
+        }
+        return;
+      }
+
+      if (code === 'KeyM') {
+        this.audio.toggleMute();
+        return;
+      }
+
+      if (code === 'KeyQ') {
+        this.audio.prevStation();
+        return;
+      }
+
+      if (code === 'KeyE') {
+        this.audio.nextStation();
+        return;
+      }
+
+      if (!this.ui.isPaused() && !this.ui.isGarageOpen()) {
+        if (code === 'KeyF') {
+          this.interactPressed = true;
+          return;
+        }
+        if (code === 'KeyR') {
+          this.resetCarToNearestRoad();
+          return;
+        }
+      }
+    }
+
+    // Driving controls (ignored while modal open)
+    if (this.ui.isPaused() || this.ui.isGarageOpen()) return;
+
+    switch (code) {
+      case 'KeyW':
+      case 'ArrowUp':
+        this.input.throttle = true;
+        break;
+      case 'KeyS':
+      case 'ArrowDown':
+        this.input.brake = true;
+        break;
+      case 'KeyA':
+      case 'ArrowLeft':
+        this.input.left = true;
+        break;
+      case 'KeyD':
+      case 'ArrowRight':
+        this.input.right = true;
+        break;
+      case 'Space':
+        this.input.handbrake = true;
+        break;
+      case 'ShiftLeft':
+      case 'ShiftRight':
+        this.input.nitro = true;
+        break;
+    }
+  }
+
+  private onKeyUp(e: KeyboardEvent): void {
+    switch (e.code) {
+      case 'KeyW':
+      case 'ArrowUp':
+        this.input.throttle = false;
+        break;
+      case 'KeyS':
+      case 'ArrowDown':
+        this.input.brake = false;
+        break;
+      case 'KeyA':
+      case 'ArrowLeft':
+        this.input.left = false;
+        break;
+      case 'KeyD':
+      case 'ArrowRight':
+        this.input.right = false;
+        break;
+      case 'Space':
+        this.input.handbrake = false;
+        break;
+      case 'ShiftLeft':
+      case 'ShiftRight':
+        this.input.nitro = false;
+        break;
+    }
+  }
+
+  private onResize(): void {
+    const vv = typeof window !== 'undefined' ? window.visualViewport : null;
+    const rawW = this.container.clientWidth || vv?.width || window.innerWidth;
+    const rawH = this.container.clientHeight || vv?.height || window.innerHeight;
+    this.width = Math.max(1, Math.round(rawW));
+    this.height = Math.max(1, Math.round(rawH));
+
+    const maxDpr = this.isMobile ? 1.5 : 2;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
+    this.renderer.setSize(this.width, this.height);
+    this.chaseCamera.resize(this.width, this.height);
+  }
+
+  private onOrientationChange(): void {
+    this.onResize();
+    if (this.orientationResizeTimer !== null) {
+      window.clearTimeout(this.orientationResizeTimer);
+    }
+    this.orientationResizeTimer = window.setTimeout(() => {
+      this.orientationResizeTimer = null;
+      if (!this.disposed) {
+        this.onResize();
+      }
+    }, 140);
+  }
+
+  private onVisibilityChange(): void {
+    if (document.hidden) {
+      this.resetInput();
+      if (!this.audio.isMuted()) {
+        this.audio.toggleMute();
+        this.mutedForBackground = true;
+      }
+      return;
+    }
+
+    // Clamp dt cleanly on return from background app switch
+    this.lastTimestamp = performance.now();
+    if (this.mutedForBackground) {
+      this.mutedForBackground = false;
+      if (this.audio.isMuted()) {
+        this.audio.toggleMute();
+      }
+    }
+    if (this.mode === 'playing') {
+      this.audio.unlock();
+    }
+    this.onResize();
+  }
+
+  private triggerHaptic(pattern: number | number[]): void {
+    try {
+      if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+        navigator.vibrate(pattern);
+      }
+    } catch {
+      // Ignore unsupported or restricted haptics gracefully
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Read-Only QA / Debug Hook
+  // ---------------------------------------------------------------------------
+
+  private installDebugHook(): void {
+    window.__DRIFT_GAME__ = {
+      getState: () => {
+        const v = this.carPhysics.getState();
+        const district = this.world.getDistrictAt(v.x, v.z);
+        return {
+          mode: this.mode,
+          paused: this.ui.isPaused(),
+          garageOpen: this.ui.isGarageOpen(),
+          isMobile: this.isMobile,
+          touchControlsVisible: this.ui.isTouchControlsVisible(),
+          fps: Math.round(this.smoothedFps),
+          cash: this.save.cash,
+          sessionCash: this.sessionCash,
+          bestDrift: this.save.bestDrift,
+          district: district.id,
+          districtLabel: district.label,
+          activeCarId: this.activeSpec.id,
+          activeCarName: this.activeSpec.name,
+          unlockedCars: [...this.save.unlockedCars],
+          completedMissions: [...this.save.completedMissions],
+          vehicle: { ...v },
+          mission: { ...this.lastMissionHud },
+          police: { ...this.lastPoliceHud },
+          radio: this.audio.getRadioState(),
+          buffs: { ...this.lastBuffs },
+          speechBubbleCount: this.lastSpeechBubbles.length,
+          popupCount: this.popups.length,
+          colliderCount: this.colliders.length,
+          inDriftZone: this.world.isInDriftZone(v.x, v.z),
+          onRoad: this.world.isOnRoad(v.x, v.z),
+        };
+      },
+      startGame: () => this.startGame(),
+      startMission: (id: string) => {
+        if (this.mode !== 'playing') {
+          this.startGame();
+        }
+        this.startMissionFromUI(id);
+        return this.missions.isActive();
+      },
+      getMissions: () =>
+        this.missions.getAllMissions().map((m) => ({
+          id: m.id,
+          title: m.title,
+          type: m.type,
+          reward: m.reward,
+        })),
+      setTouchControlsVisible: (visible: boolean) => {
+        this.ui.setTouchControlsVisible(visible);
+      },
+    };
+  }
+}

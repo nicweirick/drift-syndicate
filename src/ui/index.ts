@@ -1,0 +1,250 @@
+import * as THREE from 'three';
+import type { CarSpec, HudSnapshot, InputState, SaveData } from '../types';
+import { FloatingOverlay } from './FloatingOverlay';
+import { GarageModal, type AvailableMissionItem } from './GarageModal';
+import { HudController } from './HudController';
+import { TouchControls } from './TouchControls';
+import './styles.css';
+
+export interface UICallbacks {
+  onStartGame: () => void;
+  onSelectCar: (carId: string) => void;
+  onBuyCar: (carId: string) => void;
+  onSelectColor: (carId: string, hex: string) => void;
+  onPrevRadio: () => void;
+  onNextRadio: () => void;
+  onToggleMute: () => void;
+  onStartMission: (missionId: string) => void;
+  onCancelMission: () => void;
+  onResetCar: () => void;
+  onResume: () => void;
+}
+
+const EMPTY_TOUCH_INPUT: InputState = {
+  throttle: false,
+  brake: false,
+  left: false,
+  right: false,
+  handbrake: false,
+  nitro: false,
+};
+
+export class UISystem {
+  private readonly root: HTMLDivElement;
+  private readonly floating: FloatingOverlay;
+  private readonly hud: HudController;
+  private readonly touchControls: TouchControls;
+  private readonly modals: GarageModal;
+
+  private lastSave: SaveData | null = null;
+  private lastCars: CarSpec[] = [];
+  private titleVisible = false;
+
+  constructor(container: HTMLElement, callbacks: UICallbacks) {
+    this.root = document.createElement('div');
+    this.root.className = 'ds-ui-root';
+    container.appendChild(this.root);
+
+    this.floating = new FloatingOverlay(this.root);
+
+    this.hud = new HudController(this.root, {
+      onPrevRadio: callbacks.onPrevRadio,
+      onNextRadio: callbacks.onNextRadio,
+      onToggleMute: callbacks.onToggleMute,
+      onStartMission: callbacks.onStartMission,
+      onCancelMission: callbacks.onCancelMission,
+      onOpenGarage: () => {
+        if (this.lastSave && this.lastCars.length > 0) {
+          this.openGarage(this.lastSave, this.lastCars);
+        }
+      },
+      onToggleMissions: () => {
+        const isOpen = this.modals.toggleMissionsDrawer();
+        this.hud.setMissionsButtonActive(isOpen);
+        this.syncTouchState();
+      },
+      onToggleHelp: () => {
+        if (this.modals.isPaused()) {
+          this.setPaused(false);
+          callbacks.onResume();
+        } else {
+          this.setPaused(true);
+        }
+      },
+    });
+
+    this.touchControls = new TouchControls(this.root, (actuallyVisible) => {
+      this.root.classList.toggle('ds-touch-active', actuallyVisible);
+    });
+
+    this.modals = new GarageModal(this.root, {
+      onStartGame: callbacks.onStartGame,
+      onSelectCar: callbacks.onSelectCar,
+      onBuyCar: callbacks.onBuyCar,
+      onSelectColor: callbacks.onSelectColor,
+      onStartMission: (missionId) => {
+        this.hud.setMissionsButtonActive(false);
+        this.syncTouchState();
+        callbacks.onStartMission(missionId);
+      },
+      onCancelMission: callbacks.onCancelMission,
+      onResetCar: callbacks.onResetCar,
+      onResume: () => {
+        this.setPaused(false);
+        callbacks.onResume();
+      },
+      onCloseGarage: () => {
+        this.syncTouchState();
+        callbacks.onResume();
+      },
+      onOpenGarageFromPause: () => {
+        if (this.lastSave && this.lastCars.length > 0) {
+          this.openGarage(this.lastSave, this.lastCars);
+        }
+      },
+    });
+
+    this.syncTouchState();
+  }
+
+  private syncTouchState(): void {
+    const enabled = this.touchControls.isEnabled();
+    this.root.classList.toggle('ds-touch-enabled', enabled);
+    this.hud.setTouchMode(enabled);
+
+    const blocked =
+      this.titleVisible ||
+      this.modals.isGarageOpen() ||
+      this.modals.isPaused() ||
+      this.modals.isMissionsDrawerOpen();
+
+    this.touchControls.setSuppressed(blocked);
+  }
+
+  public getTouchInput(): InputState {
+    if (
+      this.titleVisible ||
+      this.modals.isGarageOpen() ||
+      this.modals.isPaused() ||
+      this.modals.isMissionsDrawerOpen()
+    ) {
+      return { ...EMPTY_TOUCH_INPUT };
+    }
+    return this.touchControls.getInput();
+  }
+
+  public setTouchControlsVisible(visible: boolean): void {
+    this.touchControls.setVisible(visible);
+    this.syncTouchState();
+  }
+
+  public isTouchControlsVisible(): boolean {
+    return this.touchControls.isVisible();
+  }
+
+  public update(
+    snapshot: HudSnapshot,
+    camera: THREE.Camera,
+    width: number,
+    height: number,
+    availableMissions: AvailableMissionItem[],
+    save: SaveData,
+    cars: CarSpec[]
+  ): void {
+    this.lastSave = save;
+    this.lastCars = cars;
+    this.syncTouchState();
+
+    if (!this.titleVisible) {
+      this.floating.update(snapshot, camera, width, height);
+      const completedCount = availableMissions.reduce(
+        (acc, m) => acc + (m.completed ? 1 : 0),
+        0
+      );
+      this.hud.update(snapshot, availableMissions.length, completedCount, save, cars);
+      this.modals.syncGarage(save, cars);
+      this.modals.syncMissions(
+        availableMissions,
+        snapshot.mission.active ? snapshot.mission.id : undefined
+      );
+      this.hud.setMissionsButtonActive(this.modals.isMissionsDrawerOpen());
+    }
+  }
+
+  public showTitleScreen(): void {
+    this.titleVisible = true;
+    this.floating.setVisible(false);
+    this.hud.setVisible(false);
+    this.modals.closeGarage();
+    this.modals.closeMissionsDrawer();
+    this.modals.setPaused(false);
+    this.modals.showTitleScreen();
+    this.syncTouchState();
+  }
+
+  public hideTitleScreen(): void {
+    this.titleVisible = false;
+    this.modals.hideTitleScreen();
+    this.floating.setVisible(true);
+    this.hud.setVisible(true);
+    this.syncTouchState();
+  }
+
+  public openGarage(save: SaveData, cars: CarSpec[]): void {
+    this.lastSave = save;
+    this.lastCars = cars;
+    this.hud.setMissionsButtonActive(false);
+    this.modals.openGarage(save, cars);
+    this.syncTouchState();
+  }
+
+  public closeGarage(): void {
+    this.modals.closeGarage();
+    this.syncTouchState();
+  }
+
+  public isGarageOpen(): boolean {
+    return this.modals.isGarageOpen();
+  }
+
+  public setPaused(paused: boolean): void {
+    this.hud.setMissionsButtonActive(false);
+    this.modals.setPaused(paused);
+    this.syncTouchState();
+  }
+
+  public isPaused(): boolean {
+    return this.modals.isPaused();
+  }
+
+  public showBanner(
+    title: string,
+    subtitle: string,
+    color: string,
+    durationSec?: number
+  ): void {
+    this.hud.showBanner(title, subtitle, color, durationSec);
+  }
+
+  public showFixerToast(
+    speaker: string,
+    text: string,
+    durationSec?: number
+  ): void {
+    this.hud.showFixerToast(speaker, text, durationSec);
+  }
+
+  public dispose(): void {
+    this.touchControls.dispose();
+    this.floating.dispose();
+    this.hud.dispose();
+    this.modals.dispose();
+    this.root.remove();
+  }
+}
+
+export { FloatingOverlay } from './FloatingOverlay';
+export { GarageModal, type AvailableMissionItem } from './GarageModal';
+export { HudController } from './HudController';
+export { MinimapRenderer } from './MinimapRenderer';
+export { TouchControls } from './TouchControls';

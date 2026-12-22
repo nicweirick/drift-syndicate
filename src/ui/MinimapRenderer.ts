@@ -1,0 +1,414 @@
+import { WORLD_HALF_SIZE, type MinimapData } from '../types';
+
+const MAP_CSS_SIZE = 176;
+const WORLD_SPAN = WORLD_HALF_SIZE * 2;
+
+export class MinimapRenderer {
+  public readonly canvas: HTMLCanvasElement;
+  private readonly ctx: CanvasRenderingContext2D;
+  private readonly staticCanvas: HTMLCanvasElement;
+  private readonly staticCtx: CanvasRenderingContext2D;
+  private readonly dpr: number;
+  private staticSignature = '';
+
+  constructor() {
+    this.dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+    this.canvas = document.createElement('canvas');
+    this.canvas.className = 'ds-minimap-canvas';
+    this.canvas.width = Math.round(MAP_CSS_SIZE * this.dpr);
+    this.canvas.height = Math.round(MAP_CSS_SIZE * this.dpr);
+
+    const ctx = this.canvas.getContext('2d');
+    if (!ctx) {
+      throw new Error('Failed to create 2D context for MinimapRenderer');
+    }
+    this.ctx = ctx;
+
+    this.staticCanvas = document.createElement('canvas');
+    this.staticCanvas.width = this.canvas.width;
+    this.staticCanvas.height = this.canvas.height;
+
+    const staticCtx = this.staticCanvas.getContext('2d');
+    if (!staticCtx) {
+      throw new Error('Failed to create offscreen 2D context for MinimapRenderer');
+    }
+    this.staticCtx = staticCtx;
+  }
+
+  private worldToMap(v: number): number {
+    return ((v + WORLD_HALF_SIZE) / WORLD_SPAN) * MAP_CSS_SIZE;
+  }
+
+  private worldScale(len: number): number {
+    return (len / WORLD_SPAN) * MAP_CSS_SIZE;
+  }
+
+  private buildStaticLayer(data: MinimapData): void {
+    const ctx = this.staticCtx;
+    const size = MAP_CSS_SIZE;
+    const half = size * 0.5;
+
+    ctx.save();
+    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    ctx.clearRect(0, 0, size, size);
+
+    // 1. Four color-coded district quadrants
+    // NW (x < 0, z < 0): Downtown
+    ctx.fillStyle = '#3b4459';
+    ctx.fillRect(0, 0, half, half);
+
+    // NE (x >= 0, z < 0): Cherry Blossom Plaza
+    ctx.fillStyle = '#4e5d52';
+    ctx.fillRect(half, 0, half, half);
+    // Subtle sakura blush radial glow around Sakura Plaza quadrant
+    const sakuraGrad = ctx.createRadialGradient(
+      this.worldToMap(180),
+      this.worldToMap(-180),
+      4,
+      this.worldToMap(180),
+      this.worldToMap(-180),
+      46
+    );
+    sakuraGrad.addColorStop(0, 'rgba(255, 132, 178, 0.32)');
+    sakuraGrad.addColorStop(1, 'rgba(255, 132, 178, 0)');
+    ctx.fillStyle = sakuraGrad;
+    ctx.fillRect(half, 0, half, half);
+
+    // SW (x < 0, z >= 0): Coastal Highway
+    ctx.fillStyle = '#6f6c4f';
+    ctx.fillRect(0, half, half, half);
+
+    // SE (x >= 0, z >= 0): Industrial Docks
+    ctx.fillStyle = '#464d57';
+    ctx.fillRect(half, half, half, half);
+
+    // Subtle district divider lines
+    ctx.strokeStyle = 'rgba(20, 24, 36, 0.35)';
+    ctx.lineWidth = 1;
+    ctx.setLineDash([3, 3]);
+    ctx.beginPath();
+    ctx.moveTo(half, 0);
+    ctx.lineTo(half, size);
+    ctx.moveTo(0, half);
+    ctx.lineTo(size, half);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // 2. Coastal / Dock turquoise water zones (2-pass so overlapping rects merge seamlessly)
+    const waterRects = data.waterZones.map((wz) => {
+      const isCenter =
+        wz.x + wz.w > WORLD_HALF_SIZE + 4 || wz.z + wz.h > WORLD_HALF_SIZE + 4;
+      const minX = isCenter ? wz.x - wz.w * 0.5 : wz.x;
+      const minZ = isCenter ? wz.z - wz.h * 0.5 : wz.z;
+      return {
+        rx: this.worldToMap(minX),
+        ry: this.worldToMap(minZ),
+        rw: this.worldScale(wz.w),
+        rh: this.worldScale(wz.h),
+      };
+    });
+
+    // Pass 2a: dark shoreline ink rim + bright turquoise foam halo
+    ctx.fillStyle = '#141824';
+    for (const r of waterRects) {
+      ctx.fillRect(r.rx - 2.6, r.ry - 2.6, r.rw + 5.2, r.rh + 5.2);
+    }
+    ctx.fillStyle = '#9cf5f8';
+    for (const r of waterRects) {
+      ctx.fillRect(r.rx - 1.4, r.ry - 1.4, r.rw + 2.8, r.rh + 2.8);
+    }
+
+    // Pass 2b: unified cel-shaded turquoise ocean fill
+    ctx.fillStyle = '#17b9d6';
+    for (const r of waterRects) {
+      ctx.fillRect(r.rx, r.ry, r.rw, r.rh);
+    }
+
+    // Subtle cartoon wave dashes inside water
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.28)';
+    ctx.lineWidth = 1;
+    ctx.lineCap = 'round';
+    for (const r of waterRects) {
+      const stepY = 8;
+      const stepX = 14;
+      for (let y = r.ry + 5; y < r.ry + r.rh - 3; y += stepY) {
+        const offset = (Math.floor(y / stepY) % 2) * 6;
+        for (let x = r.rx + 4 + offset; x < r.rx + r.rw - 6; x += stepX) {
+          ctx.beginPath();
+          ctx.moveTo(x, y);
+          ctx.lineTo(x + 4, y);
+          ctx.stroke();
+        }
+      }
+    }
+
+    // 3. Road network — dark ink underpass
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    for (const road of data.roads) {
+      const x1 = this.worldToMap(road.x1);
+      const y1 = this.worldToMap(road.z1);
+      const x2 = this.worldToMap(road.x2);
+      const y2 = this.worldToMap(road.z2);
+      const w = Math.max(2.4, this.worldScale(road.width));
+
+      ctx.strokeStyle = '#161b29';
+      ctx.lineWidth = w + 2.2;
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
+      ctx.stroke();
+    }
+
+    // 3b. Road network — gray asphalt fill
+    for (const road of data.roads) {
+      const x1 = this.worldToMap(road.x1);
+      const y1 = this.worldToMap(road.z1);
+      const x2 = this.worldToMap(road.x2);
+      const y2 = this.worldToMap(road.z2);
+      const w = Math.max(2.2, this.worldScale(road.width));
+
+      ctx.strokeStyle = '#9aa3b2';
+      ctx.lineWidth = w;
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
+      ctx.stroke();
+    }
+
+    // 4. Roundabouts (Cherry Blossom Plaza hero roundabout)
+    for (const rb of data.roundabouts) {
+      const cx = this.worldToMap(rb.x);
+      const cy = this.worldToMap(rb.z);
+      const outerR = Math.max(6, this.worldScale(rb.outerR));
+      const innerR = Math.max(2.5, this.worldScale(rb.innerR));
+
+      // Outer ink border + asphalt disk
+      ctx.beginPath();
+      ctx.arc(cx, cy, outerR + 1.2, 0, Math.PI * 2);
+      ctx.fillStyle = '#161b29';
+      ctx.fill();
+
+      ctx.beginPath();
+      ctx.arc(cx, cy, outerR, 0, Math.PI * 2);
+      ctx.fillStyle = '#9aa3b2';
+      ctx.fill();
+
+      // Signature magenta/pink drift strip around outer curve
+      const driftR = innerR + (outerR - innerR) * 0.74;
+      ctx.beginPath();
+      ctx.arc(cx, cy, driftR, 0, Math.PI * 2);
+      ctx.strokeStyle = '#e03e7b';
+      ctx.lineWidth = Math.max(1.8, (outerR - innerR) * 0.24);
+      ctx.stroke();
+
+      // Center island: teal fountain border + lush grass core
+      ctx.beginPath();
+      ctx.arc(cx, cy, innerR, 0, Math.PI * 2);
+      ctx.fillStyle = '#1997b3';
+      ctx.fill();
+
+      ctx.beginPath();
+      ctx.arc(cx, cy, Math.max(1.5, innerR * 0.65), 0, Math.PI * 2);
+      ctx.fillStyle = '#73c64f';
+      ctx.fill();
+
+      // Red-and-white rimmed inner curb
+      ctx.beginPath();
+      ctx.arc(cx, cy, innerR, 0, Math.PI * 2);
+      ctx.strokeStyle = '#e63946';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(cx, cy, innerR, 0, Math.PI * 2);
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1.4;
+      ctx.setLineDash([2.2, 2.2]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
+    // Soft inner bezel vignette for depth
+    const vig = ctx.createRadialGradient(
+      half,
+      half,
+      size * 0.36,
+      half,
+      half,
+      size * 0.72
+    );
+    vig.addColorStop(0, 'rgba(0,0,0,0)');
+    vig.addColorStop(1, 'rgba(14, 18, 28, 0.34)');
+    ctx.fillStyle = vig;
+    ctx.fillRect(0, 0, size, size);
+
+    ctx.restore();
+  }
+
+  public render(data: MinimapData, timeMs: number): void {
+    const sig = `${data.roads.length}:${data.roundabouts.length}:${data.waterZones.length}`;
+    if (sig !== this.staticSignature) {
+      this.staticSignature = sig;
+      this.buildStaticLayer(data);
+    }
+
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.drawImage(this.staticCanvas, 0, 0);
+    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+
+    const pulse = 0.5 + 0.5 * Math.sin(timeMs * 0.0075);
+
+    // 1. Collectibles (tiny crisp gold/cyan dots)
+    for (const c of data.collectibles) {
+      const cx = this.worldToMap(c.x);
+      const cy = this.worldToMap(c.z);
+      const r = c.kind === 'powerup' ? 2.6 : 1.9;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.fillStyle = c.color || (c.kind === 'cash' ? '#ffd23f' : '#00d9ff');
+      ctx.fill();
+      if (c.kind === 'powerup') {
+        ctx.strokeStyle = '#141824';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+      }
+    }
+
+    // 2. Mission Beacons
+    for (const beacon of data.beacons) {
+      const bx = this.worldToMap(beacon.x);
+      const by = this.worldToMap(beacon.z);
+
+      if (beacon.completed) {
+        ctx.beginPath();
+        ctx.arc(bx, by, 2.7, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.38)';
+        ctx.fill();
+        ctx.strokeStyle = '#141824';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+        continue;
+      }
+
+      // Glowing beacon halo
+      ctx.beginPath();
+      ctx.arc(bx, by, 4.5 + pulse * 2.8, 0, Math.PI * 2);
+      ctx.fillStyle = beacon.color || '#ffd23f';
+      ctx.globalAlpha = 0.28 + (1 - pulse) * 0.2;
+      ctx.fill();
+      ctx.globalAlpha = 1;
+
+      // Crisp beacon diamond
+      ctx.save();
+      ctx.translate(bx, by);
+      ctx.rotate(Math.PI * 0.25);
+      ctx.fillStyle = beacon.color || '#ffd23f';
+      ctx.strokeStyle = '#141824';
+      ctx.lineWidth = 1.4;
+      ctx.fillRect(-3.2, -3.2, 6.4, 6.4);
+      ctx.strokeRect(-3.2, -3.2, 6.4, 6.4);
+      ctx.restore();
+    }
+
+    // 3. Active Mission Target Waypoint + guide line
+    const px = this.worldToMap(data.player.x);
+    const py = this.worldToMap(data.player.z);
+
+    if (data.activeTarget) {
+      const tx = this.worldToMap(data.activeTarget.x);
+      const ty = this.worldToMap(data.activeTarget.z);
+
+      // Dashed breadcrumb line from player to waypoint
+      ctx.save();
+      ctx.strokeStyle = 'rgba(255, 210, 63, 0.65)';
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([3, 3]);
+      ctx.beginPath();
+      ctx.moveTo(px, py);
+      ctx.lineTo(tx, ty);
+      ctx.stroke();
+      ctx.restore();
+
+      // Expanding animated target pulse ring
+      const ringPhase = (timeMs * 0.0016) % 1;
+      ctx.beginPath();
+      ctx.arc(tx, ty, 4 + ringPhase * 10, 0, Math.PI * 2);
+      ctx.strokeStyle = `rgba(255, 210, 63, ${(1 - ringPhase) * 0.9})`;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      // Solid high-contrast target marker
+      ctx.beginPath();
+      ctx.arc(tx, ty, 4.2, 0, Math.PI * 2);
+      ctx.fillStyle = '#ffd23f';
+      ctx.fill();
+      ctx.strokeStyle = '#141824';
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+    }
+
+    // 4. Flashing Red/Blue Police Dots
+    const sirenFlip = Math.floor(timeMs / 170) % 2 === 0;
+    for (let i = 0; i < data.cops.length; i++) {
+      const cop = data.cops[i];
+      const cx = this.worldToMap(cop.x);
+      const cy = this.worldToMap(cop.z);
+      const isRed = (i % 2 === 0) ? sirenFlip : !sirenFlip;
+      const copColor = isRed ? '#ff2e55' : '#00b4ff';
+
+      // Siren glow
+      ctx.beginPath();
+      ctx.arc(cx, cy, 6.2, 0, Math.PI * 2);
+      ctx.fillStyle = isRed
+        ? 'rgba(255, 46, 85, 0.36)'
+        : 'rgba(0, 180, 255, 0.36)';
+      ctx.fill();
+
+      // Crisp siren dot
+      ctx.beginPath();
+      ctx.arc(cx, cy, 3.2, 0, Math.PI * 2);
+      ctx.fillStyle = copColor;
+      ctx.fill();
+      ctx.strokeStyle = '#141824';
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+    }
+
+    // 5. Player Directional Arrow
+    // Coordinate convention: heading = 0 -> forward = (sin(h), cos(h)) = (0, +1) South on map
+    const heading = data.player.heading;
+    const arrowAngle = Math.atan2(Math.cos(heading), Math.sin(heading));
+
+    ctx.save();
+    ctx.translate(px, py);
+    ctx.rotate(arrowAngle);
+
+    // Subtle player glow
+    ctx.beginPath();
+    ctx.arc(0, 0, 8.5, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(0, 217, 255, 0.25)';
+    ctx.fill();
+
+    // Sharp directional chevron pointing along +X before rotation
+    ctx.beginPath();
+    ctx.moveTo(7.2, 0);
+    ctx.lineTo(-4.8, -5.0);
+    ctx.lineTo(-2.4, 0);
+    ctx.lineTo(-4.8, 5.0);
+    ctx.closePath();
+
+    ctx.fillStyle = '#ffffff';
+    ctx.fill();
+    ctx.strokeStyle = '#141824';
+    ctx.lineWidth = 2;
+    ctx.lineJoin = 'round';
+    ctx.stroke();
+    ctx.restore();
+
+    ctx.restore();
+  }
+}

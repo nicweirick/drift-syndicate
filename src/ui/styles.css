@@ -312,6 +312,13 @@
   flex-shrink: 0;
 }
 
+.ds-district-pill > span:last-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .ds-wanted-wrap {
   display: flex;
   flex-direction: column;
@@ -2317,10 +2324,7 @@
     padding: 3px 8px;
     font-size: 9px;
     gap: 5px;
-    max-width: 152px;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    max-width: 190px;
   }
 
   .ds-district-dot {
@@ -2638,13 +2642,13 @@
   .ds-top-left {
     top: calc(8px + var(--ds-sat));
     left: calc(10px + var(--ds-sal));
-    flex-direction: row;
+    flex-direction: column;
     align-items: flex-start;
-    gap: 7px;
+    gap: 4px;
   }
 
   .ds-top-left-meta {
-    gap: 5px;
+    gap: 3px;
   }
 
   .ds-minimap-frame {
@@ -2662,15 +2666,12 @@
     padding: 2.5px 8px;
     font-size: 9px;
     gap: 5px;
-    max-width: 156px;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    max-width: 190px;
   }
 
   .ds-wanted-wrap {
-    min-width: 124px;
-    gap: 3px;
+    min-width: 116px;
+    gap: 2.5px;
   }
 
   .ds-wanted-row {
@@ -2689,12 +2690,12 @@
   .ds-top-center {
     top: calc(8px + var(--ds-sat));
     width: auto;
-    max-width: min(320px, calc(100vw - 440px));
+    max-width: min(300px, calc(100vw - 420px));
     gap: 5px;
   }
 
   .ds-mission-card {
-    min-width: 220px;
+    min-width: 240px;
     padding: 6px 10px;
     gap: 4px;
   }

@@ -146,11 +146,11 @@ export class GarageModal {
     const touchControlsStrip = document.createElement('div');
     touchControlsStrip.className = 'ds-controls-strip ds-touch-only';
     const touchItems: Array<[string, string]> = [
-      ['◀ ▶', 'Slide Steer'],
-      ['DRIFT', 'Handbrake'],
+      ['LEFT STICK', 'Steer Any Way'],
+      ['DRIFT', 'Slide'],
       ['NOS', 'Nitro'],
-      ['AUTO-GAS', 'On by Default'],
-      ['TAP', 'Jobs & Radio'],
+      ['AUTO-GAS', 'On'],
+      ['TAP', 'Jobs'],
     ];
     for (const [key, label] of touchItems) {
       const item = document.createElement('span');

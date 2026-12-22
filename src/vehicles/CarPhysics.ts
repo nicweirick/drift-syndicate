@@ -49,6 +49,9 @@ export class CarPhysics {
   private driftBlend = 0; // 0 = full grip, 1 = full drift
   private prevForwardSpeed = 0;
   private collisionCooldown = 0;
+  private smoothedSteerAxis = 0;
+  private hardLockTimer = 0;
+  private uTurnSign = 0;
 
   constructor(spec: CarSpec, startX = 0, startZ = 0, startHeading = 0) {
     this.spec = spec;
@@ -120,6 +123,9 @@ export class CarPhysics {
     this.driftBlend = 0;
     this.prevForwardSpeed = 0;
     this.collisionCooldown = 0;
+    this.smoothedSteerAxis = 0;
+    this.hardLockTimer = 0;
+    this.uTurnSign = 0;
   }
 
   public addNitro(amount: number): void {
@@ -186,8 +192,86 @@ export class CarPhysics {
     let lateralSpeed = s.vx * rightX + s.vz * rightZ;
     const speedPre = Math.hypot(s.vx, s.vz);
 
-    // Steering input: +1 = left (+heading), -1 = right (-heading)
-    const steerInput = (input.left ? 1 : 0) - (input.right ? 1 : 0);
+    const slipPre =
+      speedPre > 2.5 ? Math.atan2(lateralSpeed, Math.abs(forwardSpeed) + 0.5) : 0;
+    const absSlipPre = Math.abs(slipPre);
+
+    // 1b. Resolve steering input:
+    //     Mode A: 360° screen-space targetHeading (mobile virtual thumbstick)
+    //     Mode B: continuous analog steerAxis or smoothed left/right button/keyboard steering
+    const isReversing = forwardSpeed < -0.6;
+    const usingTargetHeading =
+      input.targetHeading != null &&
+      Number.isFinite(input.targetHeading) &&
+      !isReversing;
+
+    let steerInput = 0;
+    let headingDelta = 0;
+    let snapLockHeading = false;
+    const TARGET_DEADZONE = 0.087; // ~5 degrees
+
+    if (usingTargetHeading) {
+      const stickMag = clamp(input.stickMagnitude ?? 1, 0, 1);
+      // During active handbrake drift with stick, reference a blend of nose & travel direction
+      // so the car holds a juicy 35-55° drift angle while arcing cleanly toward the stick aim!
+      const driftAimRef =
+        input.handbrake && speedPre > 10 && absSlipPre > 0.12
+          ? wrapAngle(s.heading - slipPre * 0.42)
+          : s.heading;
+
+      let delta = wrapAngle((input.targetHeading as number) - driftAimRef);
+
+      // Hysteresis across the ±PI seam so 180° U-turns commit cleanly without jittering
+      if (Math.abs(delta) > 2.75) {
+        if (this.uTurnSign === 0) {
+          this.uTurnSign = delta >= 0 ? 1 : -1;
+        }
+        delta = this.uTurnSign * Math.abs(delta);
+      } else if (Math.abs(delta) < 2.55) {
+        this.uTurnSign = 0;
+      }
+
+      headingDelta = delta;
+      const absDelta = Math.abs(delta);
+
+      if (absDelta <= TARGET_DEADZONE) {
+        steerInput = 0;
+        snapLockHeading = !input.handbrake;
+      } else {
+        const magScale = Math.min(1, stickMag * 1.15);
+        steerInput = clamp(delta / 0.58, -1, 1) * magScale;
+        snapLockHeading = !input.handbrake && absDelta < 0.25;
+      }
+      // Keep smoothed axis aligned if player switches modes mid-turn
+      this.smoothedSteerAxis = steerInput;
+    } else {
+      this.uTurnSign = 0;
+      const rawAxis =
+        input.steerAxis != null && Number.isFinite(input.steerAxis)
+          ? clamp(input.steerAxis, -1, 1)
+          : (input.left ? 1 : 0) - (input.right ? 1 : 0);
+
+      if (Math.abs(rawAxis) < 0.001) {
+        // Snappy release back to neutral
+        this.smoothedSteerAxis = lerp(
+          this.smoothedSteerAxis,
+          0,
+          1 - Math.exp(-22 * dt)
+        );
+        if (Math.abs(this.smoothedSteerAxis) < 0.01) this.smoothedSteerAxis = 0;
+      } else if (rawAxis * this.smoothedSteerAxis < 0) {
+        // Instant flip across zero on counter-steer for razor-sharp transitions
+        this.smoothedSteerAxis = rawAxis * 0.45;
+      } else {
+        // Smooth ~14/s ramp-in so quick taps nudge smoothly instead of jerking sideways
+        this.smoothedSteerAxis = lerp(
+          this.smoothedSteerAxis,
+          rawAxis,
+          1 - Math.exp(-14 * dt)
+        );
+      }
+      steerInput = this.smoothedSteerAxis;
+    }
 
     // 2. Nitro boost handling
     const wantsNitro = input.nitro && s.nitro > 0.5 && (input.throttle || forwardSpeed > 4);
@@ -204,28 +288,34 @@ export class CarPhysics {
     const effectiveMaxSpeed = t.maxSpeed * boostSpeedMult;
     const reverseMaxSpeed = t.maxSpeed * 0.4;
 
-    // 3. Smooth grip-vs-drift transition
-    const slipPre =
-      speedPre > 2.5 ? Math.atan2(lateralSpeed, Math.abs(forwardSpeed) + 0.5) : 0;
-    const absSlipPre = Math.abs(slipPre);
+    // 3. Planted normal cornering vs intentional juicy drift transition
+    const handbrakeDrift = input.handbrake && speedPre > 7.0;
 
-    const handbrakeDrift = input.handbrake && speedPre > 7.5;
-    const powerOversteer =
-      Math.abs(steerInput) > 0.5 &&
-      speedPre > 16.5 &&
-      (input.throttle || absSlipPre > 0.22);
-    const sustainingDrift = absSlipPre > 0.21 && speedPre > 9.0 && forwardSpeed > 1.5;
+    // Only auto-trigger power-oversteer without handbrake when holding sharp lock at high speed (> ~56 km/h) for a beat!
+    if (!input.handbrake && Math.abs(steerInput) > 0.85 && speedPre > 26 && forwardSpeed > 12) {
+      this.hardLockTimer += dt;
+    } else {
+      this.hardLockTimer = Math.max(0, this.hardLockTimer - dt * 3.5);
+    }
+    const powerOversteer = this.hardLockTimer > 0.18;
+
+    const sustainingDrift =
+      this.driftBlend > 0.42 &&
+      absSlipPre > 0.25 &&
+      speedPre > 11.0 &&
+      forwardSpeed > 2.0 &&
+      Math.abs(steerInput) > 0.35;
 
     let targetDriftBlend = 0;
     if (handbrakeDrift) {
       targetDriftBlend = 1.0;
-    } else if (sustainingDrift && (Math.abs(steerInput) > 0.1 || input.throttle)) {
-      targetDriftBlend = 0.92;
+    } else if (sustainingDrift) {
+      targetDriftBlend = 0.88;
     } else if (powerOversteer) {
-      targetDriftBlend = 0.82;
+      targetDriftBlend = 0.78;
     }
 
-    const blendRate = targetDriftBlend > this.driftBlend ? (handbrakeDrift ? 11.0 : 5.2) : 3.8;
+    const blendRate = targetDriftBlend > this.driftBlend ? (handbrakeDrift ? 12.5 : 4.8) : 5.4;
     this.driftBlend = lerp(this.driftBlend, targetDriftBlend, 1 - Math.exp(-blendRate * dt));
 
     // 4. Longitudinal acceleration, braking, reverse, drift sustain thrust
@@ -269,19 +359,22 @@ export class CarPhysics {
       forwardSpeed = lerp(forwardSpeed, effectiveMaxSpeed, 1 - Math.exp(-3.4 * dt));
     }
 
-    // 5. Steering & angular velocity with subtle automatic counter-steer stabilization
-    const speedSteerFactor = clamp(speedPre / 6.5, 0, 1);
-    const reverseSign = forwardSpeed < -0.6 ? -1 : 1;
+    // 5. Steering & angular velocity with snappy low-speed agility, snap-lock damping & drift stabilizer
+    const speedSteerFactor =
+      speedPre > 0.5 || input.throttle || input.brake
+        ? clamp(speedPre / 4.2, 0.28, 1)
+        : 0;
+    const reverseSign = isReversing ? -1 : 1;
 
     // Slightly snappier yaw initiation when handbrake-kicking or drifting
-    const driftTurnBonus = 1 + this.driftBlend * 0.24 + (handbrakeDrift ? 0.22 : 0);
+    const driftTurnBonus = 1 + this.driftBlend * 0.24 + (handbrakeDrift ? 0.24 : 0);
     // Slightly calm high-speed straight steering so cruising feels composed
-    const highSpeedStability = 1 - clamp((speedPre - 38) / 90, 0, 0.22);
+    const highSpeedStability = 1 - clamp((speedPre - 38) / 90, 0, 0.2);
     let desiredAngularVel =
       steerInput * t.turnRate * driftTurnBonus * highSpeedStability * speedSteerFactor * reverseSign;
 
     // Subtle automatic drift-angle stabilizer:
-    // Prevents uncontrollable spinout past ~48°-62° while letting player hold gorgeous 30°-65° arcs!
+    // Prevents uncontrollable spinout past ~48°-62° while letting player hold gorgeous 35°-58° arcs!
     const COMFORT_SLIP = 0.84; // ~48 deg
     const MAX_SLIP = 1.18; // ~67.5 deg
     if (speedPre > 8 && forwardSpeed > 1 && absSlipPre > 0.14) {
@@ -289,26 +382,44 @@ export class CarPhysics {
 
       if (absSlipPre > COMFORT_SLIP) {
         const excess = (absSlipPre - COMFORT_SLIP) / (MAX_SLIP - COMFORT_SLIP);
-        // If player keeps steering deeper into an already huge slide, gently cap additional over-rotation
         if (Math.sign(desiredAngularVel) === slipSign) {
           desiredAngularVel *= clamp(1 - excess * 0.72, 0.15, 1);
         }
-        // Gentle counter-steer restoring torque keeps the tail locked right in the sweet spot!
         desiredAngularVel -= slipSign * clamp(excess, 0, 1.5) * 1.45;
       }
 
       // When steering is released mid-drift, smoothly straighten out instead of snapping violently
-      if (steerInput === 0) {
-        desiredAngularVel -= slipSign * Math.min(absSlipPre, 0.9) * 1.35;
+      if (Math.abs(steerInput) < 0.04) {
+        desiredAngularVel -= slipSign * Math.min(absSlipPre, 0.9) * 1.4;
       }
     }
 
-    const yawResponsiveness = handbrakeDrift ? 12.0 : 9.2;
+    // Extra yaw damping near targetHeading so 360° thumbstick snaps dead-on with zero overshoot or fishtailing!
+    const yawResponsiveness = snapLockHeading
+      ? 19.0
+      : handbrakeDrift
+        ? 12.5
+        : usingTargetHeading
+          ? 12.0
+          : 10.2;
+
+    if (snapLockHeading) {
+      // Cap desiredAngularVel to prevent overshooting the remaining headingDelta within ~100ms
+      const maxNoOvershoot = Math.abs(headingDelta) / Math.max(dt * 3.5, 0.08);
+      if (Math.abs(desiredAngularVel) > maxNoOvershoot) {
+        desiredAngularVel = Math.sign(headingDelta) * maxNoOvershoot;
+      }
+    }
+
     s.angularVel = lerp(
       s.angularVel,
       desiredAngularVel,
       1 - Math.exp(-yawResponsiveness * dt)
     );
+
+    if (snapLockHeading && Math.abs(headingDelta) <= TARGET_DEADZONE) {
+      s.angularVel *= Math.exp(-16 * dt);
+    }
 
     if (speedPre < 0.35 && !input.throttle && !input.brake) {
       s.angularVel *= Math.exp(-12 * dt);
@@ -316,7 +427,7 @@ export class CarPhysics {
 
     s.heading = wrapAngle(s.heading + s.angularVel * dt);
 
-    // 6. Recompute velocity in updated heading frame & apply lateral grip vs drift slide
+    // 6. Recompute velocity in updated heading frame & apply planted grip vs juicy drift slide
     const nSin = Math.sin(s.heading);
     const nCos = Math.cos(s.heading);
     const nFwdX = nSin;
@@ -331,13 +442,13 @@ export class CarPhysics {
     let newForward = oldWorldVx * nFwdX + oldWorldVz * nFwdZ;
     let newLateral = oldWorldVx * nRightX + oldWorldVz * nRightZ;
 
-    // Kick the rear out slightly when initiating a handbrake drift
-    if (handbrakeDrift && Math.abs(steerInput) > 0.5 && Math.abs(newLateral) < 16) {
-      newLateral += steerInput * 10.5 * dt;
+    // Kick the rear out cleanly when initiating a handbrake drift (even at moderate stick angles!)
+    if (handbrakeDrift && Math.abs(steerInput) > 0.25 && Math.abs(newLateral) < 17) {
+      newLateral += Math.sign(steerInput) * clamp(Math.abs(steerInput) * 1.25, 0.4, 1) * 11.5 * dt;
     }
 
-    // Lateral friction: high in grip mode, lush and controllable in drift mode
-    const gripLateralDamp = 10.8;
+    // Lateral friction: super planted & grippy in normal driving (13.5), lush and controllable in drift mode!
+    const gripLateralDamp = 13.5;
     const driftLateralDamp = handbrakeDrift
       ? 1.15 + t.driftGrip * 0.9
       : 1.55 + t.driftGrip * 2.15;
@@ -361,12 +472,15 @@ export class CarPhysics {
     s.vx = nFwdX * newForward + nRightX * newLateral;
     s.vz = nFwdZ * newForward + nRightZ * newLateral;
 
-    // 7. Substepped movement + bulletproof circle-vs-AABB wall resolution
+    // 7. Substepped movement + bulletproof circle-vs-AABB wall resolution + shallow glance slide
     const moveDist = Math.hypot(s.vx, s.vz) * dt;
     const substeps = moveDist > 0.85 ? Math.min(4, Math.ceil(moveDist / 0.85)) : 1;
     const subDt = dt / substeps;
 
     let maxImpactSpeed = 0;
+    let glanceNormalX = 0;
+    let glanceNormalZ = 0;
+    let hasWallGlance = false;
 
     for (let step = 0; step < substeps; step++) {
       s.x += s.vx * subDt;
@@ -378,6 +492,9 @@ export class CarPhysics {
         const imp = -s.vx;
         s.x = -boundLimit;
         if (s.vx < 0) s.vx = -s.vx * 0.35;
+        hasWallGlance = true;
+        glanceNormalX = 1;
+        glanceNormalZ = 0;
         if (imp > maxImpactSpeed) {
           maxImpactSpeed = imp;
           collisionNormal = { x: 1, z: 0 };
@@ -387,6 +504,9 @@ export class CarPhysics {
         const imp = s.vx;
         s.x = boundLimit;
         if (s.vx > 0) s.vx = -s.vx * 0.35;
+        hasWallGlance = true;
+        glanceNormalX = -1;
+        glanceNormalZ = 0;
         if (imp > maxImpactSpeed) {
           maxImpactSpeed = imp;
           collisionNormal = { x: -1, z: 0 };
@@ -398,6 +518,9 @@ export class CarPhysics {
         const imp = -s.vz;
         s.z = -boundLimit;
         if (s.vz < 0) s.vz = -s.vz * 0.35;
+        hasWallGlance = true;
+        glanceNormalX = 0;
+        glanceNormalZ = 1;
         if (imp > maxImpactSpeed) {
           maxImpactSpeed = imp;
           collisionNormal = { x: 0, z: 1 };
@@ -407,6 +530,9 @@ export class CarPhysics {
         const imp = s.vz;
         s.z = boundLimit;
         if (s.vz > 0) s.vz = -s.vz * 0.35;
+        hasWallGlance = true;
+        glanceNormalX = 0;
+        glanceNormalZ = -1;
         if (imp > maxImpactSpeed) {
           maxImpactSpeed = imp;
           collisionNormal = { x: 0, z: -1 };
@@ -486,14 +612,18 @@ export class CarPhysics {
             // Remove inward normal velocity and bounce
             s.vx -= (1 + restitution) * vn * nx;
             s.vz -= (1 + restitution) * vn * nz;
-            // Retain ~86% tangential speed so the car slides cleanly along walls
+            // Retain ~88% tangential speed so the car slides cleanly along walls
             const vnAfter = s.vx * nx + s.vz * nz;
             const tx = -nz;
             const tz = nx;
             const vt = s.vx * tx + s.vz * tz;
-            const slideKeep = 0.87;
+            const slideKeep = 0.88;
             s.vx = vnAfter * nx + vt * slideKeep * tx;
             s.vz = vnAfter * nz + vt * slideKeep * tz;
+
+            hasWallGlance = true;
+            glanceNormalX = nx;
+            glanceNormalZ = nz;
 
             if (impact > maxImpactSpeed) {
               maxImpactSpeed = impact;
@@ -502,6 +632,21 @@ export class CarPhysics {
             }
           }
         }
+      }
+    }
+
+    // Gentle wall-glance tangent alignment (~12%) so shallow scrapes glide cleanly along walls instead of wedging nose-first!
+    if (hasWallGlance && forwardSpeed > 1.0) {
+      const tx = -glanceNormalZ;
+      const tz = glanceNormalX;
+      const fwdDotN = nFwdX * glanceNormalX + nFwdZ * glanceNormalZ;
+      const fwdDotT = nFwdX * tx + nFwdZ * tz;
+      // Shallow glance: nose is angled into wall (fwdDotN < -0.05) and not dead-on perpendicular (|fwdDotT| > 0.25)
+      if (fwdDotN < -0.05 && Math.abs(fwdDotT) > 0.25) {
+        const signT = fwdDotT >= 0 ? 1 : -1;
+        const tangentHeading = Math.atan2(tx * signT, tz * signT);
+        const alignDiff = wrapAngle(tangentHeading - s.heading);
+        s.heading = wrapAngle(s.heading + alignDiff * 0.12);
       }
     }
 

@@ -2069,6 +2069,15 @@
   pointer-events: none;
 }
 
+.ds-touch-left-top {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  pointer-events: none;
+}
+
 .ds-touch-right {
   position: absolute;
   right: calc(14px + var(--ds-sar));
@@ -2114,14 +2123,15 @@
 }
 
 .ds-touch-brake {
-  width: 108px;
-  height: 36px;
-  border-radius: 11px;
-  background: rgba(26, 31, 48, 0.86);
+  height: 34px;
+  padding: 0 11px;
+  border-radius: 10px;
+  background: rgba(26, 31, 48, 0.88);
   color: #ff8aa0;
-  font-size: 11.5px;
-  letter-spacing: 0.08em;
+  font-size: 11px;
+  letter-spacing: 0.07em;
   box-shadow: 3px 3px 0 #141824;
+  white-space: nowrap;
 }
 
 .ds-touch-brake.pressed {
@@ -2130,7 +2140,133 @@
   box-shadow: 1.5px 1.5px 0 #141824, 0 0 14px rgba(255, 59, 92, 0.7);
 }
 
+.ds-touch-mode-toggle {
+  pointer-events: auto;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  height: 34px;
+  padding: 0 10px;
+  border-radius: 10px;
+  border: 2px solid #141824;
+  box-shadow: 2.5px 2.5px 0 #141824;
+  background: rgba(26, 31, 48, 0.88);
+  color: #e2e8f0;
+  font-family: var(--ds-font-display);
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.ds-touch-mode-toggle.stick-active {
+  background: #00d9ff;
+  color: #141824;
+}
+
+/* 360° Virtual Thumbstick */
+.ds-touch-stick-zone {
+  position: relative;
+  z-index: 1;
+  pointer-events: auto;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  padding: 10px 18px 14px 14px;
+  margin: -10px -18px -14px -14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ds-touch-stick-ring {
+  position: relative;
+  width: 128px;
+  height: 128px;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle at 50% 45%,
+    rgba(36, 44, 68, 0.76) 0%,
+    rgba(20, 24, 36, 0.88) 100%
+  );
+  border: 2.5px solid #141824;
+  box-shadow: 4px 4px 0 #141824, inset 0 0 0 2px rgba(255, 255, 255, 0.08);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: box-shadow 0.1s ease;
+}
+
+.ds-touch-stick-ring.active {
+  box-shadow: 4px 4px 0 #141824, 0 0 18px rgba(0, 217, 255, 0.38),
+    inset 0 0 0 2px rgba(0, 217, 255, 0.35);
+}
+
+.ds-touch-stick-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.ds-stick-track {
+  fill: none;
+  stroke: rgba(255, 255, 255, 0.14);
+  stroke-width: 1.8;
+  stroke-dasharray: 4 5;
+}
+
+.ds-stick-tick {
+  stroke: rgba(248, 250, 252, 0.45);
+  stroke-width: 2.4;
+  stroke-linecap: round;
+}
+
+.ds-stick-arc {
+  fill: none;
+  stroke: #00d9ff;
+  stroke-width: 5;
+  stroke-linecap: round;
+  opacity: 0;
+  filter: drop-shadow(0 0 6px rgba(0, 217, 255, 0.9));
+  transition: opacity 0.08s ease;
+}
+
+.ds-touch-stick-knob {
+  position: relative;
+  width: 54px;
+  height: 54px;
+  border-radius: 50%;
+  background: linear-gradient(155deg, #f8fafc 0%, #cbd5e1 100%);
+  border: 3px solid #141824;
+  box-shadow: 3px 3px 0 #141824, inset 0 2px 0 rgba(255, 255, 255, 0.8);
+  pointer-events: none;
+  will-change: transform;
+  transition: background 0.1s ease, box-shadow 0.1s ease;
+}
+
+.ds-touch-stick-knob::after {
+  content: '';
+  position: absolute;
+  inset: 10px;
+  border-radius: 50%;
+  border: 2px solid rgba(20, 24, 36, 0.25);
+  background: rgba(20, 24, 36, 0.08);
+}
+
+.ds-touch-stick-ring.active .ds-touch-stick-knob {
+  background: linear-gradient(155deg, #7bf7ff 0%, #00d9ff 100%);
+  box-shadow: 2px 2px 0 #141824, 0 0 14px rgba(0, 217, 255, 0.85);
+}
+
+/* Alternate proportional L/R Steering Pad */
 .ds-touch-steer-pad {
+  position: relative;
+  z-index: 1;
   pointer-events: auto;
   touch-action: none;
   user-select: none;
@@ -2148,20 +2284,39 @@
 }
 
 .ds-touch-steer-half {
+  position: relative;
   flex: 1;
   display: flex;
   align-items: center;
   justify-content: center;
   color: rgba(248, 250, 252, 0.88);
-  transition: background 0.07s ease, color 0.07s ease;
+  overflow: hidden;
+  transition: color 0.07s ease;
+}
+
+.ds-touch-steer-fill {
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 217, 255, 0.42);
+  transform: scaleX(0);
+  pointer-events: none;
+}
+
+.ds-touch-steer-fill.left {
+  transform-origin: right center;
+}
+
+.ds-touch-steer-fill.right {
+  transform-origin: left center;
 }
 
 .ds-touch-steer-half.pressed {
-  background: rgba(0, 217, 255, 0.42);
   color: #ffffff;
 }
 
 .ds-touch-arrow {
+  position: relative;
+  z-index: 1;
   font-size: 28px;
   line-height: 1;
   text-shadow: 0 2px 0 #141824;
@@ -2291,7 +2446,7 @@
 /* Shift Cash & Speedo cleanly ABOVE touch controls whenever touch pads are active */
 .ds-ui-root.ds-touch-active .ds-cash-block,
 .ds-ui-root.ds-touch-active .ds-speed-block {
-  bottom: calc(170px + var(--ds-sab));
+  bottom: calc(194px + var(--ds-sab));
 }
 
 /* ==========================================================================
@@ -2508,12 +2663,34 @@
 
   .ds-ui-root.ds-touch-active .ds-cash-block,
   .ds-ui-root.ds-touch-active .ds-speed-block {
-    bottom: calc(176px + var(--ds-sab));
+    bottom: calc(192px + var(--ds-sab));
   }
 
   .ds-touch-left {
     left: calc(10px + var(--ds-sal));
     bottom: calc(12px + var(--ds-sab));
+    gap: 7px;
+  }
+
+  .ds-touch-left-top {
+    gap: 6px;
+  }
+
+  .ds-touch-brake,
+  .ds-touch-mode-toggle {
+    height: 32px;
+    padding: 0 9px;
+    font-size: 10.5px;
+  }
+
+  .ds-touch-stick-ring {
+    width: 128px;
+    height: 128px;
+  }
+
+  .ds-touch-stick-knob {
+    width: 54px;
+    height: 54px;
   }
 
   .ds-touch-right {
@@ -2845,7 +3022,15 @@
   .ds-touch-left {
     left: calc(12px + var(--ds-sal));
     bottom: calc(8px + var(--ds-sab));
-    gap: 5px;
+    flex-direction: row-reverse;
+    align-items: flex-end;
+    gap: 10px;
+  }
+
+  .ds-touch-left-top {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
   }
 
   .ds-touch-right {
@@ -2855,10 +3040,34 @@
   }
 
   .ds-touch-brake {
-    width: 96px;
-    height: 28px;
+    min-width: 78px;
+    height: 32px;
+    padding: 0 9px;
     font-size: 10px;
     border-radius: 8px;
+  }
+
+  .ds-touch-mode-toggle {
+    min-width: 78px;
+    height: 26px;
+    padding: 0 9px;
+    font-size: 9.5px;
+    border-radius: 8px;
+  }
+
+  .ds-touch-stick-zone {
+    padding: 10px 10px 10px 12px;
+    margin: -10px -10px -10px -12px;
+  }
+
+  .ds-touch-stick-ring {
+    width: 114px;
+    height: 114px;
+  }
+
+  .ds-touch-stick-knob {
+    width: 46px;
+    height: 46px;
   }
 
   .ds-touch-steer-pad {
@@ -2919,11 +3128,11 @@
 
   .ds-ui-root.ds-touch-active .ds-cash-block,
   .ds-ui-root.ds-touch-active .ds-speed-block {
-    bottom: calc(114px + var(--ds-sab));
+    bottom: calc(130px + var(--ds-sab));
   }
 
   .ds-ui-root.ds-touch-active:has(.ds-touch-layer.manual-gas) .ds-speed-block {
-    bottom: calc(136px + var(--ds-sab));
+    bottom: calc(138px + var(--ds-sab));
   }
 
   /* Compact Title Screen & Modals for landscape phone height */

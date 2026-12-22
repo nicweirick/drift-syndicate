@@ -3,7 +3,11 @@ import type { CarSpec, HudSnapshot, InputState, SaveData } from '../types';
 import { FloatingOverlay } from './FloatingOverlay';
 import { GarageModal, type AvailableMissionItem } from './GarageModal';
 import { HudController } from './HudController';
-import { TouchControls } from './TouchControls';
+import {
+  TouchControls,
+  type StickVector,
+  type TouchSteeringMode,
+} from './TouchControls';
 import './styles.css';
 
 export interface UICallbacks {
@@ -133,6 +137,26 @@ export class UISystem {
     return this.touchControls.getInput();
   }
 
+  public getStickVector(): StickVector {
+    if (
+      this.titleVisible ||
+      this.modals.isGarageOpen() ||
+      this.modals.isPaused() ||
+      this.modals.isMissionsDrawerOpen()
+    ) {
+      return { x: 0, y: 0, magnitude: 0 };
+    }
+    return this.touchControls.getStickVector();
+  }
+
+  public getSteeringMode(): TouchSteeringMode {
+    return this.touchControls.getSteeringMode();
+  }
+
+  public setSteeringMode(mode: TouchSteeringMode): void {
+    this.touchControls.setSteeringMode(mode);
+  }
+
   public setTouchControlsVisible(visible: boolean): void {
     this.touchControls.setVisible(visible);
     this.syncTouchState();
@@ -247,4 +271,8 @@ export { FloatingOverlay } from './FloatingOverlay';
 export { GarageModal, type AvailableMissionItem } from './GarageModal';
 export { HudController } from './HudController';
 export { MinimapRenderer } from './MinimapRenderer';
-export { TouchControls } from './TouchControls';
+export {
+  TouchControls,
+  type StickVector,
+  type TouchSteeringMode,
+} from './TouchControls';

@@ -33,7 +33,7 @@ import {
   PoliceManager,
 } from '../missions';
 import { AudioManager } from '../audio';
-import { UICallbacks, UISystem } from '../ui';
+import { TouchSteeringMode, UICallbacks, UISystem } from '../ui';
 
 const MAX_DT = 0.05;
 const MAX_POPUPS = 24;
@@ -47,6 +47,7 @@ interface DriftDebugApi {
     garageOpen: boolean;
     isMobile: boolean;
     touchControlsVisible: boolean;
+    touchSteeringMode: TouchSteeringMode;
     fps: number;
     cash: number;
     sessionCash: number;
@@ -72,6 +73,8 @@ interface DriftDebugApi {
   startMission: (id: string) => boolean;
   getMissions: () => Array<{ id: string; title: string; type: string; reward: number }>;
   setTouchControlsVisible: (visible: boolean) => void;
+  getTouchSteeringMode: () => TouchSteeringMode;
+  setTouchSteeringMode: (mode: TouchSteeringMode) => void;
 }
 
 declare global {
@@ -167,7 +170,11 @@ export class GameEngine {
     right: false,
     handbrake: false,
     nitro: false,
+    steerAxis: undefined,
+    targetHeading: null,
+    stickMagnitude: 0,
   };
+  private readonly camDirScratch = new THREE.Vector3();
   private interactPressed = false;
   private wasUiBlocking = true;
 
@@ -685,12 +692,40 @@ export class GameEngine {
     const shieldActive = this.collectibles.isShieldActive();
 
     const touchInput = this.ui.getTouchInput();
+    const stick = this.ui.getStickVector();
+    const kbSteerPressed = this.input.left || this.input.right;
+
     this.mergedInput.throttle = this.input.throttle || touchInput.throttle;
     this.mergedInput.brake = this.input.brake || touchInput.brake;
     this.mergedInput.left = this.input.left || touchInput.left;
     this.mergedInput.right = this.input.right || touchInput.right;
     this.mergedInput.handbrake = this.input.handbrake || touchInput.handbrake;
     this.mergedInput.nitro = this.input.nitro || touchInput.nitro;
+
+    if (kbSteerPressed) {
+      this.mergedInput.targetHeading = null;
+      this.mergedInput.stickMagnitude = 0;
+      this.mergedInput.steerAxis =
+        (this.input.left ? 1 : 0) - (this.input.right ? 1 : 0);
+    } else if (stick.magnitude > 0.14) {
+      // Project camera view direction onto ground XZ plane for screen-space 360° steering
+      this.chaseCamera.camera.getWorldDirection(this.camDirScratch);
+      const upLen = Math.hypot(this.camDirScratch.x, this.camDirScratch.z);
+      const upX = upLen > 1e-5 ? this.camDirScratch.x / upLen : -Math.SQRT1_2;
+      const upZ = upLen > 1e-5 ? this.camDirScratch.z / upLen : -Math.SQRT1_2;
+      const rightX = -upZ;
+      const rightZ = upX;
+
+      const worldX = rightX * stick.x - upX * stick.y;
+      const worldZ = rightZ * stick.x - upZ * stick.y;
+      this.mergedInput.targetHeading = Math.atan2(worldX, worldZ);
+      this.mergedInput.stickMagnitude = stick.magnitude;
+      this.mergedInput.steerAxis = undefined;
+    } else {
+      this.mergedInput.targetHeading = null;
+      this.mergedInput.stickMagnitude = 0;
+      this.mergedInput.steerAxis = touchInput.steerAxis;
+    }
 
     const phys = this.carPhysics.update(this.mergedInput, dt, this.colliders, {
       inDriftZone,
@@ -1333,6 +1368,7 @@ export class GameEngine {
           garageOpen: this.ui.isGarageOpen(),
           isMobile: this.isMobile,
           touchControlsVisible: this.ui.isTouchControlsVisible(),
+          touchSteeringMode: this.ui.getSteeringMode(),
           fps: Math.round(this.smoothedFps),
           cash: this.save.cash,
           sessionCash: this.sessionCash,
@@ -1372,6 +1408,10 @@ export class GameEngine {
         })),
       setTouchControlsVisible: (visible: boolean) => {
         this.ui.setTouchControlsVisible(visible);
+      },
+      getTouchSteeringMode: () => this.ui.getSteeringMode(),
+      setTouchSteeringMode: (mode: TouchSteeringMode) => {
+        this.ui.setSteeringMode(mode);
       },
     };
   }

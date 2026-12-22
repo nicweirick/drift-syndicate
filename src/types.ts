@@ -53,6 +53,12 @@ export interface InputState {
   right: boolean;
   handbrake: boolean;
   nitro: boolean;
+  /** Optional continuous analog steering (-1 = full right .. +1 = full left). */
+  steerAxis?: number;
+  /** Optional desired world heading in radians (0 = +Z, +PI/2 = +X) from 360° screen-space thumbstick. */
+  targetHeading?: number | null;
+  /** Optional virtual thumbstick deflection magnitude (0..1). */
+  stickMagnitude?: number;
 }
 
 export interface VehicleState {

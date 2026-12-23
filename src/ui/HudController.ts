@@ -34,6 +34,7 @@ export class HudController {
   private readonly minimap: MinimapRenderer;
 
   // Top-left refs
+  private readonly minimapLegend: HTMLDivElement;
   private readonly districtDot: HTMLSpanElement;
   private readonly districtText: HTMLSpanElement;
   private readonly wantedWrap: HTMLDivElement;
@@ -127,6 +128,12 @@ export class HudController {
     northBadge.className = 'ds-minimap-north';
     northBadge.textContent = 'N';
     mapFrame.appendChild(northBadge);
+
+    this.minimapLegend = document.createElement('div');
+    this.minimapLegend.className = 'ds-minimap-legend';
+    this.minimapLegend.textContent = '★ = JOBS';
+    mapFrame.appendChild(this.minimapLegend);
+
     topLeft.appendChild(mapFrame);
 
     const topLeftMeta = document.createElement('div');
@@ -408,9 +415,10 @@ export class HudController {
 
     const helpBtn = document.createElement('button');
     helpBtn.type = 'button';
-    helpBtn.className = 'ds-hud-btn ds-hud-btn-icon';
-    helpBtn.title = 'Controls & Pause (ESC)';
-    helpBtn.textContent = '?';
+    helpBtn.className = 'ds-hud-btn ds-hud-btn-icon ds-hud-btn-settings';
+    helpBtn.title = 'Settings & Controls (ESC)';
+    helpBtn.setAttribute('aria-label', 'Settings and Controls');
+    helpBtn.textContent = '⚙';
     helpBtn.addEventListener('click', (e) => {
       e.stopPropagation();
       helpBtn.blur();
@@ -516,7 +524,11 @@ export class HudController {
 
     speedBlock.append(driftRow, speedRow, this.nitroRowEl);
 
-    this.hudLayer.append(topLeft, topCenter, topRight, cashBlock, speedBlock);
+    const topBar = document.createElement('div');
+    topBar.className = 'ds-top-bar';
+    topBar.append(topLeft, topCenter, topRight);
+
+    this.hudLayer.append(topBar, cashBlock, speedBlock);
     parent.appendChild(this.hudLayer);
 
     // ==================== BANNERS & FIXER TOAST ====================
@@ -625,7 +637,9 @@ export class HudController {
     const now = performance.now();
 
     // 1. Minimap
-    this.minimap.render(snapshot.minimap, now);
+    const missionActive = Boolean(snapshot.mission.active);
+    this.minimap.render(snapshot.minimap, now, missionActive);
+    this.minimapLegend.classList.toggle('ds-hidden', missionActive);
 
     // 2. District Badge
     if (snapshot.district !== this.lastDistrict) {
@@ -731,7 +745,7 @@ export class HudController {
       this.missionCard.classList.add('ds-hidden');
 
       const beacon = m.nearestBeacon ?? null;
-      const nearBeacon = beacon && beacon.dist < 20 ? beacon : null;
+      const nearBeacon = beacon && beacon.dist < 36 ? beacon : null;
       if (snapshot.nearbyMissionPrompt || nearBeacon) {
         this.nearbyMissionId = nearBeacon?.id ?? beacon?.id ?? null;
         let label = snapshot.nearbyMissionPrompt;

@@ -569,6 +569,10 @@ export class TouchControls {
     return this.enabled && !this.suppressed;
   }
 
+  public isAutoGasDriving(): boolean {
+    return this.isVisible() && this.autoGas && this.gasPointers.size === 0;
+  }
+
   public setSuppressed(suppressed: boolean): void {
     if (this.suppressed === suppressed) return;
     this.suppressed = suppressed;

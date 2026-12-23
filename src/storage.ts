@@ -1,7 +1,62 @@
-import type { SaveData } from './types';
+import type { GameSettings, SaveData } from './types';
 import { CARS, DEFAULT_CAR_ID, getDefaultUnlockedCarIds } from './data/cars';
 
 const STORAGE_KEY = 'drift_syndicate_save_v1';
+const SETTINGS_STORAGE_KEY = 'drift_syndicate_settings_v1';
+
+export const DEFAULT_SETTINGS: GameSettings = {
+  autoGasSpeed: 0.62,
+  autoStartMissions: true,
+  steeringSensitivity: 1.0,
+};
+
+function clampSetting(value: number, min: number, max: number, fallback: number): number {
+  if (!Number.isFinite(value)) return fallback;
+  return Math.min(max, Math.max(min, value));
+}
+
+export function sanitizeSettings(raw: Partial<GameSettings> | null | undefined): GameSettings {
+  return {
+    autoGasSpeed: clampSetting(
+      typeof raw?.autoGasSpeed === 'number' ? raw.autoGasSpeed : DEFAULT_SETTINGS.autoGasSpeed,
+      0.35,
+      1.0,
+      DEFAULT_SETTINGS.autoGasSpeed
+    ),
+    autoStartMissions:
+      typeof raw?.autoStartMissions === 'boolean'
+        ? raw.autoStartMissions
+        : DEFAULT_SETTINGS.autoStartMissions,
+    steeringSensitivity: clampSetting(
+      typeof raw?.steeringSensitivity === 'number'
+        ? raw.steeringSensitivity
+        : DEFAULT_SETTINGS.steeringSensitivity,
+      0.6,
+      1.4,
+      DEFAULT_SETTINGS.steeringSensitivity
+    ),
+  };
+}
+
+export function loadSettings(): GameSettings {
+  try {
+    const raw = window.localStorage.getItem(SETTINGS_STORAGE_KEY);
+    if (!raw) return { ...DEFAULT_SETTINGS };
+    const parsed = JSON.parse(raw) as Partial<GameSettings>;
+    return sanitizeSettings(parsed);
+  } catch {
+    return { ...DEFAULT_SETTINGS };
+  }
+}
+
+export function saveSettings(settings: GameSettings): void {
+  try {
+    const clean = sanitizeSettings(settings);
+    window.localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(clean));
+  } catch {
+    // Ignore storage quota or private-mode errors gracefully
+  }
+}
 
 export function createDefaultSave(): SaveData {
   const carColors: Record<string, string> = {};

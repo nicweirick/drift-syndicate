@@ -44,6 +44,25 @@ export class MinimapRenderer {
     return (len / WORLD_SPAN) * MAP_CSS_SIZE;
   }
 
+  private drawStarShape(
+    ctx: CanvasRenderingContext2D,
+    cx: number,
+    cy: number,
+    outerR: number,
+    innerR: number
+  ): void {
+    ctx.beginPath();
+    for (let i = 0; i < 10; i++) {
+      const r = i % 2 === 0 ? outerR : innerR;
+      const angle = -Math.PI / 2 + (i * Math.PI) / 5;
+      const x = cx + Math.cos(angle) * r;
+      const y = cy + Math.sin(angle) * r;
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.closePath();
+  }
+
   private buildStaticLayer(data: MinimapData): void {
     const ctx = this.staticCtx;
     const size = MAP_CSS_SIZE;
@@ -61,7 +80,6 @@ export class MinimapRenderer {
     // NE (x >= 0, z < 0): Cherry Blossom Plaza
     ctx.fillStyle = '#4e5d52';
     ctx.fillRect(half, 0, half, half);
-    // Subtle sakura blush radial glow around Sakura Plaza quadrant
     const sakuraGrad = ctx.createRadialGradient(
       this.worldToMap(180),
       this.worldToMap(-180),
@@ -109,7 +127,6 @@ export class MinimapRenderer {
       };
     });
 
-    // Pass 2a: dark shoreline ink rim + bright turquoise foam halo
     ctx.fillStyle = '#141824';
     for (const r of waterRects) {
       ctx.fillRect(r.rx - 2.6, r.ry - 2.6, r.rw + 5.2, r.rh + 5.2);
@@ -118,14 +135,11 @@ export class MinimapRenderer {
     for (const r of waterRects) {
       ctx.fillRect(r.rx - 1.4, r.ry - 1.4, r.rw + 2.8, r.rh + 2.8);
     }
-
-    // Pass 2b: unified cel-shaded turquoise ocean fill
     ctx.fillStyle = '#17b9d6';
     for (const r of waterRects) {
       ctx.fillRect(r.rx, r.ry, r.rw, r.rh);
     }
 
-    // Subtle cartoon wave dashes inside water
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.28)';
     ctx.lineWidth = 1;
     ctx.lineCap = 'round';
@@ -177,14 +191,13 @@ export class MinimapRenderer {
       ctx.stroke();
     }
 
-    // 4. Roundabouts (Cherry Blossom Plaza hero roundabout)
+    // 4. Roundabouts (Cherry Blossom Plaza hero roundabout & Docks donut)
     for (const rb of data.roundabouts) {
       const cx = this.worldToMap(rb.x);
       const cy = this.worldToMap(rb.z);
       const outerR = Math.max(6, this.worldScale(rb.outerR));
       const innerR = Math.max(2.5, this.worldScale(rb.innerR));
 
-      // Outer ink border + asphalt disk
       ctx.beginPath();
       ctx.arc(cx, cy, outerR + 1.2, 0, Math.PI * 2);
       ctx.fillStyle = '#161b29';
@@ -247,7 +260,11 @@ export class MinimapRenderer {
     ctx.restore();
   }
 
-  public render(data: MinimapData, timeMs: number): void {
+  public render(
+    data: MinimapData,
+    timeMs: number,
+    missionActive = false
+  ): void {
     const sig = `${data.roads.length}:${data.roundabouts.length}:${data.waterZones.length}`;
     if (sig !== this.staticSignature) {
       this.staticSignature = sig;
@@ -262,71 +279,133 @@ export class MinimapRenderer {
 
     const pulse = 0.5 + 0.5 * Math.sin(timeMs * 0.0075);
 
-    // 1. Collectibles (tiny crisp gold/cyan dots)
-    for (const c of data.collectibles) {
-      const cx = this.worldToMap(c.x);
-      const cy = this.worldToMap(c.z);
-      const r = c.kind === 'powerup' ? 2.6 : 1.9;
-      ctx.beginPath();
-      ctx.arc(cx, cy, r, 0, Math.PI * 2);
-      ctx.fillStyle = c.color || (c.kind === 'cash' ? '#ffd23f' : '#00d9ff');
-      ctx.fill();
-      if (c.kind === 'powerup') {
-        ctx.strokeStyle = '#141824';
-        ctx.lineWidth = 1;
-        ctx.stroke();
-      }
-    }
-
-    // 2. Mission Beacons
-    for (const beacon of data.beacons) {
-      const bx = this.worldToMap(beacon.x);
-      const by = this.worldToMap(beacon.z);
-
-      if (beacon.completed) {
-        ctx.beginPath();
-        ctx.arc(bx, by, 2.7, 0, Math.PI * 2);
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.38)';
-        ctx.fill();
-        ctx.strokeStyle = '#141824';
-        ctx.lineWidth = 1;
-        ctx.stroke();
-        continue;
-      }
-
-      // Glowing beacon halo
-      ctx.beginPath();
-      ctx.arc(bx, by, 4.5 + pulse * 2.8, 0, Math.PI * 2);
-      ctx.fillStyle = beacon.color || '#ffd23f';
-      ctx.globalAlpha = 0.28 + (1 - pulse) * 0.2;
-      ctx.fill();
-      ctx.globalAlpha = 1;
-
-      // Crisp beacon diamond
+    // 1. Subtle power-up specks ONLY in free-roam (never draw 46 cash stack dots!)
+    if (!missionActive) {
       ctx.save();
-      ctx.translate(bx, by);
-      ctx.rotate(Math.PI * 0.25);
-      ctx.fillStyle = beacon.color || '#ffd23f';
-      ctx.strokeStyle = '#141824';
-      ctx.lineWidth = 1.4;
-      ctx.fillRect(-3.2, -3.2, 6.4, 6.4);
-      ctx.strokeRect(-3.2, -3.2, 6.4, 6.4);
+      ctx.globalAlpha = 0.52;
+      for (const c of data.collectibles) {
+        if (c.kind !== 'powerup') continue;
+        const cx = this.worldToMap(c.x);
+        const cy = this.worldToMap(c.z);
+        ctx.beginPath();
+        ctx.arc(cx, cy, 1.9, 0, Math.PI * 2);
+        ctx.fillStyle = c.color || '#00d9ff';
+        ctx.fill();
+      }
       ctx.restore();
     }
 
-    // 3. Active Mission Target Waypoint + guide line
+    // 2. Mission Start Pins — unified bold Gold Star pins in free-roam ONLY
+    //    (hidden during active missions so ONLY the active objective shines!)
+    if (!missionActive) {
+      // Draw completed missions first so active Gold Star pins sit cleanly on top
+      for (const beacon of data.beacons) {
+        if (!beacon.completed) continue;
+        const bx = this.worldToMap(beacon.x);
+        const by = this.worldToMap(beacon.z);
+
+        ctx.beginPath();
+        ctx.arc(bx, by, 5.2, 0, Math.PI * 2);
+        ctx.fillStyle = '#22c55e';
+        ctx.fill();
+        ctx.strokeStyle = '#141824';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+
+        // Crisp white checkmark
+        ctx.beginPath();
+        ctx.moveTo(bx - 2.3, by + 0.2);
+        ctx.lineTo(bx - 0.5, by + 2.0);
+        ctx.lineTo(bx + 2.6, by - 1.9);
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1.5;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.stroke();
+      }
+
+      for (const beacon of data.beacons) {
+        if (beacon.completed) continue;
+        const bx = this.worldToMap(beacon.x);
+        const by = this.worldToMap(beacon.z);
+
+        // Soft pulsing gold halo
+        ctx.beginPath();
+        ctx.arc(bx, by, 8.2 + pulse * 3.0, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(255, 210, 63, 0.26)';
+        ctx.fill();
+
+        // Bold dark-inked bright gold pin circle (r = 7.5px)
+        ctx.beginPath();
+        ctx.arc(bx, by, 7.5, 0, Math.PI * 2);
+        ctx.fillStyle = '#ffd23f';
+        ctx.fill();
+        ctx.strokeStyle = '#141824';
+        ctx.lineWidth = 1.8;
+        ctx.stroke();
+
+        // Crisp 5-point dark-ink star centered inside
+        this.drawStarShape(ctx, bx, by, 4.6, 2.1);
+        ctx.fillStyle = '#141824';
+        ctx.fill();
+      }
+    }
+
     const px = this.worldToMap(data.player.x);
     const py = this.worldToMap(data.player.z);
 
+    // 3. Active Zone Ring (e.g., Sakura Drift Showdown glowing pulsing pink roundabout ring — NO gold ball!)
+    if (data.zoneRing) {
+      const zr = data.zoneRing;
+      const zx = this.worldToMap(zr.x);
+      const zy = this.worldToMap(zr.z);
+      const radius = Math.max(8, this.worldScale(zr.radius));
+      const ringColor = zr.color || '#ff3b8d';
+      const wavePhase = (timeMs * 0.0012) % 1;
+
+      // Outer glowing halo
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(zx, zy, radius, 0, Math.PI * 2);
+      ctx.strokeStyle = ringColor;
+      ctx.globalAlpha = 0.28 + pulse * 0.28;
+      ctx.lineWidth = 6.5;
+      ctx.stroke();
+
+      // Expanding pulse ring
+      ctx.beginPath();
+      ctx.arc(zx, zy, radius + wavePhase * 7, 0, Math.PI * 2);
+      ctx.strokeStyle = ringColor;
+      ctx.globalAlpha = (1 - wavePhase) * 0.72;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      // Crisp dark-bordered neon ring
+      ctx.globalAlpha = 1;
+      ctx.beginPath();
+      ctx.arc(zx, zy, radius, 0, Math.PI * 2);
+      ctx.strokeStyle = '#141824';
+      ctx.lineWidth = 4.2;
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(zx, zy, radius, 0, Math.PI * 2);
+      ctx.strokeStyle = ringColor;
+      ctx.lineWidth = 2.6;
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 4. Active Physical Checkpoint / Safehouse Waypoint + crisp dashed route line
     if (data.activeTarget) {
       const tx = this.worldToMap(data.activeTarget.x);
       const ty = this.worldToMap(data.activeTarget.z);
 
-      // Dashed breadcrumb line from player to waypoint
+      // Dashed route line from player to real 3D target
       ctx.save();
-      ctx.strokeStyle = 'rgba(255, 210, 63, 0.65)';
-      ctx.lineWidth = 1.5;
-      ctx.setLineDash([3, 3]);
+      ctx.strokeStyle = 'rgba(255, 210, 63, 0.78)';
+      ctx.lineWidth = 1.8;
+      ctx.setLineDash([3.5, 3]);
       ctx.beginPath();
       ctx.moveTo(px, py);
       ctx.lineTo(tx, ty);
@@ -336,31 +415,35 @@ export class MinimapRenderer {
       // Expanding animated target pulse ring
       const ringPhase = (timeMs * 0.0016) % 1;
       ctx.beginPath();
-      ctx.arc(tx, ty, 4 + ringPhase * 10, 0, Math.PI * 2);
-      ctx.strokeStyle = `rgba(255, 210, 63, ${(1 - ringPhase) * 0.9})`;
-      ctx.lineWidth = 2;
+      ctx.arc(tx, ty, 5 + ringPhase * 11, 0, Math.PI * 2);
+      ctx.strokeStyle = `rgba(255, 210, 63, ${(1 - ringPhase) * 0.92})`;
+      ctx.lineWidth = 2.2;
       ctx.stroke();
 
-      // Solid high-contrast target marker
+      // Bold pulsing gold target marker
       ctx.beginPath();
-      ctx.arc(tx, ty, 4.2, 0, Math.PI * 2);
+      ctx.arc(tx, ty, 5.2 + pulse * 0.8, 0, Math.PI * 2);
       ctx.fillStyle = '#ffd23f';
       ctx.fill();
       ctx.strokeStyle = '#141824';
-      ctx.lineWidth = 1.6;
+      ctx.lineWidth = 1.8;
       ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(tx, ty, 2, 0, Math.PI * 2);
+      ctx.fillStyle = '#ffffff';
+      ctx.fill();
     }
 
-    // 4. Flashing Red/Blue Police Dots
+    // 5. Flashing Red/Blue Police Dots
     const sirenFlip = Math.floor(timeMs / 170) % 2 === 0;
     for (let i = 0; i < data.cops.length; i++) {
       const cop = data.cops[i];
       const cx = this.worldToMap(cop.x);
       const cy = this.worldToMap(cop.z);
-      const isRed = (i % 2 === 0) ? sirenFlip : !sirenFlip;
+      const isRed = i % 2 === 0 ? sirenFlip : !sirenFlip;
       const copColor = isRed ? '#ff2e55' : '#00b4ff';
 
-      // Siren glow
       ctx.beginPath();
       ctx.arc(cx, cy, 6.2, 0, Math.PI * 2);
       ctx.fillStyle = isRed
@@ -368,7 +451,6 @@ export class MinimapRenderer {
         : 'rgba(0, 180, 255, 0.36)';
       ctx.fill();
 
-      // Crisp siren dot
       ctx.beginPath();
       ctx.arc(cx, cy, 3.2, 0, Math.PI * 2);
       ctx.fillStyle = copColor;
@@ -378,7 +460,7 @@ export class MinimapRenderer {
       ctx.stroke();
     }
 
-    // 5. Player Directional Arrow
+    // 6. Player Directional Arrow
     // Coordinate convention: heading = 0 -> forward = (sin(h), cos(h)) = (0, +1) South on map
     const heading = data.player.heading;
     const arrowAngle = Math.atan2(Math.cos(heading), Math.sin(heading));
@@ -387,13 +469,11 @@ export class MinimapRenderer {
     ctx.translate(px, py);
     ctx.rotate(arrowAngle);
 
-    // Subtle player glow
     ctx.beginPath();
     ctx.arc(0, 0, 8.5, 0, Math.PI * 2);
     ctx.fillStyle = 'rgba(0, 217, 255, 0.25)';
     ctx.fill();
 
-    // Sharp directional chevron pointing along +X before rotation
     ctx.beginPath();
     ctx.moveTo(7.2, 0);
     ctx.lineTo(-4.8, -5.0);

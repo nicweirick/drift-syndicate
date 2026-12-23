@@ -4,6 +4,7 @@ import {
   BoxCollider,
   CarSpec,
   FloatingPopupData,
+  GameSettings,
   HudSnapshot,
   InputState,
   MissionHudState,
@@ -15,7 +16,13 @@ import {
   VehicleState,
 } from '../types';
 import { CARS, getCarById } from '../data/cars';
-import { loadSave, saveProgress } from '../storage';
+import {
+  loadSave,
+  loadSettings,
+  sanitizeSettings,
+  saveProgress,
+  saveSettings,
+} from '../storage';
 import { WorldSystem } from '../world';
 import {
   CarPhysics,
@@ -45,9 +52,11 @@ interface DriftDebugApi {
     mode: 'title' | 'playing';
     paused: boolean;
     garageOpen: boolean;
+    outcomeModalOpen: boolean;
     isMobile: boolean;
     touchControlsVisible: boolean;
     touchSteeringMode: TouchSteeringMode;
+    settings: GameSettings;
     fps: number;
     cash: number;
     sessionCash: number;
@@ -60,6 +69,8 @@ interface DriftDebugApi {
     completedMissions: string[];
     vehicle: VehicleState;
     mission: MissionHudState;
+    minimapActiveTarget: { x: number; z: number; label?: string } | null;
+    minimapZoneRing: { x: number; z: number; radius: number; color: string } | null;
     police: PoliceHudState;
     radio: RadioState;
     audioStatus: AudioStatus;
@@ -76,6 +87,10 @@ interface DriftDebugApi {
   setTouchControlsVisible: (visible: boolean) => void;
   getTouchSteeringMode: () => TouchSteeringMode;
   setTouchSteeringMode: (mode: TouchSteeringMode) => void;
+  getSettings: () => GameSettings;
+  updateSettings: (partial: Partial<GameSettings>) => GameSettings;
+  triggerTestFail: () => void;
+  triggerTestBusted: () => void;
 }
 
 declare global {
@@ -145,6 +160,7 @@ export class GameEngine {
   private readonly ui: UISystem;
 
   private save: SaveData;
+  private settings: GameSettings;
   private activeSpec: CarSpec;
   private carPhysics: CarPhysics;
   private playerCar: PlayerCarHandle;
@@ -154,6 +170,7 @@ export class GameEngine {
   private mutedForBackground = false;
   private sessionCash = 0;
   private lastDistrictId = '';
+  private lastMissionId: string | null = null;
   private suppressNextFailBanner = false;
 
   private readonly input: InputState = {
@@ -174,6 +191,7 @@ export class GameEngine {
     steerAxis: undefined,
     targetHeading: null,
     stickMagnitude: 0,
+    throttleScale: 1.0,
   };
   private readonly camDirScratch = new THREE.Vector3();
   private interactPressed = false;
@@ -264,8 +282,9 @@ export class GameEngine {
     this.scene.add(this.sunLight.target);
     this.updateShadowLight(ROUNDABOUT_CENTER.x, ROUNDABOUT_CENTER.z);
 
-    // 3. Load Save & Build World
+    // 3. Load Save, Settings & Build World
     this.save = loadSave();
+    this.settings = loadSettings();
     this.activeSpec = getCarById(this.save.selectedCarId);
 
     this.world = new WorldSystem(this.scene);
@@ -292,7 +311,8 @@ export class GameEngine {
         onMissionStart: (mission) => this.handleMissionStart(mission),
         onMissionComplete: (mission, reward, timeRemaining) =>
           this.handleMissionComplete(mission, reward, timeRemaining),
-        onMissionFail: (mission, reason) => this.handleMissionFail(mission, reason),
+        onMissionFail: (mission, reason, wasCancelled) =>
+          this.handleMissionFail(mission, reason, wasCancelled),
         onCheckpointHit: (mission, index, total, point) =>
           this.handleCheckpointHit(mission, index, total, point),
         onRequestHeat: (stars, amount) => {
@@ -305,7 +325,7 @@ export class GameEngine {
       this.colliders
     );
 
-    // 6. Arcade HUD, Floating Overlay, Minimap, Title & Garage Modals
+    // 6. Arcade HUD, Floating Overlay, Minimap, Title, Settings & Outcome Modals
     const uiCallbacks: UICallbacks = {
       onStartGame: () => this.startGame(),
       onSelectCar: (carId) => this.selectCar(carId),
@@ -340,8 +360,15 @@ export class GameEngine {
         }
         this.resetInput();
       },
+      onUpdateSettings: (partial) => {
+        this.updateSettings(partial);
+      },
+      onRetryMission: () => this.retryLastMission(),
+      onDismissOutcome: () => this.dismissOutcome(),
+      onRestartAtPlaza: () => this.restartAtPlaza(),
     };
     this.ui = new UISystem(this.container, uiCallbacks);
+    this.ui.setSettings(this.settings);
     this.ui.showTitleScreen();
 
     // 7. Listeners & Debug Hook (including mobile orientation, visualViewport & iOS audio unlock)
@@ -601,11 +628,95 @@ export class GameEngine {
     this.spawnPopup('CAR RESET', safe.x, 2.2, safe.z, '#38bdf8', 1.05);
   }
 
+  private updateSettings(partial: Partial<GameSettings>): GameSettings {
+    this.settings = sanitizeSettings({
+      ...this.settings,
+      ...partial,
+    });
+    saveSettings(this.settings);
+    this.ui.setSettings(this.settings);
+    return { ...this.settings };
+  }
+
+  private retryLastMission(): void {
+    this.audio.unlock();
+    this.audio.playUiClick();
+    this.ui.hideOutcomeModal();
+    if (this.ui.isPaused()) {
+      this.ui.setPaused(false);
+    }
+    if (this.ui.isGarageOpen()) {
+      this.ui.closeGarage();
+    }
+
+    // Clear heat and reset car cleanly at the mission start point
+    this.police.clearHeat();
+    this.lastPoliceHud = this.police.getHudState();
+    this.lastMinimapCops = [];
+    this.resetInput();
+
+    const missionId = this.lastMissionId ?? 'sakura-drift';
+    const targetMission = this.missions.getAllMissions().find((m) => m.id === missionId);
+    if (targetMission) {
+      const startX = targetMission.startPoint.x;
+      const startZ = targetMission.startPoint.z;
+      let heading = this.world.getNearestRoadPoint(startX, startZ).heading;
+      const firstTarget =
+        targetMission.checkpoints?.[0] ?? targetMission.safehousePoint ?? null;
+      if (firstTarget) {
+        heading = Math.atan2(firstTarget.x - startX, firstTarget.z - startZ);
+      }
+      this.carPhysics.reset(startX, startZ, heading);
+      this.driftVfx.reset();
+      this.playerCar.updateVisuals(this.carPhysics.getState(), 0.016);
+      this.chaseCamera.snapTo(startX, startZ);
+      this.updateShadowLight(startX, startZ);
+      this.missions.startMissionById(targetMission.id);
+      this.lastMissionHud = this.missions.getHudState();
+    }
+  }
+
+  private dismissOutcome(): void {
+    this.audio.unlock();
+    this.audio.playUiClick();
+    this.ui.hideOutcomeModal();
+    this.resetInput();
+  }
+
+  private restartAtPlaza(): void {
+    this.audio.unlock();
+    this.audio.playUiClick();
+    this.ui.hideOutcomeModal();
+    if (this.ui.isPaused()) {
+      this.ui.setPaused(false);
+    }
+    if (this.ui.isGarageOpen()) {
+      this.ui.closeGarage();
+    }
+
+    this.police.clearHeat();
+    this.lastPoliceHud = this.police.getHudState();
+    this.lastMinimapCops = [];
+
+    const spawn = this.world.getSpawnPoint();
+    this.carPhysics.reset(spawn.x, spawn.z, spawn.heading);
+    this.driftVfx.reset();
+    this.playerCar.updateVisuals(this.carPhysics.getState(), 0.016);
+    this.chaseCamera.snapTo(spawn.x, spawn.z);
+    this.updateShadowLight(spawn.x, spawn.z);
+    this.resetInput();
+    this.spawnPopup('CHERRY BLOSSOM PLAZA', spawn.x, 2.4, spawn.z, '#ff6b9d', 1.1);
+  }
+
   // ---------------------------------------------------------------------------
   // Mission Event Handlers
   // ---------------------------------------------------------------------------
 
   private handleMissionStart(mission: MissionDefinition): void {
+    this.lastMissionId = mission.id;
+    if (this.ui.isOutcomeModalOpen()) {
+      this.ui.hideOutcomeModal();
+    }
     this.audio.playMissionStart();
     const { speaker, text } = parseFixerQuote(mission.fixerQuote);
     this.ui.showFixerToast(speaker, text, 5.2);
@@ -644,17 +755,26 @@ export class GameEngine {
     );
   }
 
-  private handleMissionFail(mission: MissionDefinition, reason: string): void {
+  private handleMissionFail(
+    mission: MissionDefinition,
+    reason: string,
+    wasCancelled?: boolean
+  ): void {
     if (this.suppressNextFailBanner) return;
-    if (reason.toLowerCase().includes('cancel')) return;
+    if (wasCancelled || reason.toLowerCase().includes('cancel')) return;
 
+    this.lastMissionId = mission.id;
     this.audio.playBusted();
-    this.ui.showBanner(
-      'MISSION FAILED',
-      `${mission.title.toUpperCase()} · ${reason.toUpperCase()}`,
-      '#ff4757',
-      3.0
-    );
+    this.triggerHaptic([25, 45, 25]);
+    this.resetInput();
+
+    this.ui.showOutcomeModal({
+      kind: 'failed',
+      title: 'MISSION FAILED',
+      subtitle: reason || 'Time ran out before finishing the job.',
+      canRetryMission: true,
+      missionTitle: mission.title,
+    });
   }
 
   private handleCheckpointHit(
@@ -681,7 +801,10 @@ export class GameEngine {
 
   private update(dt: number): void {
     const isUiBlocking =
-      this.mode !== 'playing' || this.ui.isPaused() || this.ui.isGarageOpen();
+      this.mode !== 'playing' ||
+      this.ui.isPaused() ||
+      this.ui.isGarageOpen() ||
+      this.ui.isOutcomeModalOpen();
 
     if (isUiBlocking && !this.wasUiBlocking) {
       this.resetInput();
@@ -695,7 +818,7 @@ export class GameEngine {
     }
 
     if (isUiBlocking) {
-      // Keep radio & visuals cleanly alive while paused / browsing Garage
+      // Keep radio & visuals cleanly alive while paused / browsing Garage / Outcome modal
       const idleVehicle = createIdleVehicleSnapshot(this.carPhysics.getState());
       this.audio.update(dt, idleVehicle, ZERO_POLICE_HUD, this.activeSpec.tuning.enginePitch);
       this.pushHudSnapshot();
@@ -718,6 +841,10 @@ export class GameEngine {
     this.mergedInput.right = this.input.right || touchInput.right;
     this.mergedInput.handbrake = this.input.handbrake || touchInput.handbrake;
     this.mergedInput.nitro = this.input.nitro || touchInput.nitro;
+
+    const isAutoGasOnly =
+      this.ui.isAutoGasDriving() && !this.input.throttle && !this.mergedInput.nitro;
+    this.mergedInput.throttleScale = isAutoGasOnly ? this.settings.autoGasSpeed : 1.0;
 
     if (kbSteerPressed) {
       this.mergedInput.targetHeading = null;
@@ -747,6 +874,7 @@ export class GameEngine {
     const phys = this.carPhysics.update(this.mergedInput, dt, this.colliders, {
       inDriftZone,
       shieldActive,
+      steeringSensitivity: this.settings.steeringSensitivity,
     });
     const vState = phys.state;
 
@@ -932,6 +1060,7 @@ export class GameEngine {
     // 6. Missions Update (runs before bust clears heat so active mission fails cleanly)
     const interact = this.interactPressed;
     this.interactPressed = false;
+    const activeBeforeBust = policeRes.busted ? this.missions.getActiveMission() : null;
 
     if (policeRes.busted) {
       this.suppressNextFailBanner = true;
@@ -944,6 +1073,7 @@ export class GameEngine {
       playerSpeedKmh: vState.speedKmh,
       wantedStars: policeRes.hud.wantedStars,
       interactPressed: interact,
+      autoStartOnDriveThrough: this.settings.autoStartMissions,
       bankedDriftCash,
       smashedCount: worldRes.smashedCount,
       busted: policeRes.busted,
@@ -954,7 +1084,7 @@ export class GameEngine {
 
     // Handle Busted after mission manager processes the bust flag
     if (policeRes.busted) {
-      this.handleBusted(vState.x, vState.z);
+      this.handleBusted(vState.x, vState.z, activeBeforeBust);
     }
 
     // 7. Camera, Shadow Light, Audio, Popups & HUD
@@ -994,14 +1124,23 @@ export class GameEngine {
     this.pushHudSnapshot();
   }
 
-  private handleBusted(x: number, z: number): void {
+  private handleBusted(
+    x: number,
+    z: number,
+    failedMission: MissionDefinition | null = null
+  ): void {
     const bail = Math.min(150, this.save.cash);
     if (bail > 0) {
       this.save.cash = Math.max(0, this.save.cash - bail);
       saveProgress(this.save);
     }
 
+    if (failedMission) {
+      this.lastMissionId = failedMission.id;
+    }
+
     this.audio.playBusted();
+    this.triggerHaptic([35, 50, 35]);
     this.police.clearHeat();
     this.lastPoliceHud = this.police.getHudState();
     this.lastMinimapCops = [];
@@ -1014,14 +1153,20 @@ export class GameEngine {
     this.updateShadowLight(safe.x, safe.z);
     this.resetInput();
 
-    this.ui.showBanner(
-      'BUSTED!',
+    const bailText =
       bail > 0
-        ? `PAID $${bail} BAIL · HEAT CLEARED`
-        : 'RELEASED WITH A WARNING · HEAT CLEARED',
-      '#ef4444',
-      3.4
-    );
+        ? `Paid $${bail} bail · Wanted heat cleared`
+        : 'Released with a warning · Wanted heat cleared';
+
+    this.ui.showOutcomeModal({
+      kind: 'busted',
+      title: 'BUSTED!',
+      subtitle: failedMission
+        ? `${failedMission.title} failed · ${bailText}`
+        : bailText,
+      canRetryMission: Boolean(failedMission),
+      missionTitle: failedMission?.title,
+    });
   }
 
   // ---------------------------------------------------------------------------
@@ -1034,14 +1179,12 @@ export class GameEngine {
     const minimapStatic = this.world.getMinimapStaticData();
     const beacons = this.missions.getMinimapBeacons(this.save.completedMissions);
     const activeTarget = this.missions.getActiveTarget();
+    const zoneRing = this.missions.getActiveZoneRing();
     const radioState = this.audio.getRadioState();
 
-    const nearBeacon =
-      !this.lastMissionHud.active &&
-      this.lastMissionHud.nearestBeacon &&
-      this.lastMissionHud.nearestBeacon.dist < 20
-        ? this.lastMissionHud.nearestBeacon
-        : null;
+    const nearBeacon = !this.lastMissionHud.active
+      ? this.missions.getPromptBeacon()
+      : null;
 
     const promptPrefix = this.ui.isTouchControlsVisible() ? 'TAP' : 'PRESS [F]';
     const nearbyMissionPrompt = nearBeacon
@@ -1071,6 +1214,7 @@ export class GameEngine {
         },
         beacons,
         activeTarget,
+        zoneRing,
         cops: this.lastMinimapCops,
         collectibles: this.lastMinimapCollectibles,
       },
@@ -1090,7 +1234,8 @@ export class GameEngine {
       this.height,
       availableMissions,
       this.save,
-      CARS
+      CARS,
+      this.settings
     );
   }
 
@@ -1196,6 +1341,15 @@ export class GameEngine {
 
     // Non-repeating action hotkeys
     if (!e.repeat) {
+      if (this.ui.isOutcomeModalOpen()) {
+        if (code === 'Escape') {
+          this.dismissOutcome();
+        } else if (code === 'KeyM') {
+          this.audio.toggleMute();
+        }
+        return;
+      }
+
       if (code === 'Escape' || code === 'KeyP') {
         if (this.ui.isGarageOpen()) {
           this.ui.closeGarage();
@@ -1253,7 +1407,7 @@ export class GameEngine {
     }
 
     // Driving controls (ignored while modal open)
-    if (this.ui.isPaused() || this.ui.isGarageOpen()) return;
+    if (this.ui.isPaused() || this.ui.isGarageOpen() || this.ui.isOutcomeModalOpen()) return;
 
     switch (code) {
       case 'KeyW':
@@ -1381,9 +1535,11 @@ export class GameEngine {
           mode: this.mode,
           paused: this.ui.isPaused(),
           garageOpen: this.ui.isGarageOpen(),
+          outcomeModalOpen: this.ui.isOutcomeModalOpen(),
           isMobile: this.isMobile,
           touchControlsVisible: this.ui.isTouchControlsVisible(),
           touchSteeringMode: this.ui.getSteeringMode(),
+          settings: { ...this.settings },
           fps: Math.round(this.smoothedFps),
           cash: this.save.cash,
           sessionCash: this.sessionCash,
@@ -1396,6 +1552,8 @@ export class GameEngine {
           completedMissions: [...this.save.completedMissions],
           vehicle: { ...v },
           mission: { ...this.lastMissionHud },
+          minimapActiveTarget: this.missions.getActiveTarget(),
+          minimapZoneRing: this.missions.getActiveZoneRing(),
           police: { ...this.lastPoliceHud },
           radio: this.audio.getRadioState(),
           audioStatus: this.audio.getAudioStatus(),
@@ -1428,6 +1586,40 @@ export class GameEngine {
       getTouchSteeringMode: () => this.ui.getSteeringMode(),
       setTouchSteeringMode: (mode: TouchSteeringMode) => {
         this.ui.setSteeringMode(mode);
+      },
+      getSettings: () => ({ ...this.settings }),
+      updateSettings: (partial: Partial<GameSettings>) => this.updateSettings(partial),
+      triggerTestFail: () => {
+        if (this.mode !== 'playing') {
+          this.startGame();
+        }
+        let mission = this.missions.getActiveMission();
+        if (!mission) {
+          this.missions.startMissionById('sakura-drift');
+          mission = this.missions.getActiveMission();
+        }
+        if (mission) {
+          this.lastMissionId = mission.id;
+          this.suppressNextFailBanner = true;
+          this.missions.cancelMission();
+          this.suppressNextFailBanner = false;
+          this.lastMissionHud = this.missions.getHudState();
+          this.handleMissionFail(mission, 'Time ran out!', false);
+        }
+      },
+      triggerTestBusted: () => {
+        if (this.mode !== 'playing') {
+          this.startGame();
+        }
+        const activeBeforeBust = this.missions.getActiveMission();
+        if (activeBeforeBust) {
+          this.suppressNextFailBanner = true;
+          this.missions.notifyBusted();
+          this.suppressNextFailBanner = false;
+          this.lastMissionHud = this.missions.getHudState();
+        }
+        const v = this.carPhysics.getState();
+        this.handleBusted(v.x, v.z, activeBeforeBust);
       },
     };
   }

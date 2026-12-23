@@ -244,7 +244,7 @@ export const MISSIONS: MissionDefinition[] = [
   {
     id: 'sakura-drift',
     title: 'Sakura Drift Showdown',
-    subtitle: 'Bank $1,200 in drift cash around Cherry Blossom Plaza',
+    subtitle: 'Drift anywhere — 1.5x on pink roundabout ring!',
     fixerName: 'SORA',
     fixerQuote:
       'SORA: Show the Plaza some real smoke — bank $1,200 before the crowd leaves!',
@@ -281,7 +281,7 @@ export const MISSIONS: MissionDefinition[] = [
   {
     id: 'coneageddon',
     title: 'Coneageddon',
-    subtitle: 'Smash 15 street props across Downtown & Sakura Plaza',
+    subtitle: 'Smash 15 cones, crates & hydrants!',
     fixerName: 'RICKY',
     fixerQuote:
       "RICKY: The city put up new cones. Teach 'em who owns these streets.",

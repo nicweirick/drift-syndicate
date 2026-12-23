@@ -59,6 +59,8 @@ export interface InputState {
   targetHeading?: number | null;
   /** Optional virtual thumbstick deflection magnitude (0..1). */
   stickMagnitude?: number;
+  /** Optional cruise throttle scale (0..1, default 1.0; used by configurable Auto-Gas speed). */
+  throttleScale?: number;
 }
 
 export interface VehicleState {
@@ -122,6 +124,7 @@ export interface MissionHudState {
   timeRemaining?: number;
   reward?: number;
   targetPoint?: { x: number; z: number } | null;
+  targetKind?: 'checkpoint' | 'safehouse' | 'drift-zone' | null;
   nearestBeacon?: {
     id: string;
     title: string;
@@ -168,6 +171,20 @@ export interface SaveData {
   completedMissions: string[];
 }
 
+export interface GameSettings {
+  autoGasSpeed: number;
+  autoStartMissions: boolean;
+  steeringSensitivity: number;
+}
+
+export interface OutcomeModalState {
+  kind: 'failed' | 'busted';
+  title: string;
+  subtitle: string;
+  canRetryMission: boolean;
+  missionTitle?: string;
+}
+
 export interface MinimapRoad {
   x1: number;
   z1: number;
@@ -197,6 +214,7 @@ export interface MinimapData {
   player: { x: number; z: number; heading: number };
   beacons: Array<{ x: number; z: number; color: string; completed: boolean }>;
   activeTarget: { x: number; z: number; label?: string } | null;
+  zoneRing?: { x: number; z: number; radius: number; color: string } | null;
   cops: Array<{ x: number; z: number; heading: number }>;
   collectibles: Array<{ x: number; z: number; kind: 'cash' | 'powerup'; color: string }>;
 }

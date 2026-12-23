@@ -1,5 +1,12 @@
 import * as THREE from 'three';
-import type { CarSpec, HudSnapshot, InputState, SaveData } from '../types';
+import type {
+  CarSpec,
+  GameSettings,
+  HudSnapshot,
+  InputState,
+  OutcomeModalState,
+  SaveData,
+} from '../types';
 import { FloatingOverlay } from './FloatingOverlay';
 import { GarageModal, type AvailableMissionItem } from './GarageModal';
 import { HudController } from './HudController';
@@ -22,6 +29,10 @@ export interface UICallbacks {
   onCancelMission: () => void;
   onResetCar: () => void;
   onResume: () => void;
+  onUpdateSettings?: (partial: Partial<GameSettings>) => void;
+  onRetryMission?: () => void;
+  onDismissOutcome?: () => void;
+  onRestartAtPlaza?: () => void;
 }
 
 const EMPTY_TOUCH_INPUT: InputState = {
@@ -42,6 +53,11 @@ export class UISystem {
 
   private lastSave: SaveData | null = null;
   private lastCars: CarSpec[] = [];
+  private lastSettings: GameSettings = {
+    autoGasSpeed: 0.62,
+    autoStartMissions: true,
+    steeringSensitivity: 1.0,
+  };
   private titleVisible = false;
 
   constructor(container: HTMLElement, callbacks: UICallbacks) {
@@ -106,44 +122,70 @@ export class UISystem {
           this.openGarage(this.lastSave, this.lastCars);
         }
       },
+      onUpdateSettings: (partial) => {
+        this.lastSettings = { ...this.lastSettings, ...partial };
+        callbacks.onUpdateSettings?.(partial);
+      },
+      onSetSteeringMode: (mode) => {
+        this.setSteeringMode(mode);
+      },
+      onRetryMission: () => {
+        this.syncTouchState();
+        callbacks.onRetryMission?.();
+      },
+      onDismissOutcome: () => {
+        this.syncTouchState();
+        if (callbacks.onDismissOutcome) {
+          callbacks.onDismissOutcome();
+        } else {
+          callbacks.onResume();
+        }
+      },
+      onRestartAtPlaza: () => {
+        this.syncTouchState();
+        if (callbacks.onRestartAtPlaza) {
+          callbacks.onRestartAtPlaza();
+        } else {
+          callbacks.onResetCar();
+          callbacks.onResume();
+        }
+      },
     });
 
     this.syncTouchState();
+  }
+
+  private isTouchBlocked(): boolean {
+    return (
+      this.titleVisible ||
+      this.modals.isGarageOpen() ||
+      this.modals.isPaused() ||
+      this.modals.isMissionsDrawerOpen() ||
+      this.modals.isOutcomeModalOpen()
+    );
   }
 
   private syncTouchState(): void {
     const enabled = this.touchControls.isEnabled();
     this.root.classList.toggle('ds-touch-enabled', enabled);
     this.hud.setTouchMode(enabled);
-
-    const blocked =
-      this.titleVisible ||
-      this.modals.isGarageOpen() ||
-      this.modals.isPaused() ||
-      this.modals.isMissionsDrawerOpen();
-
-    this.touchControls.setSuppressed(blocked);
+    this.touchControls.setSuppressed(this.isTouchBlocked());
   }
 
   public getTouchInput(): InputState {
-    if (
-      this.titleVisible ||
-      this.modals.isGarageOpen() ||
-      this.modals.isPaused() ||
-      this.modals.isMissionsDrawerOpen()
-    ) {
+    if (this.isTouchBlocked()) {
       return { ...EMPTY_TOUCH_INPUT };
     }
     return this.touchControls.getInput();
   }
 
+  public isAutoGasDriving(): boolean {
+    if (this.isTouchBlocked()) return false;
+    return this.touchControls.isAutoGasDriving();
+  }
+
   public getStickVector(): StickVector {
-    if (
-      this.titleVisible ||
-      this.modals.isGarageOpen() ||
-      this.modals.isPaused() ||
-      this.modals.isMissionsDrawerOpen()
-    ) {
+    if (this.isTouchBlocked()) {
       return { x: 0, y: 0, magnitude: 0 };
     }
     return this.touchControls.getStickVector();
@@ -155,6 +197,15 @@ export class UISystem {
 
   public setSteeringMode(mode: TouchSteeringMode): void {
     this.touchControls.setSteeringMode(mode);
+    this.modals.syncSettings(this.lastSettings, mode);
+  }
+
+  public setSettings(settings: GameSettings): void {
+    this.lastSettings = { ...settings };
+    this.modals.syncSettings(
+      this.lastSettings,
+      this.touchControls.getSteeringMode()
+    );
   }
 
   public setTouchControlsVisible(visible: boolean): void {
@@ -173,10 +224,14 @@ export class UISystem {
     height: number,
     availableMissions: AvailableMissionItem[],
     save: SaveData,
-    cars: CarSpec[]
+    cars: CarSpec[],
+    settings?: GameSettings
   ): void {
     this.lastSave = save;
     this.lastCars = cars;
+    if (settings) {
+      this.lastSettings = { ...settings };
+    }
     this.syncTouchState();
 
     if (!this.titleVisible) {
@@ -185,8 +240,18 @@ export class UISystem {
         (acc, m) => acc + (m.completed ? 1 : 0),
         0
       );
-      this.hud.update(snapshot, availableMissions.length, completedCount, save, cars);
+      this.hud.update(
+        snapshot,
+        availableMissions.length,
+        completedCount,
+        save,
+        cars
+      );
       this.modals.syncGarage(save, cars);
+      this.modals.syncSettings(
+        this.lastSettings,
+        this.touchControls.getSteeringMode()
+      );
       this.modals.syncMissions(
         availableMissions,
         snapshot.mission.active ? snapshot.mission.id : undefined
@@ -202,6 +267,7 @@ export class UISystem {
     this.modals.closeGarage();
     this.modals.closeMissionsDrawer();
     this.modals.setPaused(false);
+    this.modals.hideOutcomeModal();
     this.modals.showTitleScreen();
     this.syncTouchState();
   }
@@ -239,6 +305,21 @@ export class UISystem {
 
   public isPaused(): boolean {
     return this.modals.isPaused();
+  }
+
+  public showOutcomeModal(outcome: OutcomeModalState): void {
+    this.hud.setMissionsButtonActive(false);
+    this.modals.showOutcomeModal(outcome);
+    this.syncTouchState();
+  }
+
+  public hideOutcomeModal(): void {
+    this.modals.hideOutcomeModal();
+    this.syncTouchState();
+  }
+
+  public isOutcomeModalOpen(): boolean {
+    return this.modals.isOutcomeModalOpen();
   }
 
   public showBanner(

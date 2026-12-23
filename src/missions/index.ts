@@ -15,11 +15,16 @@ export type {
   RoadCorridorSegment,
 } from './MissionDefinitions';
 
-export { MissionManager } from './MissionManager';
+export {
+  MissionManager,
+  MISSION_PROMPT_DISTANCE,
+  MISSION_DRIVE_THROUGH_DISTANCE,
+} from './MissionManager';
 export type {
   MissionCallbacks,
   MissionUpdateInput,
   MissionListItem,
+  MissionZoneRing,
 } from './MissionManager';
 
 export {

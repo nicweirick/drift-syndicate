@@ -1,4 +1,11 @@
-import { PAINT_SWATCHES, type CarSpec, type SaveData } from '../types';
+import {
+  PAINT_SWATCHES,
+  type CarSpec,
+  type GameSettings,
+  type OutcomeModalState,
+  type SaveData,
+} from '../types';
+import type { TouchSteeringMode } from './TouchControls';
 
 export interface AvailableMissionItem {
   id: string;
@@ -20,6 +27,11 @@ export interface ModalCallbacks {
   onResume: () => void;
   onCloseGarage: () => void;
   onOpenGarageFromPause: () => void;
+  onUpdateSettings: (partial: Partial<GameSettings>) => void;
+  onSetSteeringMode: (mode: TouchSteeringMode) => void;
+  onRetryMission: () => void;
+  onDismissOutcome: () => void;
+  onRestartAtPlaza: () => void;
 }
 
 const SWATCH_NAMES: Record<string, string> = {
@@ -32,6 +44,13 @@ const SWATCH_NAMES: Record<string, string> = {
   '#8338ec': 'Outrun Purple',
   '#232733': 'Midnight Carbon',
 };
+
+const AUTO_GAS_PRESETS: Array<{ label: string; value: number }> = [
+  { label: 'Chill 50%', value: 0.5 },
+  { label: 'Cruise 62%', value: 0.62 },
+  { label: 'Fast 80%', value: 0.8 },
+  { label: 'Max 100%', value: 1.0 },
+];
 
 export class GarageModal {
   private readonly callbacks: ModalCallbacks;
@@ -52,9 +71,35 @@ export class GarageModal {
   private missionsOpen = false;
   private lastMissionsSig = '';
 
-  // Pause / Controls modal
+  // Settings / Pause modal
   private readonly pauseBackdrop: HTMLDivElement;
   private paused = false;
+  private currentSettings: GameSettings = {
+    autoGasSpeed: 0.62,
+    autoStartMissions: true,
+    steeringSensitivity: 1.0,
+  };
+  private currentSteeringMode: TouchSteeringMode = 'stick';
+
+  // Settings control refs
+  private autoGasSlider!: HTMLInputElement;
+  private autoGasValBadge!: HTMLSpanElement;
+  private autoGasPresetBtns: Array<{ btn: HTMLButtonElement; value: number }> = [];
+  private autoStartToggleBtn!: HTMLButtonElement;
+  private steerStickBtn!: HTMLButtonElement;
+  private steerButtonsBtn!: HTMLButtonElement;
+  private sensitivitySlider!: HTMLInputElement;
+  private sensitivityValBadge!: HTMLSpanElement;
+
+  // Mission Failed / Busted Outcome modal
+  private readonly outcomeBackdrop: HTMLDivElement;
+  private readonly outcomePanel: HTMLDivElement;
+  private readonly outcomeKindBadge: HTMLDivElement;
+  private readonly outcomeTitleEl: HTMLHeadingElement;
+  private readonly outcomeMissionTag: HTMLDivElement;
+  private readonly outcomeSubtitleEl: HTMLParagraphElement;
+  private readonly outcomeActionsEl: HTMLDivElement;
+  private outcomeOpen = false;
 
   constructor(parent: HTMLElement, callbacks: ModalCallbacks) {
     this.callbacks = callbacks;
@@ -76,9 +121,22 @@ export class GarageModal {
     this.missionsList = drawer.list;
     parent.appendChild(this.missionsDrawer);
 
-    // 4. Pause / Controls Modal
+    // 4. Settings / Pause Modal
     this.pauseBackdrop = this.buildPauseModal();
     parent.appendChild(this.pauseBackdrop);
+
+    // 5. Outcome (Mission Failed / Busted) Modal
+    const outcome = this.buildOutcomeModal();
+    this.outcomeBackdrop = outcome.backdrop;
+    this.outcomePanel = outcome.panel;
+    this.outcomeKindBadge = outcome.kindBadge;
+    this.outcomeTitleEl = outcome.titleEl;
+    this.outcomeMissionTag = outcome.missionTag;
+    this.outcomeSubtitleEl = outcome.subtitleEl;
+    this.outcomeActionsEl = outcome.actionsEl;
+    parent.appendChild(this.outcomeBackdrop);
+
+    this.syncSettingsUI();
   }
 
   private buildTitleOverlay(): HTMLDivElement {
@@ -150,7 +208,7 @@ export class GarageModal {
       ['DRIFT', 'Slide'],
       ['NOS', 'Nitro'],
       ['AUTO-GAS', 'On'],
-      ['TAP', 'Jobs'],
+      ['★ RINGS', 'Drive-In Jobs'],
     ];
     for (const [key, label] of touchItems) {
       const item = document.createElement('span');
@@ -269,11 +327,11 @@ export class GarageModal {
     header.className = 'ds-modal-header';
     const title = document.createElement('h2');
     title.className = 'ds-modal-title';
-    title.textContent = 'PAUSED · STREET GUIDE';
+    title.textContent = '⚙ SETTINGS & CONTROLS';
     const closeBtn = document.createElement('button');
     closeBtn.type = 'button';
     closeBtn.className = 'ds-modal-close';
-    closeBtn.textContent = 'RESUME [ESC]';
+    closeBtn.textContent = 'RESUME';
     closeBtn.addEventListener('click', (e) => {
       e.stopPropagation();
       closeBtn.blur();
@@ -284,8 +342,211 @@ export class GarageModal {
     const body = document.createElement('div');
     body.className = 'ds-pause-body';
 
+    // ==================== CONTROLS & SETTINGS SECTION ====================
+    const settingsCard = document.createElement('div');
+    settingsCard.className = 'ds-settings-section';
+
+    const settingsHeading = document.createElement('div');
+    settingsHeading.className = 'ds-section-label';
+    settingsHeading.textContent = 'DRIVING & MOBILE SETTINGS';
+    settingsCard.appendChild(settingsHeading);
+
+    // 1. Auto-Gas Speed Slider + Quick Presets
+    const speedBlock = document.createElement('div');
+    speedBlock.className = 'ds-setting-block';
+
+    const speedHead = document.createElement('div');
+    speedHead.className = 'ds-setting-row-head';
+    const speedLabel = document.createElement('span');
+    speedLabel.className = 'ds-setting-name';
+    speedLabel.textContent = 'Auto-Gas Cruise Speed';
+    this.autoGasValBadge = document.createElement('span');
+    this.autoGasValBadge.className = 'ds-setting-val-pill';
+    this.autoGasValBadge.textContent = '62%';
+    speedHead.append(speedLabel, this.autoGasValBadge);
+
+    this.autoGasSlider = document.createElement('input');
+    this.autoGasSlider.type = 'range';
+    this.autoGasSlider.className = 'ds-range-slider';
+    this.autoGasSlider.min = '35';
+    this.autoGasSlider.max = '100';
+    this.autoGasSlider.step = '5';
+    this.autoGasSlider.value = '62';
+    this.autoGasSlider.setAttribute('aria-label', 'Auto-Gas Cruise Speed');
+    this.autoGasSlider.addEventListener('input', () => {
+      const pct = Number(this.autoGasSlider.value);
+      const val = Math.round(pct) / 100;
+      this.currentSettings = { ...this.currentSettings, autoGasSpeed: val };
+      this.syncSettingsUI();
+      this.callbacks.onUpdateSettings({ autoGasSpeed: val });
+    });
+
+    const presetsRow = document.createElement('div');
+    presetsRow.className = 'ds-preset-row';
+    this.autoGasPresetBtns = [];
+    for (const preset of AUTO_GAS_PRESETS) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'ds-preset-pill';
+      btn.textContent = preset.label;
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        btn.blur();
+        this.currentSettings = {
+          ...this.currentSettings,
+          autoGasSpeed: preset.value,
+        };
+        this.syncSettingsUI();
+        this.callbacks.onUpdateSettings({ autoGasSpeed: preset.value });
+      });
+      this.autoGasPresetBtns.push({ btn, value: preset.value });
+      presetsRow.appendChild(btn);
+    }
+
+    speedBlock.append(speedHead, this.autoGasSlider, presetsRow);
+    settingsCard.appendChild(speedBlock);
+
+    // 2. Auto-Start Missions Toggle
+    const autoStartRow = document.createElement('div');
+    autoStartRow.className = 'ds-setting-inline';
+    const autoStartText = document.createElement('div');
+    autoStartText.className = 'ds-setting-inline-copy';
+    const autoStartTitle = document.createElement('span');
+    autoStartTitle.className = 'ds-setting-name';
+    autoStartTitle.textContent = 'Auto-Start Missions';
+    const autoStartSub = document.createElement('span');
+    autoStartSub.className = 'ds-setting-desc';
+    autoStartSub.textContent = 'Drive through glowing street ★ rings to start immediately';
+    autoStartText.append(autoStartTitle, autoStartSub);
+
+    this.autoStartToggleBtn = document.createElement('button');
+    this.autoStartToggleBtn.type = 'button';
+    this.autoStartToggleBtn.className = 'ds-toggle-pill on';
+    this.autoStartToggleBtn.textContent = 'ON';
+    this.autoStartToggleBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.autoStartToggleBtn.blur();
+      const next = !this.currentSettings.autoStartMissions;
+      this.currentSettings = {
+        ...this.currentSettings,
+        autoStartMissions: next,
+      };
+      this.syncSettingsUI();
+      this.callbacks.onUpdateSettings({ autoStartMissions: next });
+    });
+
+    autoStartRow.append(autoStartText, this.autoStartToggleBtn);
+    settingsCard.appendChild(autoStartRow);
+
+    // 3. Touch Steering Mode Segmented Switch
+    const steerModeRow = document.createElement('div');
+    steerModeRow.className = 'ds-setting-inline';
+    const steerModeText = document.createElement('div');
+    steerModeText.className = 'ds-setting-inline-copy';
+    const steerModeTitle = document.createElement('span');
+    steerModeTitle.className = 'ds-setting-name';
+    steerModeTitle.textContent = 'Touch Steering Mode';
+    const steerModeSub = document.createElement('span');
+    steerModeSub.className = 'ds-setting-desc';
+    steerModeSub.textContent = 'Point where to go with Stick, or steer L/R';
+    steerModeText.append(steerModeTitle, steerModeSub);
+
+    const steerSeg = document.createElement('div');
+    steerSeg.className = 'ds-segmented';
+    this.steerStickBtn = document.createElement('button');
+    this.steerStickBtn.type = 'button';
+    this.steerStickBtn.className = 'ds-seg-btn active';
+    this.steerStickBtn.textContent = '360° Stick';
+    this.steerStickBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.steerStickBtn.blur();
+      this.currentSteeringMode = 'stick';
+      this.syncSettingsUI();
+      this.callbacks.onSetSteeringMode('stick');
+    });
+
+    this.steerButtonsBtn = document.createElement('button');
+    this.steerButtonsBtn.type = 'button';
+    this.steerButtonsBtn.className = 'ds-seg-btn';
+    this.steerButtonsBtn.textContent = 'L-R Buttons';
+    this.steerButtonsBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.steerButtonsBtn.blur();
+      this.currentSteeringMode = 'buttons';
+      this.syncSettingsUI();
+      this.callbacks.onSetSteeringMode('buttons');
+    });
+
+    steerSeg.append(this.steerStickBtn, this.steerButtonsBtn);
+    steerModeRow.append(steerModeText, steerSeg);
+    settingsCard.appendChild(steerModeRow);
+
+    // 4. Steering Sensitivity Slider
+    const sensBlock = document.createElement('div');
+    sensBlock.className = 'ds-setting-block';
+    const sensHead = document.createElement('div');
+    sensHead.className = 'ds-setting-row-head';
+    const sensLabel = document.createElement('span');
+    sensLabel.className = 'ds-setting-name';
+    sensLabel.textContent = 'Steering Sensitivity';
+    this.sensitivityValBadge = document.createElement('span');
+    this.sensitivityValBadge.className = 'ds-setting-val-pill';
+    this.sensitivityValBadge.textContent = '100%';
+    sensHead.append(sensLabel, this.sensitivityValBadge);
+
+    this.sensitivitySlider = document.createElement('input');
+    this.sensitivitySlider.type = 'range';
+    this.sensitivitySlider.className = 'ds-range-slider';
+    this.sensitivitySlider.min = '60';
+    this.sensitivitySlider.max = '140';
+    this.sensitivitySlider.step = '5';
+    this.sensitivitySlider.value = '100';
+    this.sensitivitySlider.setAttribute('aria-label', 'Steering Sensitivity');
+    this.sensitivitySlider.addEventListener('input', () => {
+      const pct = Number(this.sensitivitySlider.value);
+      const val = Math.round(pct) / 100;
+      this.currentSettings = {
+        ...this.currentSettings,
+        steeringSensitivity: val,
+      };
+      this.syncSettingsUI();
+      this.callbacks.onUpdateSettings({ steeringSensitivity: val });
+    });
+
+    sensBlock.append(sensHead, this.sensitivitySlider);
+    settingsCard.appendChild(sensBlock);
+
+    // 5. Map Legend
+    const legendCard = document.createElement('div');
+    legendCard.className = 'ds-legend-section';
+    const legendTitle = document.createElement('div');
+    legendTitle.className = 'ds-section-label';
+    legendTitle.textContent = 'MINIMAP LEGEND';
+    const legendGrid = document.createElement('div');
+    legendGrid.className = 'ds-legend-grid';
+
+    const legendItems: Array<{ iconCls: string; iconText: string; label: string }> = [
+      { iconCls: 'leg-star', iconText: '★', label: 'Mission Start' },
+      { iconCls: 'leg-checkpoint', iconText: '', label: 'Active Checkpoint' },
+      { iconCls: 'leg-drift', iconText: '', label: 'Drift Zone (1.5x)' },
+      { iconCls: 'leg-police', iconText: '', label: 'Police Pursuit' },
+    ];
+    for (const item of legendItems) {
+      const row = document.createElement('div');
+      row.className = 'ds-legend-item';
+      const icon = document.createElement('span');
+      icon.className = `ds-legend-icon ${item.iconCls}`;
+      icon.textContent = item.iconText;
+      const lbl = document.createElement('span');
+      lbl.textContent = item.label;
+      row.append(icon, lbl);
+      legendGrid.appendChild(row);
+    }
+    legendCard.append(legendTitle, legendGrid);
+
+    // Keyboard Controls Reference (shown on desktop or compact below)
     const grid = document.createElement('div');
-    grid.className = 'ds-keybind-grid';
+    grid.className = 'ds-keybind-grid ds-desktop-only';
     const keybinds: Array<[string, string]> = [
       ['W A S D / ↑↓←→', 'Drive & Steer'],
       ['SPACE', 'Handbrake Drift'],
@@ -293,9 +554,8 @@ export class GarageModal {
       ['Q / E', 'Radio Station'],
       ['F', 'Start Nearby Job'],
       ['G', 'Garage & Paint'],
-      ['R', 'Reset / Unstuck Car'],
+      ['R', 'Reset Car'],
       ['M', 'Mute Audio'],
-      ['ESC / P', 'Pause / Help'],
     ];
 
     for (const [k, desc] of keybinds) {
@@ -310,18 +570,13 @@ export class GarageModal {
       grid.appendChild(row);
     }
 
-    const tips = document.createElement('div');
-    tips.className = 'ds-tips-box';
-    tips.innerHTML =
-      '<strong>PRO TIPS:</strong> Slide across pink <strong>Drift Zones</strong> for 1.5x faster cash & rings. Link drifts within 1.6s to climb up to <strong>5x</strong>! Smashing props earns quick cash & builds police heat—outrun the cops to cash in a <strong>Clean Getaway</strong> bonus.';
-
     const actions = document.createElement('div');
     actions.className = 'ds-pause-actions';
 
     const resetBtn = document.createElement('button');
     resetBtn.type = 'button';
     resetBtn.className = 'ds-btn-secondary';
-    resetBtn.textContent = 'RESET CAR [R]';
+    resetBtn.textContent = 'RESET CAR';
     resetBtn.addEventListener('click', (e) => {
       e.stopPropagation();
       resetBtn.blur();
@@ -332,7 +587,7 @@ export class GarageModal {
     const garageBtn = document.createElement('button');
     garageBtn.type = 'button';
     garageBtn.className = 'ds-btn-secondary';
-    garageBtn.textContent = 'GARAGE [G]';
+    garageBtn.textContent = 'GARAGE';
     garageBtn.addEventListener('click', (e) => {
       e.stopPropagation();
       garageBtn.blur();
@@ -351,15 +606,197 @@ export class GarageModal {
     });
 
     actions.append(resetBtn, garageBtn, resumeBtn);
-    body.append(grid, tips, actions);
+    body.append(settingsCard, legendCard, grid, actions);
     panel.append(header, body);
     backdrop.appendChild(panel);
     return backdrop;
   }
 
+  private buildOutcomeModal(): {
+    backdrop: HTMLDivElement;
+    panel: HTMLDivElement;
+    kindBadge: HTMLDivElement;
+    titleEl: HTMLHeadingElement;
+    missionTag: HTMLDivElement;
+    subtitleEl: HTMLParagraphElement;
+    actionsEl: HTMLDivElement;
+  } {
+    const backdrop = document.createElement('div');
+    backdrop.className = 'ds-modal-backdrop ds-outcome-backdrop ds-hidden';
+
+    const panel = document.createElement('div');
+    panel.className = 'ds-outcome-panel';
+
+    const kindBadge = document.createElement('div');
+    kindBadge.className = 'ds-outcome-badge';
+    kindBadge.textContent = 'JOB FAILED';
+
+    const titleEl = document.createElement('h2');
+    titleEl.className = 'ds-outcome-title';
+    titleEl.textContent = 'MISSION FAILED';
+
+    const missionTag = document.createElement('div');
+    missionTag.className = 'ds-outcome-mission ds-hidden';
+
+    const subtitleEl = document.createElement('p');
+    subtitleEl.className = 'ds-outcome-subtitle';
+
+    const actionsEl = document.createElement('div');
+    actionsEl.className = 'ds-outcome-actions';
+
+    panel.append(kindBadge, titleEl, missionTag, subtitleEl, actionsEl);
+    backdrop.appendChild(panel);
+
+    return {
+      backdrop,
+      panel,
+      kindBadge,
+      titleEl,
+      missionTag,
+      subtitleEl,
+      actionsEl,
+    };
+  }
+
+  private syncSettingsUI(): void {
+    const speedPct = Math.round(this.currentSettings.autoGasSpeed * 100);
+    if (document.activeElement !== this.autoGasSlider) {
+      this.autoGasSlider.value = String(speedPct);
+    }
+    this.autoGasValBadge.textContent = `${speedPct}%`;
+
+    for (const item of this.autoGasPresetBtns) {
+      const isMatch = Math.abs(this.currentSettings.autoGasSpeed - item.value) < 0.025;
+      item.btn.classList.toggle('active', isMatch);
+    }
+
+    const autoStart = this.currentSettings.autoStartMissions;
+    this.autoStartToggleBtn.classList.toggle('on', autoStart);
+    this.autoStartToggleBtn.textContent = autoStart ? 'ON' : 'OFF';
+    this.autoStartToggleBtn.setAttribute('aria-pressed', autoStart ? 'true' : 'false');
+
+    const isStick = this.currentSteeringMode === 'stick';
+    this.steerStickBtn.classList.toggle('active', isStick);
+    this.steerButtonsBtn.classList.toggle('active', !isStick);
+
+    const sensPct = Math.round(this.currentSettings.steeringSensitivity * 100);
+    if (document.activeElement !== this.sensitivitySlider) {
+      this.sensitivitySlider.value = String(sensPct);
+    }
+    this.sensitivityValBadge.textContent = `${sensPct}%`;
+  }
+
+  public syncSettings(
+    settings: GameSettings,
+    steeringMode: TouchSteeringMode
+  ): void {
+    const changed =
+      Math.abs(this.currentSettings.autoGasSpeed - settings.autoGasSpeed) > 0.001 ||
+      this.currentSettings.autoStartMissions !== settings.autoStartMissions ||
+      Math.abs(
+        this.currentSettings.steeringSensitivity - settings.steeringSensitivity
+      ) > 0.001 ||
+      this.currentSteeringMode !== steeringMode;
+
+    if (!changed) return;
+    this.currentSettings = { ...settings };
+    this.currentSteeringMode = steeringMode;
+    this.syncSettingsUI();
+  }
+
+  // ==================== OUTCOME MODAL (MISSION FAILED / BUSTED) ====================
+
+  public showOutcomeModal(outcome: OutcomeModalState): void {
+    this.outcomeOpen = true;
+    this.closeGarage();
+    this.closeMissionsDrawer();
+    this.setPaused(false);
+
+    const isBusted = outcome.kind === 'busted';
+    this.outcomePanel.classList.toggle('kind-busted', isBusted);
+    this.outcomePanel.classList.toggle('kind-failed', !isBusted);
+
+    this.outcomeKindBadge.textContent = isBusted
+      ? 'POLICE INTERCEPT'
+      : 'STREET JOB FAILED';
+    this.outcomeTitleEl.textContent = outcome.title;
+    this.outcomeSubtitleEl.textContent = outcome.subtitle;
+
+    if (outcome.missionTitle) {
+      this.outcomeMissionTag.textContent = outcome.missionTitle;
+      this.outcomeMissionTag.classList.remove('ds-hidden');
+    } else {
+      this.outcomeMissionTag.classList.add('ds-hidden');
+    }
+
+    this.outcomeActionsEl.innerHTML = '';
+
+    if (outcome.canRetryMission) {
+      const retryBtn = document.createElement('button');
+      retryBtn.type = 'button';
+      retryBtn.className = 'ds-outcome-btn ds-outcome-btn-retry';
+      retryBtn.textContent = 'RETRY MISSION';
+      retryBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        retryBtn.blur();
+        this.hideOutcomeModal();
+        this.callbacks.onRetryMission();
+      });
+
+      const backBtn = document.createElement('button');
+      backBtn.type = 'button';
+      backBtn.className = 'ds-outcome-btn ds-outcome-btn-secondary';
+      backBtn.textContent = 'BACK TO STREETS';
+      backBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        backBtn.blur();
+        this.hideOutcomeModal();
+        this.callbacks.onDismissOutcome();
+      });
+
+      this.outcomeActionsEl.append(retryBtn, backBtn);
+    } else {
+      const roadBtn = document.createElement('button');
+      roadBtn.type = 'button';
+      roadBtn.className = 'ds-outcome-btn ds-outcome-btn-cyan';
+      roadBtn.textContent = 'BACK ON THE ROAD';
+      roadBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        roadBtn.blur();
+        this.hideOutcomeModal();
+        this.callbacks.onDismissOutcome();
+      });
+
+      const plazaBtn = document.createElement('button');
+      plazaBtn.type = 'button';
+      plazaBtn.className = 'ds-outcome-btn ds-outcome-btn-secondary';
+      plazaBtn.textContent = 'RESPAWN AT PLAZA';
+      plazaBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        plazaBtn.blur();
+        this.hideOutcomeModal();
+        this.callbacks.onRestartAtPlaza();
+      });
+
+      this.outcomeActionsEl.append(roadBtn, plazaBtn);
+    }
+
+    this.outcomeBackdrop.classList.remove('ds-hidden');
+  }
+
+  public hideOutcomeModal(): void {
+    this.outcomeOpen = false;
+    this.outcomeBackdrop.classList.add('ds-hidden');
+  }
+
+  public isOutcomeModalOpen(): boolean {
+    return this.outcomeOpen;
+  }
+
   // ==================== TITLE SCREEN ====================
 
   public showTitleScreen(): void {
+    this.hideOutcomeModal();
     this.titleOverlay.classList.remove('ds-hidden');
   }
 
@@ -371,6 +808,7 @@ export class GarageModal {
 
   public openGarage(save: SaveData, cars: CarSpec[]): void {
     this.garageOpen = true;
+    this.hideOutcomeModal();
     this.closeMissionsDrawer();
     this.setPaused(false);
     this.lastGarageSig = '';
@@ -411,7 +849,6 @@ export class GarageModal {
       const card = document.createElement('div');
       card.className = `ds-car-card${equipped ? ' equipped' : ''}${unlocked ? '' : ' locked'}`;
 
-      // Banner with stylized car color preview + class & smoke tags
       const banner = document.createElement('div');
       banner.className = 'ds-car-banner';
       const preview = document.createElement('div');
@@ -428,7 +865,6 @@ export class GarageModal {
       tags.append(classTag, smokeTag);
       banner.append(preview, tags);
 
-      // Name & Subtitle
       const nameEl = document.createElement('div');
       nameEl.className = 'ds-car-name';
       nameEl.textContent = car.name;
@@ -437,7 +873,6 @@ export class GarageModal {
       subEl.className = 'ds-car-sub';
       subEl.textContent = car.subtitle;
 
-      // 4 Stat Bars
       const statList = document.createElement('div');
       statList.className = 'ds-stat-list';
       const statRows: Array<[string, number, string]> = [
@@ -464,7 +899,6 @@ export class GarageModal {
         statList.appendChild(row);
       }
 
-      // 8 Paint Swatches
       const swatchesRow = document.createElement('div');
       swatchesRow.className = 'ds-swatches-row';
       for (const hex of PAINT_SWATCHES) {
@@ -484,7 +918,6 @@ export class GarageModal {
         swatchesRow.appendChild(sw);
       }
 
-      // Action Button
       const actionBtn = document.createElement('button');
       actionBtn.type = 'button';
       if (equipped) {
@@ -616,12 +1049,13 @@ export class GarageModal {
     }
   }
 
-  // ==================== PAUSE / CONTROLS MODAL ====================
+  // ==================== SETTINGS / PAUSE MODAL ====================
 
   public setPaused(paused: boolean): void {
     this.paused = paused;
     if (paused) {
       this.closeMissionsDrawer();
+      this.syncSettingsUI();
       this.pauseBackdrop.classList.remove('ds-hidden');
     } else {
       this.pauseBackdrop.classList.add('ds-hidden');
@@ -637,5 +1071,6 @@ export class GarageModal {
     this.garageBackdrop.remove();
     this.missionsDrawer.remove();
     this.pauseBackdrop.remove();
+    this.outcomeBackdrop.remove();
   }
 }

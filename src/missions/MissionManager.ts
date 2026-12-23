@@ -8,7 +8,6 @@ import {
   MISSIONS,
   MissionDefinition,
   MissionPoint,
-  ROUNDABOUT_DRIVABLE_RADIUS,
   ensureClearPosition,
   getMissionById,
 } from './MissionDefinitions';
@@ -19,6 +18,16 @@ import {
   lerpAngle,
 } from './toonHelper';
 
+export const MISSION_PROMPT_DISTANCE = 36;
+export const MISSION_DRIVE_THROUGH_DISTANCE = 13.5;
+
+export interface MissionZoneRing {
+  x: number;
+  z: number;
+  radius: number;
+  color: string;
+}
+
 export interface MissionCallbacks {
   onMissionStart?: (mission: MissionDefinition) => void;
   onMissionComplete?: (
@@ -26,7 +35,11 @@ export interface MissionCallbacks {
     reward: number,
     timeRemaining: number
   ) => void;
-  onMissionFail?: (mission: MissionDefinition, reason: string) => void;
+  onMissionFail?: (
+    mission: MissionDefinition,
+    reason: string,
+    wasCancelled?: boolean
+  ) => void;
   onCheckpointHit?: (
     mission: MissionDefinition,
     index: number,
@@ -43,6 +56,7 @@ export interface MissionUpdateInput {
   playerSpeedKmh: number;
   wantedStars: number;
   interactPressed?: boolean;
+  autoStartOnDriveThrough?: boolean;
   bankedDriftCash?: number;
   smashedCount?: number;
   busted?: boolean;
@@ -61,19 +75,48 @@ export interface MissionListItem {
 interface BeaconVisual {
   mission: MissionDefinition;
   group: THREE.Group;
-  beam: THREE.Mesh;
   beamMat: THREE.MeshBasicMaterial;
+  coronaWallMat: THREE.MeshBasicMaterial;
   outerRing: THREE.Mesh;
-  diamond: THREE.Mesh;
+  star: THREE.Mesh;
   halo: THREE.Mesh;
   phase: number;
 }
 
-const PROMPT_DISTANCE = 20;
-const AUTO_START_DISTANCE = 11;
-const AUTO_START_SPEED_KMH = 18;
-const AUTO_START_HOLD_SEC = 0.6;
-const RETRIGGER_COOLDOWN_SEC = 4.0;
+const STICKY_PROMPT_GRACE_SEC = 2.5;
+const PER_MISSION_COOLDOWN_SEC = 4.5;
+const DRIFT_ZONE_RING_RADIUS = 52;
+const DRIFT_ZONE_COLOR = '#ff3b8d';
+const DRIFT_ARROW_HIDE_RADIUS = 95;
+const GOLD_ACCENT = 0xffd23f;
+
+/**
+ * Creates a chunky 3D 5-point star geometry centered at the origin, matching
+ * the Gold ★ mission pins on the minimap.
+ */
+function createStarGeometry(outerR = 1.85, innerR = 0.82, depth = 0.52): THREE.ExtrudeGeometry {
+  const shape = new THREE.Shape();
+  const points = 5;
+  for (let i = 0; i < points * 2; i++) {
+    const r = i % 2 === 0 ? outerR : innerR;
+    const angle = (i / (points * 2)) * Math.PI * 2 + Math.PI / 2;
+    const x = Math.cos(angle) * r;
+    const y = Math.sin(angle) * r;
+    if (i === 0) shape.moveTo(x, y);
+    else shape.lineTo(x, y);
+  }
+  shape.closePath();
+
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth,
+    bevelEnabled: true,
+    bevelThickness: 0.1,
+    bevelSize: 0.08,
+    bevelSegments: 1,
+  });
+  geo.center();
+  return geo;
+}
 
 export class MissionManager {
   private readonly scene: THREE.Scene;
@@ -87,6 +130,7 @@ export class MissionManager {
   private readonly checkpointGroup = new THREE.Group();
   private checkpointBeamMat!: THREE.MeshBasicMaterial;
   private checkpointRingMat!: THREE.MeshBasicMaterial;
+  private checkpointInnerRingMat!: THREE.MeshBasicMaterial;
   private checkpointArchMat!: THREE.MeshToonMaterial;
   private checkpointDiamond!: THREE.Mesh;
   private checkpointOuterRing!: THREE.Mesh;
@@ -109,17 +153,20 @@ export class MissionManager {
   private propsSmashed = 0;
   private checkpointIndex = 0;
   private getawayEscaped = false;
-  private nearSafehouseWithHeat = false;
+  private lastWantedStars = 0;
 
-  // Beacon interaction / auto-trigger state
-  private beaconDwellId: string | null = null;
-  private beaconDwellTime = 0;
-  private retriggerCooldown = 0;
+  // Per-mission drive-through retrigger cooldowns (4.5s)
+  private readonly missionCooldowns = new Map<string, number>();
+
+  // Sticky nearby beacon prompt state (36u trigger radius + 2.5s sticky grace)
+  private stickyBeacon: MissionHudState['nearestBeacon'] = null;
+  private stickyBeaconTimer = 0;
 
   private elapsed = 0;
   private lastHudState: MissionHudState = {
     active: false,
     targetPoint: null,
+    targetKind: null,
     nearestBeacon: null,
   };
 
@@ -130,7 +177,6 @@ export class MissionManager {
   ) {
     this.scene = scene;
     this.callbacks = callbacks;
-    // Clone definitions so collider-clearance adjustments stay local to this instance
     this.missions = MISSIONS.map((m) => ({
       ...m,
       startPoint: { ...m.startPoint },
@@ -190,7 +236,6 @@ export class MissionManager {
         m.safehousePoint.z = clearSafe.z;
       }
 
-      // Sync existing beacon mesh position if already built
       const beacon = this.beacons[i];
       if (beacon) {
         beacon.group.position.set(m.startPoint.x, 0, m.startPoint.z);
@@ -206,25 +251,52 @@ export class MissionManager {
 
       const color = new THREE.Color(mission.color);
 
-      // 1. Translucent vertical light pillar
-      const beamGeo = new THREE.CylinderGeometry(2.4, 3.8, 22, 16, 1, true);
+      // 1. Tall translucent vertical light beam (visible blocks away)
+      const beamGeo = new THREE.CylinderGeometry(2.6, 4.4, 24, 18, 1, true);
       const beamMat = new THREE.MeshBasicMaterial({
         color,
         transparent: true,
-        opacity: 0.24,
+        opacity: 0.25,
         side: THREE.DoubleSide,
         depthWrite: false,
       });
       const beam = new THREE.Mesh(beamGeo, beamMat);
-      beam.position.y = 11;
+      beam.position.y = 12;
       group.add(beam);
 
-      // 2. Inner crisp neon ground ring
-      const innerRingGeo = new THREE.RingGeometry(3.4, 4.4, 28);
+      // 2. Unmistakable Gold/Star street corona wall (r = 6.5) marking drive-through zone
+      const coronaWallGeo = new THREE.CylinderGeometry(6.35, 6.55, 3.1, 28, 1, true);
+      const coronaWallMat = new THREE.MeshBasicMaterial({
+        color: GOLD_ACCENT,
+        transparent: true,
+        opacity: 0.34,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      });
+      const coronaWall = new THREE.Mesh(coronaWallGeo, coronaWallMat);
+      coronaWall.position.y = 1.55;
+      group.add(coronaWall);
+
+      // 3. Soft illuminated street pad inside the drive-through circle
+      const padGeo = new THREE.CircleGeometry(6.1, 28);
+      const padMat = new THREE.MeshBasicMaterial({
+        color: GOLD_ACCENT,
+        transparent: true,
+        opacity: 0.2,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      });
+      const pad = new THREE.Mesh(padGeo, padMat);
+      pad.rotation.x = -Math.PI / 2;
+      pad.position.y = 0.07;
+      group.add(pad);
+
+      // 4. Inner mission-colored accent ring
+      const innerRingGeo = new THREE.RingGeometry(4.1, 5.15, 28);
       const innerRingMat = new THREE.MeshBasicMaterial({
         color,
         transparent: true,
-        opacity: 0.85,
+        opacity: 0.9,
         side: THREE.DoubleSide,
         depthWrite: false,
       });
@@ -233,40 +305,39 @@ export class MissionManager {
       innerRing.position.y = 0.09;
       group.add(innerRing);
 
-      // 3. Outer pulsing ground ring
-      const outerRingGeo = new THREE.RingGeometry(5.1, 6.0, 32);
+      // 5. Outer bright gold pulsing corona ring (r ~ 6.5)
+      const outerRingGeo = new THREE.RingGeometry(5.85, 6.95, 32);
       const outerRingMat = new THREE.MeshBasicMaterial({
-        color,
+        color: GOLD_ACCENT,
         transparent: true,
-        opacity: 0.55,
+        opacity: 0.92,
         side: THREE.DoubleSide,
         depthWrite: false,
       });
       const outerRing = new THREE.Mesh(outerRingGeo, outerRingMat);
       outerRing.rotation.x = -Math.PI / 2;
-      outerRing.position.y = 0.08;
+      outerRing.position.y = 0.1;
       group.add(outerRing);
 
-      // 4. Floating cel-shaded diamond marker with bold ink outline
-      const diamondGeo = new THREE.OctahedronGeometry(1.65, 0);
-      const diamondMat = createMissionToonMaterial(color, {
-        emissive: color,
-        emissiveIntensity: 0.35,
+      // 6. Floating cel-shaded Gold 3D Star matching the minimap ★ pins!
+      const starGeo = createStarGeometry(1.85, 0.82, 0.5);
+      const starMat = createMissionToonMaterial(GOLD_ACCENT, {
+        emissive: GOLD_ACCENT,
+        emissiveIntensity: 0.45,
       });
-      const diamond = new THREE.Mesh(diamondGeo, diamondMat);
-      diamond.position.y = 4.6;
-      diamond.scale.set(0.95, 1.35, 0.95);
-      addInkOutline(diamond, 15);
-      group.add(diamond);
+      const star = new THREE.Mesh(starGeo, starMat);
+      star.position.y = 5.0;
+      addInkOutline(star, 20);
+      group.add(star);
 
-      // 5. Tilted orbiting halo torus
-      const haloGeo = new THREE.TorusGeometry(2.55, 0.16, 8, 24);
-      const haloMat = createMissionToonMaterial(0xffffff, {
+      // 7. Tilted orbiting mission-colored halo ring around the gold star
+      const haloGeo = new THREE.TorusGeometry(2.75, 0.19, 8, 28);
+      const haloMat = createMissionToonMaterial(color, {
         emissive: color,
-        emissiveIntensity: 0.55,
+        emissiveIntensity: 0.6,
       });
       const halo = new THREE.Mesh(haloGeo, haloMat);
-      halo.position.y = 4.6;
+      halo.position.y = 5.0;
       halo.rotation.x = Math.PI * 0.36;
       group.add(halo);
 
@@ -274,10 +345,10 @@ export class MissionManager {
       this.beacons.push({
         mission,
         group,
-        beam,
         beamMat,
+        coronaWallMat,
         outerRing,
-        diamond,
+        star,
         halo,
         phase: i * 1.15,
       });
@@ -290,24 +361,24 @@ export class MissionManager {
     const defaultColor = new THREE.Color('#00d9ff');
 
     // Tall vertical target beam visible across districts
-    const beamGeo = new THREE.CylinderGeometry(4.0, 6.2, 38, 20, 1, true);
+    const beamGeo = new THREE.CylinderGeometry(4.4, 6.8, 42, 20, 1, true);
     this.checkpointBeamMat = new THREE.MeshBasicMaterial({
       color: defaultColor,
       transparent: true,
-      opacity: 0.22,
+      opacity: 0.25,
       side: THREE.DoubleSide,
       depthWrite: false,
     });
     const beam = new THREE.Mesh(beamGeo, this.checkpointBeamMat);
-    beam.position.y = 19;
+    beam.position.y = 21;
     this.checkpointGroup.add(beam);
 
-    // Pulsing ground target ring
-    const ringGeo = new THREE.RingGeometry(7.2, 9.2, 32);
+    // Bold pulsing outer ground target ring
+    const ringGeo = new THREE.RingGeometry(7.6, 10.2, 32);
     this.checkpointRingMat = new THREE.MeshBasicMaterial({
       color: defaultColor,
       transparent: true,
-      opacity: 0.88,
+      opacity: 0.92,
       side: THREE.DoubleSide,
       depthWrite: false,
     });
@@ -316,12 +387,26 @@ export class MissionManager {
     this.checkpointOuterRing.position.y = 0.12;
     this.checkpointGroup.add(this.checkpointOuterRing);
 
-    // Inner subtle pad
-    const discGeo = new THREE.CircleGeometry(7.2, 32);
+    // Inner bright gold bullseye ring
+    const innerRingGeo = new THREE.RingGeometry(4.4, 5.5, 28);
+    this.checkpointInnerRingMat = new THREE.MeshBasicMaterial({
+      color: GOLD_ACCENT,
+      transparent: true,
+      opacity: 0.85,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const innerRing = new THREE.Mesh(innerRingGeo, this.checkpointInnerRingMat);
+    innerRing.rotation.x = -Math.PI / 2;
+    innerRing.position.y = 0.13;
+    this.checkpointGroup.add(innerRing);
+
+    // Inner translucent ground pad
+    const discGeo = new THREE.CircleGeometry(7.6, 32);
     const discMat = new THREE.MeshBasicMaterial({
       color: defaultColor,
       transparent: true,
-      opacity: 0.16,
+      opacity: 0.18,
       side: THREE.DoubleSide,
       depthWrite: false,
     });
@@ -334,30 +419,30 @@ export class MissionManager {
     // Stylized cel-shaded gate arch (left pylon, right pylon, top crossbar)
     this.checkpointArchMat = createMissionToonMaterial(defaultColor, {
       emissive: defaultColor,
-      emissiveIntensity: 0.4,
+      emissiveIntensity: 0.48,
     });
 
-    const pylonGeo = new THREE.BoxGeometry(1.15, 9.5, 1.15);
+    const pylonGeo = new THREE.BoxGeometry(1.3, 10.0, 1.3);
     const leftPylon = new THREE.Mesh(pylonGeo, this.checkpointArchMat);
-    leftPylon.position.set(-7.6, 4.75, 0);
+    leftPylon.position.set(-7.8, 5.0, 0);
     addInkOutline(leftPylon, 20);
     this.checkpointGroup.add(leftPylon);
 
     const rightPylon = new THREE.Mesh(pylonGeo, this.checkpointArchMat);
-    rightPylon.position.set(7.6, 4.75, 0);
+    rightPylon.position.set(7.8, 5.0, 0);
     addInkOutline(rightPylon, 20);
     this.checkpointGroup.add(rightPylon);
 
-    const barGeo = new THREE.BoxGeometry(16.6, 1.25, 1.35);
+    const barGeo = new THREE.BoxGeometry(17.2, 1.35, 1.45);
     const topBar = new THREE.Mesh(barGeo, this.checkpointArchMat);
-    topBar.position.set(0, 9.8, 0);
+    topBar.position.set(0, 10.3, 0);
     addInkOutline(topBar, 20);
     this.checkpointGroup.add(topBar);
 
     // Floating overhead diamond
-    const diamGeo = new THREE.OctahedronGeometry(1.9, 0);
+    const diamGeo = new THREE.OctahedronGeometry(2.1, 0);
     this.checkpointDiamond = new THREE.Mesh(diamGeo, this.checkpointArchMat);
-    this.checkpointDiamond.position.set(0, 12.8, 0);
+    this.checkpointDiamond.position.set(0, 13.4, 0);
     this.checkpointDiamond.scale.set(1, 1.35, 1);
     addInkOutline(this.checkpointDiamond, 15);
     this.checkpointGroup.add(this.checkpointDiamond);
@@ -391,9 +476,8 @@ export class MissionManager {
       opacity: 0.95,
     });
 
-    // Sleek 3D extruded chevron/arrow shape laid flat facing +Z
     const shape = new THREE.Shape();
-    shape.moveTo(0, 1.9); // tip (+Z after rotation)
+    shape.moveTo(0, 1.9);
     shape.lineTo(1.25, 0.25);
     shape.lineTo(0.48, 0.35);
     shape.lineTo(0.48, -1.35);
@@ -409,7 +493,6 @@ export class MissionManager {
       bevelSize: 0.08,
       bevelSegments: 1,
     });
-    // Rotate X by +PI/2 so shape +Y maps to +Z and thickness sits along Y!
     extrudeGeo.rotateX(Math.PI / 2);
     extrudeGeo.translate(0, 0.22, 0);
 
@@ -417,7 +500,6 @@ export class MissionManager {
     addInkOutline(arrowMesh, 22);
     this.gpsArrowPivot.add(arrowMesh);
 
-    // Slight forward offset along +Z so arrow orbits neatly ahead of car roof
     this.gpsArrowPivot.position.set(0, 0, 2.5);
     this.gpsGroup.add(this.gpsArrowPivot);
     this.gpsGroup.visible = false;
@@ -452,6 +534,15 @@ export class MissionManager {
     return this.lastHudState;
   }
 
+  /**
+   * Returns the nearby mission beacon eligible for tap / [F] prompt
+   * (within 36u or inside the 2.5s sticky grace window), or null.
+   */
+  public getPromptBeacon(): MissionHudState['nearestBeacon'] {
+    if (this.activeMission) return null;
+    return this.stickyBeaconTimer > 0 ? this.stickyBeacon : null;
+  }
+
   public getMinimapBeacons(
     completedIds: string[] = []
   ): Array<{ x: number; z: number; color: string; completed: boolean }> {
@@ -464,9 +555,16 @@ export class MissionManager {
     }));
   }
 
+  /**
+   * STRICT 1:1 PHYSICAL TARGET INVARIANT:
+   * Only returns a target coordinate when there is a real, visible 3D
+   * Checkpoint Arch or Safehouse Gate currently standing at that exact spot!
+   * Returns null for drift/smash missions, post-gate touge drift, and getaway while wanted.
+   */
   public getActiveTarget(): { x: number; z: number; label?: string } | null {
-    if (!this.activeMission) return null;
     const m = this.activeMission;
+    if (!m) return null;
+
     if (
       (m.type === 'courier' || m.type === 'touge' || m.type === 'turf') &&
       m.checkpoints &&
@@ -475,21 +573,46 @@ export class MissionManager {
       const cp = m.checkpoints[this.checkpointIndex];
       return { x: cp.x, z: cp.z, label: cp.label };
     }
-    if (m.type === 'getaway' && m.safehousePoint) {
+
+    if (m.type === 'getaway' && m.safehousePoint && this.lastWantedStars === 0) {
       return {
         x: m.safehousePoint.x,
         z: m.safehousePoint.z,
-        label: m.safehousePoint.label ?? 'Safehouse',
+        label: m.safehousePoint.label ?? 'Downtown Safehouse',
       };
     }
-    if (m.type === 'drift') {
+
+    return null;
+  }
+
+  /**
+   * Returns a minimap highlight zone ring when an area/drift mission is active
+   * (e.g., Cherry Blossom Roundabout pink ring for Sakura Drift Showdown),
+   * replacing any phantom point waypoint!
+   */
+  public getActiveZoneRing(): MissionZoneRing | null {
+    if (!this.activeMission) return null;
+    if (this.activeMission.type === 'drift') {
       return {
         x: ROUNDABOUT_CENTER.x,
-        z: ROUNDABOUT_CENTER.z - ROUNDABOUT_DRIVABLE_RADIUS,
-        label: 'Sakura Roundabout',
+        z: ROUNDABOUT_CENTER.z,
+        radius: DRIFT_ZONE_RING_RADIUS,
+        color: DRIFT_ZONE_COLOR,
       };
     }
     return null;
+  }
+
+  /**
+   * Exposes whether the physical 3D checkpoint/safehouse arch is currently visible
+   * and where it stands (useful for automated QA invariant checks).
+   */
+  public getVisible3DTargetPosition(): { x: number; z: number } | null {
+    if (!this.checkpointGroup.visible) return null;
+    return {
+      x: this.checkpointGroup.position.x,
+      z: this.checkpointGroup.position.z,
+    };
   }
 
   public startMissionById(id: string): boolean {
@@ -502,16 +625,21 @@ export class MissionManager {
     this.propsSmashed = 0;
     this.checkpointIndex = 0;
     this.getawayEscaped = false;
-    this.nearSafehouseWithHeat = false;
-    this.beaconDwellId = null;
-    this.beaconDwellTime = 0;
+    this.lastWantedStars = mission.initialHeatStars ?? 0;
+    this.stickyBeacon = null;
+    this.stickyBeaconTimer = 0;
+    this.missionCooldowns.delete(mission.id);
 
     // Hide start beacons while mission is active
     for (const b of this.beacons) {
       b.group.visible = false;
     }
 
-    this.syncCheckpointVisuals(mission.startPoint.x, mission.startPoint.z, 0);
+    this.syncCheckpointVisuals(
+      mission.startPoint.x,
+      mission.startPoint.z,
+      this.lastWantedStars
+    );
 
     if (mission.initialHeatStars && mission.initialHeatStars > 0) {
       this.callbacks.onRequestHeat?.(mission.initialHeatStars, 0);
@@ -524,7 +652,7 @@ export class MissionManager {
   public tryStartNearestMission(playerX: number, playerZ: number): boolean {
     if (this.activeMission) return false;
     let best: MissionDefinition | null = null;
-    let bestDist = PROMPT_DISTANCE;
+    let bestDist = MISSION_PROMPT_DISTANCE;
     for (const m of this.missions) {
       const d = Math.hypot(playerX - m.startPoint.x, playerZ - m.startPoint.z);
       if (d < bestDist) {
@@ -535,14 +663,18 @@ export class MissionManager {
     if (best) {
       return this.startMissionById(best.id);
     }
+    // Also honor active sticky prompt grace window so pressing F / tapping never misses!
+    if (this.stickyBeacon && this.stickyBeaconTimer > 0) {
+      return this.startMissionById(this.stickyBeacon.id);
+    }
     return false;
   }
 
   public cancelMission(): void {
     if (!this.activeMission) return;
     const failed = this.activeMission;
-    this.clearActiveMissionState();
-    this.callbacks.onMissionFail?.(failed, 'Mission cancelled');
+    this.clearActiveMissionState(failed.id);
+    this.callbacks.onMissionFail?.(failed, 'Mission cancelled', true);
   }
 
   public notifyDriftBanked(amount: number): void {
@@ -565,21 +697,23 @@ export class MissionManager {
   public notifyBusted(): void {
     if (!this.activeMission) return;
     const failed = this.activeMission;
-    this.clearActiveMissionState();
-    this.callbacks.onMissionFail?.(failed, 'BUSTED by Police!');
+    this.clearActiveMissionState(failed.id);
+    this.callbacks.onMissionFail?.(failed, 'BUSTED by Police!', false);
   }
 
-  private clearActiveMissionState(): void {
+  private clearActiveMissionState(endedMissionId?: string): void {
+    if (endedMissionId) {
+      this.missionCooldowns.set(endedMissionId, PER_MISSION_COOLDOWN_SEC);
+    }
     this.activeMission = null;
     this.timeRemaining = 0;
     this.driftEarned = 0;
     this.propsSmashed = 0;
     this.checkpointIndex = 0;
     this.getawayEscaped = false;
-    this.nearSafehouseWithHeat = false;
-    this.beaconDwellId = null;
-    this.beaconDwellTime = 0;
-    this.retriggerCooldown = RETRIGGER_COOLDOWN_SEC;
+    this.lastWantedStars = 0;
+    this.stickyBeacon = null;
+    this.stickyBeaconTimer = 0;
 
     this.checkpointGroup.visible = false;
     this.nextCheckpointGroup.visible = false;
@@ -640,15 +774,15 @@ export class MissionManager {
       } else {
         this.nextCheckpointGroup.visible = false;
       }
-    } else if (m.type === 'getaway' && m.safehousePoint) {
+    } else if (m.type === 'getaway' && m.safehousePoint && wantedStars === 0) {
       const sp = m.safehousePoint;
       this.checkpointGroup.visible = true;
       this.checkpointGroup.position.set(sp.x, 0, sp.z);
       this.checkpointGroup.rotation.y = 0;
-      // Amber/red while wanted, vivid emerald green once heat is clear!
-      this.setCheckpointTint(wantedStars > 0 ? '#f59e0b' : '#10b981');
+      this.setCheckpointTint('#10b981');
       this.nextCheckpointGroup.visible = false;
     } else {
+      // Drift, Smash, post-gate Touge, or Getaway while still wanted -> NO 3D arch
       this.checkpointGroup.visible = false;
       this.nextCheckpointGroup.visible = false;
     }
@@ -658,8 +792,16 @@ export class MissionManager {
     const clampedDt = Math.min(Math.max(dt, 0), 0.1);
     this.elapsed += clampedDt;
 
-    if (this.retriggerCooldown > 0) {
-      this.retriggerCooldown = Math.max(0, this.retriggerCooldown - clampedDt);
+    // Tick per-mission retrigger cooldowns
+    if (this.missionCooldowns.size > 0) {
+      for (const [id, remaining] of this.missionCooldowns) {
+        const next = remaining - clampedDt;
+        if (next <= 0) {
+          this.missionCooldowns.delete(id);
+        } else {
+          this.missionCooldowns.set(id, next);
+        }
+      }
     }
 
     // Apply per-frame incremental progress if supplied in input
@@ -673,26 +815,57 @@ export class MissionManager {
       this.notifyBusted();
     }
 
-    // Animate start beacons when in free roam
+    // Free roam: animate street beacons & check drive-through / prompt triggers
+    let globalNearest: MissionDefinition | null = null;
+    let globalNearestDist = Infinity;
+    let startedThisFrame = false;
+
     if (!this.activeMission) {
       this.animateBeacons(clampedDt, input.completedIds);
-      this.handleFreeRoamBeaconTriggers(clampedDt, input);
+
+      for (const m of this.missions) {
+        const d = Math.hypot(
+          input.playerX - m.startPoint.x,
+          input.playerZ - m.startPoint.z
+        );
+        if (d < globalNearestDist) {
+          globalNearestDist = d;
+          globalNearest = m;
+        }
+      }
+
+      this.handleFreeRoamBeaconTriggers(
+        clampedDt,
+        input,
+        globalNearest,
+        globalNearestDist
+      );
+      if (this.activeMission) {
+        startedThisFrame = true;
+      }
     }
 
-    // Update active mission logic
-    if (this.activeMission) {
+    const effectiveWantedStars =
+      startedThisFrame && this.activeMission?.initialHeatStars
+        ? Math.max(input.wantedStars, this.activeMission.initialHeatStars)
+        : input.wantedStars;
+    this.lastWantedStars = effectiveWantedStars;
+
+    // Active mission tick (skip the exact frame a mission just started via trigger)
+    if (this.activeMission && !startedThisFrame) {
       this.updateActiveMission(clampedDt, input);
     }
 
-    // Update 3D GPS arrow above car
-    const hudState = this.buildHudState(input.playerX, input.playerZ, input.wantedStars);
+    // Build HUD state & sync 3D GPS arrow cleanly
+    const hudState = this.buildHudState(effectiveWantedStars);
     this.updateGpsArrow(
       clampedDt,
       input.playerX,
       input.playerZ,
       hudState.targetPoint ?? null,
-      hudState.nearestBeacon ?? null,
-      input.wantedStars
+      globalNearest,
+      globalNearestDist,
+      effectiveWantedStars
     );
 
     this.lastHudState = hudState;
@@ -702,64 +875,77 @@ export class MissionManager {
   private animateBeacons(dt: number, completedIds?: string[]): void {
     for (const b of this.beacons) {
       b.group.visible = true;
-      const t = this.elapsed * 2.4 + b.phase;
-      b.diamond.rotation.y += dt * 1.9;
-      b.diamond.position.y = 4.6 + Math.sin(t) * 0.55;
-      b.halo.rotation.z += dt * 1.4;
-      b.halo.position.y = b.diamond.position.y;
+      const t = this.elapsed * 2.5 + b.phase;
+      b.star.rotation.y += dt * 1.9;
+      b.star.position.y = 5.0 + Math.sin(t) * 0.55;
+      b.halo.rotation.z += dt * 1.5;
+      b.halo.position.y = b.star.position.y;
 
-      const pulse = 1 + Math.sin(t * 1.3) * 0.14;
+      const pulse = 1 + Math.sin(t * 1.4) * 0.1;
       b.outerRing.scale.set(pulse, pulse, 1);
 
       const isDone = completedIds ? completedIds.includes(b.mission.id) : false;
-      b.beamMat.opacity = (isDone ? 0.15 : 0.24) + Math.sin(t) * 0.05;
+      const onCooldown = this.missionCooldowns.has(b.mission.id);
+      b.beamMat.opacity =
+        (onCooldown ? 0.1 : isDone ? 0.18 : 0.28) + Math.sin(t) * 0.05;
+      b.coronaWallMat.opacity =
+        (onCooldown ? 0.14 : 0.34) + Math.sin(t * 1.4) * 0.08;
     }
   }
 
   private handleFreeRoamBeaconTriggers(
     dt: number,
-    input: MissionUpdateInput
+    input: MissionUpdateInput,
+    nearest: MissionDefinition | null,
+    nearestDist: number
   ): void {
-    let nearest: MissionDefinition | null = null;
-    let nearestDist = Infinity;
-
-    for (const m of this.missions) {
-      const d = Math.hypot(
-        input.playerX - m.startPoint.x,
-        input.playerZ - m.startPoint.z
-      );
-      if (d < nearestDist) {
-        nearestDist = d;
-        nearest = m;
-      }
-    }
-
-    if (!nearest) return;
-
-    // Explicit F-key trigger within PROMPT_DISTANCE
-    if (input.interactPressed && nearestDist < PROMPT_DISTANCE) {
-      this.startMissionById(nearest.id);
+    if (!nearest) {
+      this.stickyBeacon = null;
+      this.stickyBeaconTimer = 0;
       return;
     }
 
-    // Smooth auto-trigger if slowing down inside the glowing beacon circle
-    if (
-      this.retriggerCooldown <= 0 &&
-      nearestDist < AUTO_START_DISTANCE &&
-      input.playerSpeedKmh < AUTO_START_SPEED_KMH
-    ) {
-      if (this.beaconDwellId === nearest.id) {
-        this.beaconDwellTime += dt;
-        if (this.beaconDwellTime >= AUTO_START_HOLD_SEC) {
-          this.startMissionById(nearest.id);
-        }
+    // Update 36u prompt + 2.5s sticky grace window
+    if (nearestDist < MISSION_PROMPT_DISTANCE) {
+      this.stickyBeacon = {
+        id: nearest.id,
+        title: nearest.title,
+        reward: nearest.reward,
+        dist: nearestDist,
+        x: nearest.startPoint.x,
+        z: nearest.startPoint.z,
+      };
+      this.stickyBeaconTimer = STICKY_PROMPT_GRACE_SEC;
+    } else if (this.stickyBeaconTimer > 0 && this.stickyBeacon) {
+      this.stickyBeaconTimer = Math.max(0, this.stickyBeaconTimer - dt);
+      if (this.stickyBeaconTimer <= 0) {
+        this.stickyBeacon = null;
       } else {
-        this.beaconDwellId = nearest.id;
-        this.beaconDwellTime = dt;
+        this.stickyBeacon = {
+          ...this.stickyBeacon,
+          dist: Math.hypot(
+            input.playerX - this.stickyBeacon.x,
+            input.playerZ - this.stickyBeacon.z
+          ),
+        };
       }
-    } else {
-      this.beaconDwellId = null;
-      this.beaconDwellTime = 0;
+    }
+
+    // Explicit F-key / button interact starts nearby or sticky mission immediately
+    if (input.interactPressed && this.stickyBeacon && this.stickyBeaconTimer > 0) {
+      this.startMissionById(this.stickyBeacon.id);
+      return;
+    }
+
+    // Effortless GTA-corona drive-through start (dist < 13.5 at ANY speed!)
+    const autoStart = input.autoStartOnDriveThrough ?? true;
+    const onCooldown = this.missionCooldowns.has(nearest.id);
+    if (
+      autoStart &&
+      !onCooldown &&
+      nearestDist < MISSION_DRIVE_THROUGH_DISTANCE
+    ) {
+      this.startMissionById(nearest.id);
     }
   }
 
@@ -771,7 +957,7 @@ export class MissionManager {
     if (this.checkpointGroup.visible) {
       this.checkpointDiamond.rotation.y += dt * 2.4;
       this.checkpointDiamond.position.y =
-        12.8 + Math.sin(this.elapsed * 3.2) * 0.6;
+        13.4 + Math.sin(this.elapsed * 3.2) * 0.6;
       const ringPulse = 1 + Math.sin(this.elapsed * 4.0) * 0.1;
       this.checkpointOuterRing.scale.set(ringPulse, ringPulse, 1);
     }
@@ -780,8 +966,8 @@ export class MissionManager {
     this.timeRemaining = Math.max(0, this.timeRemaining - dt);
     if (this.timeRemaining <= 0) {
       const failed = m;
-      this.clearActiveMissionState();
-      this.callbacks.onMissionFail?.(failed, "Time's up!");
+      this.clearActiveMissionState(failed.id);
+      this.callbacks.onMissionFail?.(failed, "Time's up!", false);
       return;
     }
 
@@ -861,15 +1047,21 @@ export class MissionManager {
         if (heatClear) {
           this.getawayEscaped = true;
         }
-        // Keep safehouse tint responsive to wanted stars
-        this.setCheckpointTint(heatClear ? '#10b981' : '#f59e0b');
+        // Only reveal the physical 3D Safehouse arch once cops are escaped!
+        if (heatClear !== this.checkpointGroup.visible) {
+          this.syncCheckpointVisuals(
+            input.playerX,
+            input.playerZ,
+            input.wantedStars
+          );
+        }
 
-        const radius = sp.radius ?? 18;
-        const dist = Math.hypot(input.playerX - sp.x, input.playerZ - sp.z);
-        this.nearSafehouseWithHeat = dist <= radius * 1.4 && !heatClear;
-
-        if (dist <= radius && heatClear) {
-          this.completeActiveMission();
+        if (heatClear) {
+          const radius = sp.radius ?? 18;
+          const dist = Math.hypot(input.playerX - sp.x, input.playerZ - sp.z);
+          if (dist <= radius) {
+            this.completeActiveMission();
+          }
         }
         break;
       }
@@ -881,41 +1073,17 @@ export class MissionManager {
     if (!m) return;
     const reward = m.reward;
     const remaining = this.timeRemaining;
-    this.clearActiveMissionState();
+    this.clearActiveMissionState(m.id);
     this.callbacks.onMissionComplete?.(m, reward, remaining);
   }
 
-  private buildHudState(
-    playerX: number,
-    playerZ: number,
-    wantedStars: number
-  ): MissionHudState {
+  private buildHudState(wantedStars: number): MissionHudState {
     if (!this.activeMission) {
-      let nearestBeacon: MissionHudState['nearestBeacon'] = null;
-      let nearestDist = Infinity;
-
-      for (const m of this.missions) {
-        const d = Math.hypot(
-          playerX - m.startPoint.x,
-          playerZ - m.startPoint.z
-        );
-        if (d < nearestDist) {
-          nearestDist = d;
-          nearestBeacon = {
-            id: m.id,
-            title: m.title,
-            reward: m.reward,
-            dist: d,
-            x: m.startPoint.x,
-            z: m.startPoint.z,
-          };
-        }
-      }
-
       return {
         active: false,
         targetPoint: null,
-        nearestBeacon,
+        targetKind: null,
+        nearestBeacon: this.stickyBeaconTimer > 0 ? this.stickyBeacon : null,
       };
     }
 
@@ -923,51 +1091,26 @@ export class MissionManager {
     let progressText = '';
     let progressRatio = 0;
     let targetPoint: { x: number; z: number } | null = null;
+    let targetKind: MissionHudState['targetKind'] = null;
 
     switch (m.type) {
       case 'drift': {
         const goal = m.driftTarget ?? 1200;
         const cur = Math.min(goal, Math.round(this.driftEarned));
-        progressText = `Drift Banked: $${cur.toLocaleString()} / $${goal.toLocaleString()}`;
+        progressText = `Drift $${cur.toLocaleString()} / $${goal.toLocaleString()} · 1.5x pink ring!`;
         progressRatio = Math.min(1, this.driftEarned / Math.max(1, goal));
-
-        // Guide player toward / smoothly around the Cherry Blossom Roundabout
-        const dx = playerX - ROUNDABOUT_CENTER.x;
-        const dz = playerZ - ROUNDABOUT_CENTER.z;
-        const distToRoundabout = Math.hypot(dx, dz);
-        if (distToRoundabout > 76) {
-          targetPoint = {
-            x: ROUNDABOUT_CENTER.x,
-            z: ROUNDABOUT_CENTER.z + ROUNDABOUT_DRIVABLE_RADIUS,
-          };
-        } else {
-          // Point ~42 deg ahead along roundabout ring to encourage sideways drifting
-          const angle = Math.atan2(dz, dx) + 0.72;
-          targetPoint = {
-            x: ROUNDABOUT_CENTER.x + Math.cos(angle) * ROUNDABOUT_DRIVABLE_RADIUS,
-            z: ROUNDABOUT_CENTER.z + Math.sin(angle) * ROUNDABOUT_DRIVABLE_RADIUS,
-          };
-        }
+        targetPoint = null;
+        targetKind = 'drift-zone';
         break;
       }
 
       case 'smash': {
         const goal = m.smashTarget ?? 15;
         const cur = Math.min(goal, this.propsSmashed);
-        progressText = `Props Smashed: ${cur} / ${goal}`;
+        progressText = `Smash ${cur} / ${goal} cones, crates & hydrants!`;
         progressRatio = Math.min(1, cur / Math.max(1, goal));
-        // Guide toward cone-packed Sakura Roundabout if player wanders far away
-        const distToPlaza = Math.hypot(
-          playerX - ROUNDABOUT_CENTER.x,
-          playerZ - ROUNDABOUT_CENTER.z
-        );
-        targetPoint =
-          distToPlaza > 95
-            ? {
-                x: ROUNDABOUT_CENTER.x - ROUNDABOUT_DRIVABLE_RADIUS,
-                z: ROUNDABOUT_CENTER.z,
-              }
-            : null;
+        targetPoint = null;
+        targetKind = null;
         break;
       }
 
@@ -980,7 +1123,10 @@ export class MissionManager {
         const unitLabel = m.type === 'turf' ? 'Drops' : 'Deliveries';
         progressText = `${unitLabel}: ${this.checkpointIndex} / ${total}${label}`;
         progressRatio = Math.min(1, this.checkpointIndex / total);
-        targetPoint = cp ? { x: cp.x, z: cp.z } : null;
+        if (cp) {
+          targetPoint = { x: cp.x, z: cp.z };
+          targetKind = 'checkpoint';
+        }
         break;
       }
 
@@ -993,30 +1139,38 @@ export class MissionManager {
 
         if (this.checkpointIndex >= cps.length && this.driftEarned < driftGoal) {
           progressText = `All gates clear! Bank $${(driftGoal - driftCur).toLocaleString()} more drift!`;
+          targetPoint = null;
+          targetKind = 'drift-zone';
         } else {
           progressText = `Gates ${this.checkpointIndex}/${total} · Drift $${driftCur}/$${driftGoal}`;
+          if (cp) {
+            targetPoint = { x: cp.x, z: cp.z };
+            targetKind = 'checkpoint';
+          }
         }
         const cpRatio = this.checkpointIndex / total;
         const driftRatio = Math.min(1, this.driftEarned / Math.max(1, driftGoal));
         progressRatio = Math.min(1, cpRatio * 0.6 + driftRatio * 0.4);
-        targetPoint = cp ? { x: cp.x, z: cp.z } : null;
         break;
       }
 
       case 'getaway': {
         const sp = m.safehousePoint;
         if (wantedStars > 0) {
-          progressText = this.nearSafehouseWithHeat
-            ? `SHAKE THE COPS (${wantedStars}★) BEFORE ENTERING SAFEHOUSE!`
-            : `Outrun Police (${wantedStars}★) -> Downtown Safehouse`;
+          progressText = `OUTRUN THE COPS FIRST! (${wantedStars}★)`;
           progressRatio = 0.25;
+          targetPoint = null;
+          targetKind = null;
         } else {
           progressText = this.getawayEscaped
-            ? 'HEAT CLEAR! Reach the Downtown Safehouse!'
-            : 'Head to the Downtown Safehouse!';
+            ? 'GO TO DOWNTOWN SAFEHOUSE!'
+            : 'GO TO DOWNTOWN SAFEHOUSE!';
           progressRatio = 0.72;
+          if (sp) {
+            targetPoint = { x: sp.x, z: sp.z };
+            targetKind = 'safehouse';
+          }
         }
-        targetPoint = sp ? { x: sp.x, z: sp.z } : null;
         break;
       }
     }
@@ -1033,6 +1187,7 @@ export class MissionManager {
       timeRemaining: this.timeRemaining,
       reward: m.reward,
       targetPoint,
+      targetKind,
       nearestBeacon: null,
     };
   }
@@ -1041,20 +1196,41 @@ export class MissionManager {
     dt: number,
     playerX: number,
     playerZ: number,
-    activeTarget: { x: number; z: number } | null,
-    nearestBeacon: MissionHudState['nearestBeacon'],
+    physicalTarget: { x: number; z: number } | null,
+    globalNearest: MissionDefinition | null,
+    globalNearestDist: number,
     wantedStars: number
   ): void {
     let targetX: number | null = null;
     let targetZ: number | null = null;
     let isFreeRoamHint = false;
+    let arrowColor = this.activeMission?.color ?? '#ffd23f';
 
-    if (this.activeMission && activeTarget) {
-      targetX = activeTarget.x;
-      targetZ = activeTarget.z;
-    } else if (!this.activeMission && nearestBeacon && nearestBeacon.dist > 18) {
-      targetX = nearestBeacon.x;
-      targetZ = nearestBeacon.z;
+    if (this.activeMission) {
+      if (physicalTarget) {
+        // Real, visible 3D Checkpoint Arch or unlocked Safehouse Gate
+        targetX = physicalTarget.x;
+        targetZ = physicalTarget.z;
+        if (this.activeMission.type === 'getaway' && wantedStars === 0) {
+          arrowColor = '#10b981';
+        }
+      } else if (this.activeMission.type === 'drift') {
+        // Guide player back toward the pink roundabout ring ONLY if far away (>95u)
+        const dxC = playerX - ROUNDABOUT_CENTER.x;
+        const dzC = playerZ - ROUNDABOUT_CENTER.z;
+        const distC = Math.hypot(dxC, dzC);
+        if (distC > DRIFT_ARROW_HIDE_RADIUS) {
+          // Point to the near edge of the roundabout ring (never into center island!)
+          targetX = ROUNDABOUT_CENTER.x + (dxC / distC) * 48;
+          targetZ = ROUNDABOUT_CENTER.z + (dzC / distC) * 48;
+          arrowColor = DRIFT_ZONE_COLOR;
+        }
+      }
+      // Smash, Getaway while wanted, and Drift inside Sakura Plaza -> arrow stays hidden!
+    } else if (globalNearest && globalNearestDist > 22) {
+      targetX = globalNearest.startPoint.x;
+      targetZ = globalNearest.startPoint.z;
+      arrowColor = '#ffd23f';
       isFreeRoamHint = true;
     }
 
@@ -1088,20 +1264,12 @@ export class MissionManager {
     }
     this.gpsGroup.rotation.y = this.currentArrowAngle;
 
+    this.gpsArrowMat.color.set(arrowColor);
+    this.gpsArrowMat.emissive.set(arrowColor);
     if (isFreeRoamHint) {
-      const m = this.missions.find((item) => item.id === nearestBeacon?.id);
-      const col = m ? m.color : '#ffd23f';
-      this.gpsArrowMat.color.set(col);
-      this.gpsArrowMat.emissive.set(col);
-      this.gpsArrowMat.opacity = 0.62;
-      this.gpsArrowPivot.scale.setScalar(0.68);
+      this.gpsArrowMat.opacity = 0.58;
+      this.gpsArrowPivot.scale.setScalar(0.64);
     } else {
-      let col = this.activeMission?.color ?? '#ffd23f';
-      if (this.activeMission?.type === 'getaway') {
-        col = wantedStars > 0 ? '#f59e0b' : '#10b981';
-      }
-      this.gpsArrowMat.color.set(col);
-      this.gpsArrowMat.emissive.set(col);
       this.gpsArrowMat.opacity = 0.96;
       const pulse = 0.96 + Math.sin(this.elapsed * 5.2) * 0.08;
       this.gpsArrowPivot.scale.setScalar(pulse);

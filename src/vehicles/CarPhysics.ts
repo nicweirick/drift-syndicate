@@ -4,6 +4,8 @@ import type { BoxCollider, CarSpec, InputState, VehicleState } from '../types';
 export interface PhysicsStepOptions {
   inDriftZone?: boolean;
   shieldActive?: boolean;
+  /** Optional steering responsiveness multiplier (0.6..1.4, default 1.0). */
+  steeringSensitivity?: number;
 }
 
 export interface PhysicsStepResult {
@@ -147,6 +149,14 @@ export class CarPhysics {
     const dt = clamp(Number.isFinite(rawDt) ? rawDt : 0, 0, 0.05);
     const inDriftZone = options?.inDriftZone ?? false;
     const shieldActive = options?.shieldActive ?? false;
+    const steerSens = clamp(
+      Number.isFinite(options?.steeringSensitivity)
+        ? (options!.steeringSensitivity as number)
+        : 1.0,
+      0.6,
+      1.4
+    );
+    const steerSensSqrt = Math.sqrt(steerSens);
 
     const s = this.state;
     const t = this.spec.tuning;
@@ -263,17 +273,22 @@ export class CarPhysics {
         // Instant flip across zero on counter-steer for razor-sharp transitions
         this.smoothedSteerAxis = rawAxis * 0.45;
       } else {
-        // Smooth ~14/s ramp-in so quick taps nudge smoothly instead of jerking sideways
+        // Smooth ~14/s ramp-in (scaled gently by steeringSensitivity) so quick taps nudge smoothly
         this.smoothedSteerAxis = lerp(
           this.smoothedSteerAxis,
           rawAxis,
-          1 - Math.exp(-14 * dt)
+          1 - Math.exp(-14 * steerSensSqrt * dt)
         );
       }
       steerInput = this.smoothedSteerAxis;
     }
 
-    // 2. Nitro boost handling
+    // 2. Nitro boost & configurable Auto-Gas cruise speed (throttleScale)
+    const throttleScale = clamp(
+      Number.isFinite(input.throttleScale) ? (input.throttleScale as number) : 1.0,
+      0.3,
+      1.0
+    );
     const wantsNitro = input.nitro && s.nitro > 0.5 && (input.throttle || forwardSpeed > 4);
     s.isBoosting = wantsNitro;
     if (s.isBoosting) {
@@ -286,6 +301,9 @@ export class CarPhysics {
     const boostSpeedMult = s.isBoosting ? 1 + (t.nitroPower - 1) * 0.62 : 1;
     const boostAccelMult = s.isBoosting ? t.nitroPower : 1;
     const effectiveMaxSpeed = t.maxSpeed * boostSpeedMult;
+    const usingCruiseThrottle = !s.isBoosting && throttleScale < 0.99;
+    const targetMaxSpeed = usingCruiseThrottle ? t.maxSpeed * throttleScale : effectiveMaxSpeed;
+    const throttleAccelScale = usingCruiseThrottle ? 0.55 + 0.45 * throttleScale : 1.0;
     const reverseMaxSpeed = t.maxSpeed * 0.4;
 
     // 3. Planted normal cornering vs intentional juicy drift transition
@@ -320,17 +338,20 @@ export class CarPhysics {
 
     // 4. Longitudinal acceleration, braking, reverse, drift sustain thrust
     if (input.throttle || s.isBoosting) {
-      const speedRatio = clamp(Math.max(0, forwardSpeed) / effectiveMaxSpeed, 0, 1.35);
-      // Punchy launch curve that tapers near top speed
-      const powerCurve = 1.15 - 0.68 * speedRatio * speedRatio;
-      const driftThrust = this.driftBlend > 0.35 && absSlipPre > 0.18 ? t.driftBoost : 1.0;
-      const accelForce = t.accel * boostAccelMult * driftThrust * Math.max(0.18, powerCurve);
-
       if (forwardSpeed < 0) {
         // Quick recovery from reverse
         forwardSpeed += t.accel * 2.4 * dt;
-      } else {
+      } else if (forwardSpeed < targetMaxSpeed) {
+        const speedRatio = clamp(forwardSpeed / Math.max(1, targetMaxSpeed), 0, 1.35);
+        // Punchy launch curve that tapers smoothly into targetMaxSpeed
+        const powerCurve = 1.15 - 0.68 * speedRatio * speedRatio;
+        const driftThrust = this.driftBlend > 0.35 && absSlipPre > 0.18 ? t.driftBoost : 1.0;
+        const accelForce =
+          t.accel * boostAccelMult * throttleAccelScale * driftThrust * Math.max(0.18, powerCurve);
         forwardSpeed += accelForce * dt;
+        if (usingCruiseThrottle && forwardSpeed > targetMaxSpeed) {
+          forwardSpeed = targetMaxSpeed;
+        }
       }
     } else if (input.brake) {
       if (forwardSpeed > 1.4) {
@@ -354,9 +375,10 @@ export class CarPhysics {
       forwardSpeed *= Math.exp(-0.55 * dt);
     }
 
-    // Soft cap above effectiveMaxSpeed (smooth decay when nitro ends)
-    if (forwardSpeed > effectiveMaxSpeed) {
-      forwardSpeed = lerp(forwardSpeed, effectiveMaxSpeed, 1 - Math.exp(-3.4 * dt));
+    // Smooth decay back down to cruiseCap (or effectiveMaxSpeed) after Nitro boost ends
+    if (forwardSpeed > targetMaxSpeed) {
+      const capDecayRate = usingCruiseThrottle ? 2.8 : 3.4;
+      forwardSpeed = lerp(forwardSpeed, targetMaxSpeed, 1 - Math.exp(-capDecayRate * dt));
     }
 
     // 5. Steering & angular velocity with snappy low-speed agility, snap-lock damping & drift stabilizer
@@ -370,8 +392,18 @@ export class CarPhysics {
     const driftTurnBonus = 1 + this.driftBlend * 0.24 + (handbrakeDrift ? 0.24 : 0);
     // Slightly calm high-speed straight steering so cruising feels composed
     const highSpeedStability = 1 - clamp((speedPre - 38) / 90, 0, 0.2);
-    let desiredAngularVel =
-      steerInput * t.turnRate * driftTurnBonus * highSpeedStability * speedSteerFactor * reverseSign;
+    const maxSafeAngularVel = t.turnRate * 1.55;
+    let desiredAngularVel = clamp(
+      steerInput *
+        t.turnRate *
+        steerSens *
+        driftTurnBonus *
+        highSpeedStability *
+        speedSteerFactor *
+        reverseSign,
+      -maxSafeAngularVel,
+      maxSafeAngularVel
+    );
 
     // Subtle automatic drift-angle stabilizer:
     // Prevents uncontrollable spinout past ~48°-62° while letting player hold gorgeous 35°-58° arcs!
@@ -395,13 +427,14 @@ export class CarPhysics {
     }
 
     // Extra yaw damping near targetHeading so 360° thumbstick snaps dead-on with zero overshoot or fishtailing!
-    const yawResponsiveness = snapLockHeading
+    const baseYawResp = snapLockHeading
       ? 19.0
       : handbrakeDrift
         ? 12.5
         : usingTargetHeading
           ? 12.0
           : 10.2;
+    const yawResponsiveness = baseYawResp * steerSensSqrt;
 
     if (snapLockHeading) {
       // Cap desiredAngularVel to prevent overshooting the remaining headingDelta within ~100ms
@@ -460,10 +493,11 @@ export class CarPhysics {
     newLateral = clamp(newLateral, -maxLatForSpeed, maxLatForSpeed);
 
     // Subtle drift momentum preservation: convert a slice of scrubbed lateral energy into forward carry
-    // Keeps sustained 40-55 deg drifts blazing at ~55-65 km/h (matching photo-1..3.jpg!)
+    // Respects active cruiseCap when Auto-Gas throttleScale < 1.0!
     if (this.driftBlend > 0.35 && input.throttle && newForward > 5) {
       const carrySpeed = Math.hypot(newForward, newLateral);
-      if (carrySpeed < effectiveMaxSpeed * 0.86) {
+      const carryCap = targetMaxSpeed * (usingCruiseThrottle ? 0.92 : 0.86);
+      if (carrySpeed < carryCap) {
         newForward += Math.min(Math.abs(newLateral) * 0.38, 12.5) * dt;
       }
     }

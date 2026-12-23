@@ -727,7 +727,33 @@ export class GameEngine {
     reward: number,
     _timeRemaining: number
   ): void {
-    const finalReward = Math.round(reward * this.collectibles.getCashMultiplier());
+    const cashMult = this.collectibles.getCashMultiplier();
+    const v = this.carPhysics.getState();
+
+    // Credit & clear any live unbanked drift combo that pushed a drift/touge mission over the finish line
+    if ((mission.type === 'drift' || mission.type === 'touge') && v.driftCash >= 5) {
+      const pendingBank = Math.round(v.driftCash * v.driftMultiplier * cashMult);
+      this.addCash(pendingBank);
+      if (pendingBank > this.save.bestDrift) {
+        this.save.bestDrift = pendingBank;
+        saveProgress(this.save);
+      }
+      v.driftCash = 0;
+      v.driftMultiplier = 1;
+      v.driftRingProgress = 0;
+      v.driftDuration = 0;
+      v.driftComboTimer = 0;
+      this.spawnPopup(
+        `BANKED +$${pendingBank.toLocaleString()}!`,
+        v.x,
+        2.3,
+        v.z,
+        '#38bdf8',
+        1.15
+      );
+    }
+
+    const finalReward = Math.round(reward * cashMult);
     this.addCash(finalReward);
 
     if (!this.save.completedMissions.includes(mission.id)) {
@@ -737,12 +763,11 @@ export class GameEngine {
 
     this.audio.playMissionComplete();
     this.triggerHaptic([20, 40, 30]);
-    const v = this.carPhysics.getState();
     this.driftVfx.spawnBurst(v.x, 1.8, v.z, 0xffd23f, 26);
     this.spawnPopup(
       `+$${finalReward.toLocaleString()}`,
       v.x,
-      3.0,
+      3.1,
       v.z,
       '#ffd23f',
       1.35
@@ -1066,6 +1091,15 @@ export class GameEngine {
       this.suppressNextFailBanner = true;
     }
 
+    const liveDriftPending =
+      vState.driftCash > 0
+        ? Math.round(
+            vState.driftCash *
+              vState.driftMultiplier *
+              this.collectibles.getCashMultiplier()
+          )
+        : 0;
+
     this.lastMissionHud = this.missions.update(dt, {
       playerX: vState.x,
       playerZ: vState.z,
@@ -1075,6 +1109,7 @@ export class GameEngine {
       interactPressed: interact,
       autoStartOnDriveThrough: this.settings.autoStartMissions,
       bankedDriftCash,
+      liveDriftPending,
       smashedCount: worldRes.smashedCount,
       busted: policeRes.busted,
       completedIds: this.save.completedMissions,

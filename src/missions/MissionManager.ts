@@ -58,6 +58,8 @@ export interface MissionUpdateInput {
   interactPressed?: boolean;
   autoStartOnDriveThrough?: boolean;
   bankedDriftCash?: number;
+  /** Current live unbanked drift value (Math.round(driftCash * driftMultiplier)) while sliding. */
+  liveDriftPending?: number;
   smashedCount?: number;
   busted?: boolean;
   completedIds?: string[];
@@ -150,6 +152,7 @@ export class MissionManager {
   private activeMission: MissionDefinition | null = null;
   private timeRemaining = 0;
   private driftEarned = 0;
+  private liveDriftPending = 0;
   private propsSmashed = 0;
   private checkpointIndex = 0;
   private getawayEscaped = false;
@@ -622,6 +625,7 @@ export class MissionManager {
     this.activeMission = mission;
     this.timeRemaining = mission.timeLimit;
     this.driftEarned = 0;
+    this.liveDriftPending = 0;
     this.propsSmashed = 0;
     this.checkpointIndex = 0;
     this.getawayEscaped = false;
@@ -708,6 +712,7 @@ export class MissionManager {
     this.activeMission = null;
     this.timeRemaining = 0;
     this.driftEarned = 0;
+    this.liveDriftPending = 0;
     this.propsSmashed = 0;
     this.checkpointIndex = 0;
     this.getawayEscaped = false;
@@ -808,6 +813,7 @@ export class MissionManager {
     if (input.bankedDriftCash && input.bankedDriftCash > 0) {
       this.notifyDriftBanked(input.bankedDriftCash);
     }
+    this.liveDriftPending = Math.max(0, Math.round(input.liveDriftPending ?? 0));
     if (input.smashedCount && input.smashedCount > 0) {
       this.notifyPropsSmashed(input.smashedCount);
     }
@@ -962,20 +968,16 @@ export class MissionManager {
       this.checkpointOuterRing.scale.set(ringPulse, ringPulse, 1);
     }
 
-    // Countdown timer
+    // Decrement countdown timer, but ALWAYS evaluate win conditions BEFORE checking timeout!
     this.timeRemaining = Math.max(0, this.timeRemaining - dt);
-    if (this.timeRemaining <= 0) {
-      const failed = m;
-      this.clearActiveMissionState(failed.id);
-      this.callbacks.onMissionFail?.(failed, "Time's up!", false);
-      return;
-    }
+    const effectiveDrift = this.driftEarned + this.liveDriftPending;
 
     switch (m.type) {
       case 'drift': {
         const target = m.driftTarget ?? 1200;
-        if (this.driftEarned >= target) {
+        if (effectiveDrift >= target) {
           this.completeActiveMission();
+          return;
         }
         break;
       }
@@ -984,6 +986,7 @@ export class MissionManager {
         const target = m.smashTarget ?? 15;
         if (this.propsSmashed >= target) {
           this.completeActiveMission();
+          return;
         }
         break;
       }
@@ -1033,16 +1036,17 @@ export class MissionManager {
         }
         if (
           this.checkpointIndex >= cps.length &&
-          this.driftEarned >= driftGoal
+          effectiveDrift >= driftGoal
         ) {
           this.completeActiveMission();
+          return;
         }
         break;
       }
 
       case 'getaway': {
         const sp = m.safehousePoint;
-        if (!sp) return;
+        if (!sp) break;
         const heatClear = input.wantedStars === 0;
         if (heatClear) {
           this.getawayEscaped = true;
@@ -1061,10 +1065,18 @@ export class MissionManager {
           const dist = Math.hypot(input.playerX - sp.x, input.playerZ - sp.z);
           if (dist <= radius) {
             this.completeActiveMission();
+            return;
           }
         }
         break;
       }
+    }
+
+    // Only fail on timeout if the objective wasn't completed on this frame!
+    if (this.activeMission && this.timeRemaining <= 0) {
+      const failed = this.activeMission;
+      this.clearActiveMissionState(failed.id);
+      this.callbacks.onMissionFail?.(failed, "Time's up!", false);
     }
   }
 
@@ -1088,6 +1100,7 @@ export class MissionManager {
     }
 
     const m = this.activeMission;
+    const effectiveDrift = this.driftEarned + this.liveDriftPending;
     let progressText = '';
     let progressRatio = 0;
     let targetPoint: { x: number; z: number } | null = null;
@@ -1096,9 +1109,12 @@ export class MissionManager {
     switch (m.type) {
       case 'drift': {
         const goal = m.driftTarget ?? 1200;
-        const cur = Math.min(goal, Math.round(this.driftEarned));
-        progressText = `Drift $${cur.toLocaleString()} / $${goal.toLocaleString()} · 1.5x pink ring!`;
-        progressRatio = Math.min(1, this.driftEarned / Math.max(1, goal));
+        const cur = Math.min(goal, Math.round(effectiveDrift));
+        progressText =
+          this.liveDriftPending > 0
+            ? `Drift: $${cur.toLocaleString()} / $${goal.toLocaleString()} (sliding +$${this.liveDriftPending.toLocaleString()}!)`
+            : `Drift: $${cur.toLocaleString()} / $${goal.toLocaleString()}`;
+        progressRatio = Math.min(1, effectiveDrift / Math.max(1, goal));
         targetPoint = null;
         targetKind = 'drift-zone';
         break;
@@ -1134,22 +1150,26 @@ export class MissionManager {
         const cps = m.checkpoints ?? [];
         const total = Math.max(1, cps.length);
         const driftGoal = m.driftTarget ?? 600;
-        const driftCur = Math.min(driftGoal, Math.round(this.driftEarned));
+        const driftCur = Math.min(driftGoal, Math.round(effectiveDrift));
         const cp = cps[this.checkpointIndex];
+        const slideTag =
+          this.liveDriftPending > 0
+            ? ` (sliding +$${this.liveDriftPending.toLocaleString()}!)`
+            : '';
 
-        if (this.checkpointIndex >= cps.length && this.driftEarned < driftGoal) {
-          progressText = `All gates clear! Bank $${(driftGoal - driftCur).toLocaleString()} more drift!`;
+        if (this.checkpointIndex >= cps.length && effectiveDrift < driftGoal) {
+          progressText = `Gates clear! Drift $${driftCur.toLocaleString()} / $${driftGoal.toLocaleString()}${slideTag}`;
           targetPoint = null;
           targetKind = 'drift-zone';
         } else {
-          progressText = `Gates ${this.checkpointIndex}/${total} · Drift $${driftCur}/$${driftGoal}`;
+          progressText = `Gates ${this.checkpointIndex}/${total} · Drift $${driftCur}/$${driftGoal}${slideTag}`;
           if (cp) {
             targetPoint = { x: cp.x, z: cp.z };
             targetKind = 'checkpoint';
           }
         }
         const cpRatio = this.checkpointIndex / total;
-        const driftRatio = Math.min(1, this.driftEarned / Math.max(1, driftGoal));
+        const driftRatio = Math.min(1, effectiveDrift / Math.max(1, driftGoal));
         progressRatio = Math.min(1, cpRatio * 0.6 + driftRatio * 0.4);
         break;
       }

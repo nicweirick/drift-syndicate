@@ -244,7 +244,7 @@ export const MISSIONS: MissionDefinition[] = [
   {
     id: 'sakura-drift',
     title: 'Sakura Drift Showdown',
-    subtitle: 'Drift anywhere — 1.5x on pink roundabout ring!',
+    subtitle: 'Hold DRIFT + steer to slide! (Pink ring = 1.5×)',
     fixerName: 'SORA',
     fixerQuote:
       'SORA: Show the Plaza some real smoke — bank $1,200 before the crowd leaves!',
@@ -260,7 +260,7 @@ export const MISSIONS: MissionDefinition[] = [
   {
     id: 'midnight-courier',
     title: 'Midnight Courier',
-    subtitle: 'Hit 5 timed delivery drops from Downtown to Coastal Boardwalk',
+    subtitle: 'Drive through all 5 glowing gold checkpoint arches!',
     fixerName: 'VEX',
     fixerQuote: "VEX: Hot briefcase. Five drops. Don't scratch the leather.",
     type: 'courier',
@@ -281,7 +281,7 @@ export const MISSIONS: MissionDefinition[] = [
   {
     id: 'coneageddon',
     title: 'Coneageddon',
-    subtitle: 'Smash 15 cones, crates & hydrants!',
+    subtitle: 'Smash 15 cones, crates & hydrants around town!',
     fixerName: 'RICKY',
     fixerQuote:
       "RICKY: The city put up new cones. Teach 'em who owns these streets.",
@@ -297,7 +297,7 @@ export const MISSIONS: MissionDefinition[] = [
   {
     id: 'dockside-heist',
     title: 'Dockside Heist Getaway',
-    subtitle: 'Escape 3-star Police Heat and reach the Downtown Safehouse',
+    subtitle: 'Lose the cops first, then reach the green Safehouse!',
     fixerName: 'MARCO',
     fixerQuote:
       'MARCO: Alarms just tripped at Pier 9! Lose the heat and get to the safehouse!',
@@ -320,7 +320,7 @@ export const MISSIONS: MissionDefinition[] = [
   {
     id: 'coastal-touge',
     title: 'Coastal Touge Burn',
-    subtitle: 'Blaze through 6 coastal gates while banking $600 drift cash',
+    subtitle: 'Hit all 6 gold arches + drift $600 along the coast!',
     fixerName: 'LUNA',
     fixerQuote:
       'LUNA: Ocean breeze, hot tires — hit every gate and keep it sideways!',
@@ -344,7 +344,7 @@ export const MISSIONS: MissionDefinition[] = [
   {
     id: 'syndicate-turf',
     title: 'Syndicate Turf Run',
-    subtitle: 'Hit all 4 District Drop Zones with 2-star Police Heat on your tail',
+    subtitle: 'Hit all 4 gold drop arches while dodging cops!',
     fixerName: 'THE BOSS',
     fixerQuote:
       'THE BOSS: Four districts, four drops, cops everywhere. Earn your stripes.',

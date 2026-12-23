@@ -599,25 +599,43 @@
   transform: scale(1.06);
 }
 
+.ds-mission-subtitle {
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.25;
+  color: #dbe4ff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .ds-mission-meta {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  font-size: 12.5px;
-  font-weight: 600;
-  color: #dbe4ff;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #ffffff;
+}
+
+.ds-mission-meta > span:first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .ds-mission-timer {
   font-family: var(--ds-font-num);
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 800;
   font-variant-numeric: tabular-nums;
   color: #ffffff;
   padding: 1px 7px;
   border-radius: 6px;
-  background: rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.12);
+  flex-shrink: 0;
 }
 
 .ds-mission-timer.urgent {
@@ -3460,8 +3478,13 @@
     font-size: 12px;
   }
 
+  .ds-mission-subtitle {
+    font-size: 10px;
+    line-height: 1.2;
+  }
+
   .ds-mission-meta {
-    font-size: 11px;
+    font-size: 10.5px;
   }
 
   .ds-nearby-prompt {

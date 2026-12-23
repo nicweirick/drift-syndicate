@@ -50,6 +50,7 @@ export class HudController {
   private readonly missionCard: HTMLDivElement;
   private readonly missionTypeEl: HTMLSpanElement;
   private readonly missionTitleEl: HTMLSpanElement;
+  private readonly missionSubtitleEl: HTMLDivElement;
   private readonly missionRewardEl: HTMLSpanElement;
   private readonly missionProgressTextEl: HTMLSpanElement;
   private readonly missionTimerEl: HTMLSpanElement;
@@ -231,6 +232,9 @@ export class HudController {
       cancelBtn
     );
 
+    this.missionSubtitleEl = document.createElement('div');
+    this.missionSubtitleEl.className = 'ds-mission-subtitle ds-hidden';
+
     const mMeta = document.createElement('div');
     mMeta.className = 'ds-mission-meta';
     this.missionProgressTextEl = document.createElement('span');
@@ -244,7 +248,7 @@ export class HudController {
     this.missionProgressFill.className = 'ds-mission-progress-fill';
     mTrack.appendChild(this.missionProgressFill);
 
-    this.missionCard.append(mHead, mMeta, mTrack);
+    this.missionCard.append(mHead, this.missionSubtitleEl, mMeta, mTrack);
 
     // Nearby Mission Prompt
     this.nearbyPromptBtn = document.createElement('button');
@@ -727,6 +731,17 @@ export class HudController {
       this.missionTitleEl.textContent = m.title ?? 'ACTIVE JOB';
       this.missionRewardEl.textContent =
         m.reward != null ? `+$${Math.floor(m.reward).toLocaleString()}` : '';
+
+      const subtitle = m.subtitle?.trim() ?? '';
+      if (subtitle && subtitle !== m.progressText) {
+        if (this.missionSubtitleEl.textContent !== subtitle) {
+          this.missionSubtitleEl.textContent = subtitle;
+        }
+        this.missionSubtitleEl.classList.remove('ds-hidden');
+      } else {
+        this.missionSubtitleEl.classList.add('ds-hidden');
+      }
+
       this.missionProgressTextEl.textContent =
         m.progressText ?? m.subtitle ?? 'In progress';
 

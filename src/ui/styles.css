@@ -4467,6 +4467,14 @@
    & FOLDABLE / ANDROID MULTI-DEVICE POLISH
    ========================================================================== */
 
+/* Dedicated secondary badge row (POS / STAGE / SPLIT) so mission header never overflows on 768x720 or 900x520 */
+.ds-mission-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}
+
 /* Ghost Split Delta Pill inside Mission Card */
 .ds-mission-split {
   padding: 2px 7px;
@@ -4557,6 +4565,11 @@
 .ds-hud-btn-daily.daily-complete:hover {
   background: #f9cf63;
   color: var(--ds-ink);
+}
+
+.ds-hud-btn-daily.daily-complete .ds-daily-pill {
+  background: rgba(58, 39, 24, 0.16);
+  color: #3a2718;
 }
 
 .ds-hud-btn-daily.active .ds-daily-pill {
@@ -5190,12 +5203,34 @@
 /* Update <= 640px portrait action grid for 5 compact 36px buttons (GARAGE, 🏆, ☀ 0/3, ISO, ⚙) */
 @media (max-width: 640px) {
   .ds-hud-actions {
-    grid-template-columns: 1fr 36px auto auto 36px;
-    gap: 4px;
+    width: 100%;
+    max-width: 100%;
+    grid-template-columns: minmax(0, 1fr) 34px auto auto 34px;
+    gap: 3px;
   }
 
   .ds-hide-360 {
     display: none !important;
+  }
+
+  .ds-hud-btn {
+    min-width: 0;
+    padding: 3px 5px;
+    font-size: 9.5px;
+    gap: 2px;
+    min-height: 36px;
+  }
+
+  .ds-hud-btn-key {
+    padding: 1px 4px;
+    font-size: 8.5px;
+  }
+
+  .ds-hud-btn-icon {
+    width: 34px;
+    min-width: 34px;
+    padding: 0;
+    min-height: 36px;
   }
 
   .ds-showroom-stage {
@@ -5207,8 +5242,10 @@
   }
 
   .ds-continue-btn {
-    font-size: 12px;
-    padding: 11px 18px;
+    font-size: 11px;
+    letter-spacing: 0.03em;
+    padding: 10px 14px;
+    max-width: calc(100vw - 20px);
   }
 }
 
@@ -5221,23 +5258,19 @@
   }
 
   .ds-top-left {
-    flex: 0 0 98px;
-    max-width: 98px;
+    flex: 0 0 94px;
+    max-width: 94px;
   }
 
   .ds-minimap-frame {
-    width: 98px;
-    height: 98px;
+    width: 94px;
+    height: 94px;
     border-radius: 11px;
   }
 
   .ds-minimap-canvas {
-    width: 94px;
-    height: 94px;
-  }
-
-  .ds-hide-360 {
-    display: none !important;
+    width: 90px;
+    height: 90px;
   }
 
   .ds-radio-nav-btn,
@@ -5247,23 +5280,32 @@
   }
 
   .ds-hud-actions {
-    gap: 3px;
+    grid-template-columns: minmax(0, 1fr) 34px auto auto 34px;
+    gap: 2.5px;
   }
 
   .ds-hud-btn {
-    padding: 4px 5px;
-    font-size: 10px;
+    padding: 3px 4px;
+    font-size: 9px;
+    gap: 2px;
     min-height: 36px;
+  }
+
+  .ds-hud-btn-key {
+    padding: 1px 3.5px;
+    font-size: 8px;
   }
 
   .ds-hud-btn-icon {
+    width: 34px;
     min-width: 34px;
     min-height: 36px;
+    padding: 0;
   }
 
   .ds-missions-drawer {
-    top: calc(134px + var(--ds-sat));
-    max-height: calc(100dvh - 146px - var(--ds-sat) - var(--ds-sab));
+    top: calc(130px + var(--ds-sat));
+    max-height: calc(100dvh - 142px - var(--ds-sat) - var(--ds-sab));
   }
 
   .ds-touch-stick-ring {

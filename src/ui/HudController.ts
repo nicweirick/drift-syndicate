@@ -67,6 +67,7 @@ export class HudController {
   // Top-center refs
   private readonly missionCard: HTMLDivElement;
   private readonly missionTypeEl: HTMLSpanElement;
+  private readonly missionBadgesRow: HTMLDivElement;
   private readonly missionPosEl: HTMLSpanElement;
   private readonly missionStageEl: HTMLSpanElement;
   private readonly missionSplitEl: HTMLSpanElement;
@@ -238,12 +239,6 @@ export class HudController {
     mHead.className = 'ds-mission-head';
     this.missionTypeEl = document.createElement('span');
     this.missionTypeEl.className = 'ds-mission-type';
-    this.missionPosEl = document.createElement('span');
-    this.missionPosEl.className = 'ds-mission-pos ds-hidden';
-    this.missionStageEl = document.createElement('span');
-    this.missionStageEl.className = 'ds-mission-stage ds-hidden';
-    this.missionSplitEl = document.createElement('span');
-    this.missionSplitEl.className = 'ds-mission-split ds-hidden';
     this.missionTitleEl = document.createElement('span');
     this.missionTitleEl.className = 'ds-mission-title';
     this.missionRewardEl = document.createElement('span');
@@ -261,12 +256,23 @@ export class HudController {
     });
     mHead.append(
       this.missionTypeEl,
-      this.missionPosEl,
-      this.missionStageEl,
-      this.missionSplitEl,
       this.missionTitleEl,
       this.missionRewardEl,
       cancelBtn
+    );
+
+    this.missionBadgesRow = document.createElement('div');
+    this.missionBadgesRow.className = 'ds-mission-badges ds-hidden';
+    this.missionPosEl = document.createElement('span');
+    this.missionPosEl.className = 'ds-mission-pos ds-hidden';
+    this.missionStageEl = document.createElement('span');
+    this.missionStageEl.className = 'ds-mission-stage ds-hidden';
+    this.missionSplitEl = document.createElement('span');
+    this.missionSplitEl.className = 'ds-mission-split ds-hidden';
+    this.missionBadgesRow.append(
+      this.missionPosEl,
+      this.missionStageEl,
+      this.missionSplitEl
     );
 
     this.missionSubtitleEl = document.createElement('div');
@@ -285,7 +291,13 @@ export class HudController {
     this.missionProgressFill.className = 'ds-mission-progress-fill';
     mTrack.appendChild(this.missionProgressFill);
 
-    this.missionCard.append(mHead, this.missionSubtitleEl, mMeta, mTrack);
+    this.missionCard.append(
+      mHead,
+      this.missionBadgesRow,
+      this.missionSubtitleEl,
+      mMeta,
+      mTrack
+    );
 
     // Active 60s Free Test Drive Pill
     this.testDriveBar = document.createElement('div');
@@ -855,11 +867,13 @@ export class HudController {
       this.missionTypeEl.className = `ds-mission-type type-${typeKey}`;
 
       // Live Race Position pill (e.g. POS 1ST / 4)
+      let hasBadges = false;
       if (
         m.racePosition != null &&
         m.raceTotal != null &&
         m.raceTotal > 1
       ) {
+        hasBadges = true;
         const pos = Math.max(1, Math.floor(m.racePosition));
         const posText = `POS ${formatOrdinal(pos)} / ${m.raceTotal}`;
         if (this.missionPosEl.textContent !== posText) {
@@ -875,6 +889,7 @@ export class HudController {
       // Live Chain Stage pill (e.g. STAGE 2/3)
       const stageStr = m.stageText?.trim() ?? '';
       if (stageStr) {
+        hasBadges = true;
         if (this.missionStageEl.textContent !== stageStr) {
           this.missionStageEl.textContent = stageStr;
         }
@@ -885,6 +900,7 @@ export class HudController {
 
       // Live Ghost Split Delta pill (-0.42s emerald / +0.31s coral)
       if (m.splitDeltaSec != null && Number.isFinite(m.splitDeltaSec)) {
+        hasBadges = true;
         const ahead = m.splitDeltaSec <= 0;
         const sign = ahead ? '-' : '+';
         const splitText = `${sign}${Math.abs(m.splitDeltaSec).toFixed(2)}s`;
@@ -895,6 +911,8 @@ export class HudController {
       } else {
         this.missionSplitEl.className = 'ds-mission-split ds-hidden';
       }
+
+      this.missionBadgesRow.classList.toggle('ds-hidden', !hasBadges);
 
       this.missionTitleEl.textContent = m.title ?? 'ACTIVE JOB';
       this.missionRewardEl.textContent =

@@ -3839,3 +3839,668 @@
     gap: 10px;
   }
 }
+
+/* ==========================================================================
+   V2 EXPANSION: RACE/STAGE PILLS, CAM BUTTON, TUNE SHOP & RECORDS LEADERBOARD
+   ========================================================================== */
+
+.ds-mission-type.type-race {
+  background: #00d9ff;
+  color: #141824;
+}
+
+.ds-mission-type.type-stunt {
+  background: #ffd23f;
+  color: #141824;
+}
+
+.ds-mission-type.type-chain {
+  background: #ff2e55;
+  color: #ffffff;
+}
+
+.ds-mission-pos,
+.ds-mission-stage {
+  padding: 2px 7px;
+  border-radius: 6px;
+  border: 1.5px solid #141824;
+  font-family: var(--ds-font-display);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.ds-mission-pos.pos-1 {
+  background: linear-gradient(135deg, #ffd23f, #ff9f1c);
+  color: #141824;
+  box-shadow: 0 0 8px rgba(255, 210, 63, 0.55);
+}
+
+.ds-mission-pos.pos-2 {
+  background: #e2e8f0;
+  color: #141824;
+}
+
+.ds-mission-pos.pos-3 {
+  background: #f59e0b;
+  color: #141824;
+}
+
+.ds-mission-pos.pos-low {
+  background: #ff3b5c;
+  color: #ffffff;
+}
+
+.ds-mission-stage {
+  background: #8b5cf6;
+  color: #ffffff;
+}
+
+/* Top-Right CAM button + compact responsive labels */
+.ds-label-short {
+  display: none;
+}
+
+.ds-hud-btn-cam.chase-active {
+  background: #00d9ff;
+  color: #141824;
+}
+
+.ds-hud-btn-cam.chase-active .ds-cam-pill {
+  background: rgba(20, 24, 36, 0.22);
+  color: #141824;
+}
+
+/* Smoke tag colors for V2 smoke palettes */
+.ds-car-smoke-tag.smoke-sakura {
+  color: #ff85b3;
+}
+
+.ds-car-smoke-tag.smoke-cyber {
+  color: #00e5ff;
+}
+
+.ds-car-smoke-tag.smoke-inferno {
+  color: #ff6b35;
+}
+
+.ds-car-tags-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.ds-car-tune-tag {
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: var(--ds-cyan);
+  color: #141824;
+  border: 1.5px solid #141824;
+  font-family: var(--ds-font-display);
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+}
+
+.ds-car-action-row {
+  margin-top: auto;
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+}
+
+.ds-car-action-row .ds-car-action-btn {
+  margin-top: 0;
+  flex: 1 1 0;
+}
+
+.ds-car-tune-shortcut {
+  padding: 7px 10px;
+  border-radius: 9px;
+  border: 2px solid #141824;
+  box-shadow: 2.5px 2.5px 0 #141824;
+  background: var(--ds-gold);
+  color: #141824;
+  font-family: var(--ds-font-display);
+  font-size: 11.5px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  cursor: pointer;
+  white-space: nowrap;
+  touch-action: manipulation;
+  transition: transform 0.1s ease, filter 0.12s ease;
+}
+
+.ds-car-tune-shortcut:hover {
+  transform: translate(-1px, -1px);
+  filter: brightness(1.06);
+}
+
+/* 2-Tab Garage Header */
+.ds-garage-header {
+  flex-wrap: wrap;
+}
+
+.ds-garage-tabs {
+  display: inline-flex;
+  border-radius: 10px;
+  border: 2px solid #141824;
+  box-shadow: 2.5px 2.5px 0 #141824;
+  overflow: hidden;
+  background: #151926;
+}
+
+.ds-tab-btn {
+  padding: 6px 13px;
+  border: none;
+  background: #252c44;
+  color: #cbd5e1;
+  font-family: var(--ds-font-display);
+  font-size: 11.5px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  cursor: pointer;
+  white-space: nowrap;
+  touch-action: manipulation;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.ds-tab-btn + .ds-tab-btn {
+  border-left: 2px solid #141824;
+}
+
+.ds-tab-btn.active {
+  background: var(--ds-cyan);
+  color: #141824;
+}
+
+/* TUNE & STYLE TAB */
+.ds-tune-wrap {
+  padding: 14px 18px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
+}
+
+.ds-tune-summary {
+  display: grid;
+  grid-template-columns: minmax(220px, 1fr) minmax(240px, 1.2fr);
+  align-items: center;
+  gap: 14px;
+  padding: 12px 14px;
+  border-radius: 13px;
+  background: #21273b;
+  border: 2.5px solid #141824;
+  box-shadow: 3.5px 3.5px 0 #141824;
+}
+
+.ds-tune-car-id {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.ds-tune-preview {
+  width: 64px;
+  height: 26px;
+  flex-shrink: 0;
+}
+
+.ds-tune-car-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.ds-tune-stats {
+  width: 100%;
+}
+
+.ds-tune-columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.ds-tune-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 13px;
+  background: #21273b;
+  border: 2.5px solid #141824;
+  box-shadow: 3.5px 3.5px 0 #141824;
+}
+
+.ds-upgrade-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: #181d2d;
+  border: 2px solid #141824;
+}
+
+.ds-upgrade-info {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  flex: 1;
+}
+
+.ds-upgrade-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.ds-upgrade-lvl {
+  font-family: var(--ds-font-num);
+  font-size: 10.5px;
+  font-weight: 800;
+  color: var(--ds-gold);
+}
+
+.ds-upgrade-pips {
+  display: flex;
+  gap: 5px;
+  margin-top: 2px;
+}
+
+.ds-upgrade-pip {
+  width: 26px;
+  height: 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  border: 1.5px solid #141824;
+}
+
+.ds-upgrade-pip.lit {
+  background: linear-gradient(90deg, #00d9ff, #4ade80);
+  box-shadow: 0 0 6px rgba(0, 217, 255, 0.5);
+}
+
+.ds-upgrade-btn {
+  min-width: 108px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  border: 2px solid #141824;
+  box-shadow: 2.5px 2.5px 0 #141824;
+  font-family: var(--ds-font-display);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  touch-action: manipulation;
+}
+
+.ds-upgrade-btn.buy {
+  background: linear-gradient(135deg, #ffd23f, #ff9f1c);
+  color: #141824;
+}
+
+.ds-upgrade-btn.maxed {
+  background: #4ade80;
+  color: #141824;
+  cursor: default;
+}
+
+.ds-upgrade-btn.locked {
+  background: #2b334c;
+  color: #8b95b3;
+  cursor: not-allowed;
+}
+
+.ds-mod-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ds-mod-label {
+  font-family: var(--ds-font-display);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: var(--ds-muted);
+}
+
+.ds-tune-swatches {
+  justify-content: flex-start;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ds-mod-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ds-mod-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 9px;
+  border-radius: 9px;
+  border: 2px solid #141824;
+  box-shadow: 2px 2px 0 #141824;
+  background: #181d2d;
+  color: #e2e8f0;
+  font-family: var(--ds-font-display);
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: transform 0.08s ease, background 0.12s ease;
+}
+
+.ds-mod-chip:hover:not(:disabled) {
+  transform: translate(-1px, -1px);
+  background: #2a3350;
+}
+
+.ds-mod-chip.active {
+  background: var(--ds-cyan);
+  color: #141824;
+}
+
+.ds-mod-chip.locked {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+.ds-mod-dot {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  border: 1.5px solid #141824;
+  flex-shrink: 0;
+}
+
+/* 2-Tab Missions & Records Drawer */
+.ds-drawer-tabs {
+  display: inline-flex;
+  border-radius: 8px;
+  border: 2px solid #141824;
+  overflow: hidden;
+  background: #151926;
+}
+
+.ds-drawer-tab {
+  padding: 5px 10px;
+  border: none;
+  background: #252c44;
+  color: #cbd5e1;
+  font-family: var(--ds-font-display);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  cursor: pointer;
+  white-space: nowrap;
+  touch-action: manipulation;
+}
+
+.ds-drawer-tab + .ds-drawer-tab {
+  border-left: 2px solid #141824;
+}
+
+.ds-drawer-tab.active {
+  background: var(--ds-gold);
+  color: #141824;
+}
+
+.ds-records-wrap {
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
+}
+
+.ds-career-strip {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.ds-career-tile {
+  padding: 6px 4px;
+  border-radius: 9px;
+  background: #21273b;
+  border: 2px solid #141824;
+  box-shadow: 2px 2px 0 #141824;
+  text-align: center;
+}
+
+.ds-career-val {
+  font-family: var(--ds-font-num);
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--ds-gold);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ds-career-lbl {
+  font-family: var(--ds-font-display);
+  font-size: 8px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: var(--ds-muted);
+  margin-top: 1px;
+}
+
+.ds-lb-card {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 9px 10px;
+  border-radius: 11px;
+  background: #21273b;
+  border: 2px solid #141824;
+  box-shadow: 2.5px 2.5px 0 #141824;
+}
+
+.ds-lb-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ds-lb-row {
+  display: grid;
+  grid-template-columns: 30px 1fr auto;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  border-radius: 7px;
+  background: #181d2d;
+  border: 1.5px solid #141824;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #e2e8f0;
+}
+
+.ds-lb-row.is-you {
+  background: rgba(0, 217, 255, 0.18);
+  border-color: var(--ds-cyan);
+  color: #ffffff;
+}
+
+.ds-lb-rank {
+  font-family: var(--ds-font-display);
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--ds-muted);
+}
+
+.ds-lb-rank.rank-1 { color: #ffd23f; }
+.ds-lb-rank.rank-2 { color: #e2e8f0; }
+.ds-lb-rank.rank-3 { color: #f59e0b; }
+
+.ds-lb-name {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ds-lb-val {
+  font-family: var(--ds-font-num);
+  font-variant-numeric: tabular-nums;
+  color: var(--ds-gold);
+}
+
+.ds-lb-mission-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 8px;
+  border-radius: 7px;
+  background: #181d2d;
+  border: 1.5px solid #141824;
+}
+
+.ds-lb-mission-row.beaten {
+  border-color: rgba(74, 222, 128, 0.55);
+}
+
+.ds-lb-mission-title {
+  font-family: var(--ds-font-display);
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #ffffff;
+}
+
+.ds-lb-mission-meta {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-family: var(--ds-font-num);
+  font-size: 10.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.ds-lb-you-pb {
+  color: var(--ds-cyan);
+}
+
+.ds-lb-rival-pb {
+  color: var(--ds-muted);
+}
+
+/* Updated Legend Icons for Ramp & Rival */
+.ds-legend-icon.leg-ramp {
+  background: #ffd23f;
+  color: #141824;
+  font-size: 10px;
+}
+
+.ds-legend-icon.leg-rival {
+  background: #ff8c00;
+  color: #141824;
+  font-size: 10px;
+}
+
+/* Responsive V2 Compaction for Medium / Mobile Screens */
+@media (max-width: 1120px) {
+  .ds-hide-compact {
+    display: none !important;
+  }
+
+  .ds-hud-btn-cam {
+    padding: 5px 7px;
+  }
+}
+
+@media (max-width: 720px) {
+  .ds-tune-summary,
+  .ds-tune-columns {
+    grid-template-columns: 1fr;
+  }
+
+  .ds-career-strip {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .ds-label-long {
+    display: none;
+  }
+
+  .ds-label-short {
+    display: inline;
+  }
+
+  .ds-hud-actions {
+    gap: 4px;
+  }
+
+  .ds-hud-btn {
+    padding: 4px 6px;
+    font-size: 9.5px;
+    gap: 3px;
+    min-height: 28px;
+  }
+
+  .ds-hud-btn-icon {
+    padding: 4px 6px;
+    min-width: 28px;
+  }
+
+  .ds-mission-pos,
+  .ds-mission-stage {
+    font-size: 9px;
+    padding: 1.5px 5px;
+  }
+}
+
+@media (max-height: 500px) {
+  .ds-tune-wrap {
+    padding: 10px 12px 12px;
+    gap: 8px;
+  }
+
+  .ds-tune-summary {
+    padding: 8px 10px;
+    gap: 10px;
+  }
+
+  .ds-tune-section {
+    padding: 9px 10px;
+    gap: 7px;
+  }
+
+  .ds-upgrade-row {
+    padding: 6px 8px;
+  }
+
+  .ds-mission-pos,
+  .ds-mission-stage {
+    font-size: 9px;
+    padding: 1.5px 5px;
+  }
+}

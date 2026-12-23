@@ -2,20 +2,43 @@ import * as THREE from 'three';
 import {
   ActiveBuffs,
   BoxCollider,
+  CameraMode,
+  CarCustomization,
   CarSpec,
+  CarUpgradeKey,
+  CarUpgrades,
+  DriftStyle,
   FloatingPopupData,
   GameSettings,
   HudSnapshot,
   InputState,
+  JumpRamp,
   MissionHudState,
+  MissionRecord,
   PoliceHudState,
   ROUNDABOUT_CENTER,
   RadioState,
+  SMOKE_PRICES,
+  SPOILER_PRICES,
   SaveData,
+  SmokeStyle,
   SpeechBubbleData,
+  SpoilerStyle,
+  TimeOfDay,
+  TrafficObstacle,
+  UNDERGLOW_PRICES,
+  UPGRADE_PRICES,
+  UnderglowColor,
   VehicleState,
 } from '../types';
-import { CARS, getCarById } from '../data/cars';
+import {
+  CARS,
+  DEFAULT_CAR_UPGRADES,
+  getCarById,
+  getDefaultCarCustomization,
+  getEffectiveCarSpec,
+  getEffectiveMaxNitro,
+} from '../data/cars';
 import {
   loadSave,
   loadSettings,
@@ -29,11 +52,13 @@ import {
   ChaseCamera,
   DriftVFX,
   PlayerCarHandle,
+  PoliceCarHandle,
   buildPlayerCar,
   buildPoliceCar,
 } from '../vehicles';
 import {
   CollectiblesManager,
+  MissionCompleteMeta,
   MissionDefinition,
   MissionManager,
   MissionPoint,
@@ -41,11 +66,18 @@ import {
 } from '../missions';
 import { AudioManager, AudioStatus } from '../audio';
 import { TouchSteeringMode, UICallbacks, UISystem } from '../ui';
+import {
+  HapticKind,
+  NativePlatform,
+  getNativePlatform,
+  initNativeShell,
+  isNativeApp,
+  triggerHaptic as nativeTriggerHaptic,
+} from '../native/CapacitorBridge';
 
 const MAX_DT = 0.05;
 const MAX_POPUPS = 24;
 const SHADOW_HALF_EXTENT = 68;
-const SUN_OFFSET = new THREE.Vector3(-56, 94, 42);
 
 interface DriftDebugApi {
   getState: () => {
@@ -54,19 +86,32 @@ interface DriftDebugApi {
     garageOpen: boolean;
     outcomeModalOpen: boolean;
     isMobile: boolean;
+    isNativeApp: boolean;
+    nativePlatform: NativePlatform;
     touchControlsVisible: boolean;
     touchSteeringMode: TouchSteeringMode;
+    cameraMode: CameraMode;
+    darkness: number;
+    timePhase: string;
     settings: GameSettings;
     fps: number;
     cash: number;
     sessionCash: number;
     bestDrift: number;
+    longestJumpMeters: number;
+    totalJumps: number;
+    racesWon: number;
+    copsEvaded: number;
+    propsSmashed: number;
     district: string;
     districtLabel: string;
     activeCarId: string;
     activeCarName: string;
+    activeCarUpgrades: CarUpgrades;
+    activeCarCustom: CarCustomization;
     unlockedCars: string[];
     completedMissions: string[];
+    missionRecords: Record<string, MissionRecord>;
     vehicle: VehicleState;
     mission: MissionHudState;
     minimapActiveTarget: { x: number; z: number; label?: string } | null;
@@ -78,17 +123,26 @@ interface DriftDebugApi {
     speechBubbleCount: number;
     popupCount: number;
     colliderCount: number;
+    trafficCount: number;
+    rampCount: number;
+    rivalCount: number;
     inDriftZone: boolean;
     onRoad: boolean;
   };
   startGame: () => void;
   startMission: (id: string) => boolean;
   getMissions: () => Array<{ id: string; title: string; type: string; reward: number }>;
+  getRamps: () => JumpRamp[];
   setTouchControlsVisible: (visible: boolean) => void;
   getTouchSteeringMode: () => TouchSteeringMode;
   setTouchSteeringMode: (mode: TouchSteeringMode) => void;
   getSettings: () => GameSettings;
   updateSettings: (partial: Partial<GameSettings>) => GameSettings;
+  setCameraMode: (mode: CameraMode) => void;
+  setTimeOfDay: (mode: TimeOfDay) => void;
+  setDriftStyle: (style: DriftStyle) => void;
+  grantCash: (amount: number) => number;
+  teleportToRamp: (index?: number) => boolean;
   triggerTestFail: () => void;
   triggerTestBusted: () => void;
 }
@@ -122,6 +176,7 @@ function createIdleVehicleSnapshot(src: VehicleState): VehicleState {
     ...src,
     vx: 0,
     vz: 0,
+    vy: 0,
     angularVel: 0,
     speed: 0,
     speedKmh: 0,
@@ -148,19 +203,24 @@ export class GameEngine {
   private readonly renderer: THREE.WebGLRenderer;
   private readonly scene: THREE.Scene;
   private readonly sunLight: THREE.DirectionalLight;
+  private readonly hemiLight: THREE.HemisphereLight;
+  private readonly ambientFill: THREE.AmbientLight;
 
   private readonly world: WorldSystem;
   private readonly colliders: BoxCollider[];
+  private readonly jumpRamps: JumpRamp[];
   private readonly chaseCamera: ChaseCamera;
   private readonly driftVfx: DriftVFX;
   private readonly audio: AudioManager;
   private readonly collectibles: CollectiblesManager;
   private readonly police: PoliceManager;
+  private readonly policeHandles: PoliceCarHandle[] = [];
   private readonly missions: MissionManager;
   private readonly ui: UISystem;
 
   private save: SaveData;
   private settings: GameSettings;
+  private baseSpec: CarSpec;
   private activeSpec: CarSpec;
   private carPhysics: CarPhysics;
   private playerCar: PlayerCarHandle;
@@ -172,6 +232,8 @@ export class GameEngine {
   private lastDistrictId = '';
   private lastMissionId: string | null = null;
   private suppressNextFailBanner = false;
+  private lastDarkness = 0;
+  private lastTimePhase = 'DAY';
 
   private readonly input: InputState = {
     throttle: false,
@@ -194,6 +256,7 @@ export class GameEngine {
     throttleScale: 1.0,
   };
   private readonly camDirScratch = new THREE.Vector3();
+  private readonly combinedTraffic: TrafficObstacle[] = [];
   private interactPressed = false;
   private wasUiBlocking = true;
 
@@ -230,14 +293,21 @@ export class GameEngine {
   constructor(container: HTMLElement) {
     this.container = container;
     this.isMobile =
+      isNativeApp() ||
       (typeof window !== 'undefined' &&
         typeof window.matchMedia === 'function' &&
         window.matchMedia('(pointer: coarse)').matches) ||
       (typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0);
 
     const vv = typeof window !== 'undefined' ? window.visualViewport : null;
-    this.width = Math.max(1, Math.round(container.clientWidth || vv?.width || window.innerWidth));
-    this.height = Math.max(1, Math.round(container.clientHeight || vv?.height || window.innerHeight));
+    this.width = Math.max(
+      1,
+      Math.round(container.clientWidth || vv?.width || window.innerWidth)
+    );
+    this.height = Math.max(
+      1,
+      Math.round(container.clientHeight || vv?.height || window.innerHeight)
+    );
 
     // 1. Renderer — crisp cel colors, soft shadows, mobile-tuned DPR cap for locked 60fps
     this.renderer = new THREE.WebGLRenderer({
@@ -255,16 +325,16 @@ export class GameEngine {
     this.renderer.domElement.className = 'game-canvas';
     this.container.appendChild(this.renderer.domElement);
 
-    // 2. Scene & Stylized Cel Lighting (warm sunlit faces + cool blue-violet shadows)
+    // 2. Scene & Stylized Dynamic Lighting (Day / Sunset / Night / Auto)
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color('#c9e1f6');
     this.scene.fog = new THREE.Fog('#c9e1f6', 250, 490);
 
-    const hemiLight = new THREE.HemisphereLight(0xdceaff, 0x6779aa, 0.96);
-    this.scene.add(hemiLight);
+    this.hemiLight = new THREE.HemisphereLight(0xdceaff, 0x6779aa, 0.96);
+    this.scene.add(this.hemiLight);
 
-    const ambientFill = new THREE.AmbientLight(0xd6e0ff, 0.16);
-    this.scene.add(ambientFill);
+    this.ambientFill = new THREE.AmbientLight(0xd6e0ff, 0.16);
+    this.scene.add(this.ambientFill);
 
     const shadowRes = this.isMobile ? 1024 : 2048;
     this.sunLight = new THREE.DirectionalLight(0xfff4e0, 1.52);
@@ -275,42 +345,58 @@ export class GameEngine {
     this.sunLight.shadow.camera.top = SHADOW_HALF_EXTENT;
     this.sunLight.shadow.camera.bottom = -SHADOW_HALF_EXTENT;
     this.sunLight.shadow.camera.near = 10;
-    this.sunLight.shadow.camera.far = 260;
+    this.sunLight.shadow.camera.far = 280;
     this.sunLight.shadow.bias = -0.0005;
     this.sunLight.shadow.normalBias = 0.04;
     this.scene.add(this.sunLight);
     this.scene.add(this.sunLight.target);
-    this.updateShadowLight(ROUNDABOUT_CENTER.x, ROUNDABOUT_CENTER.z);
 
     // 3. Load Save, Settings & Build World
     this.save = loadSave();
     this.settings = loadSettings();
-    this.activeSpec = getCarById(this.save.selectedCarId);
+    this.baseSpec = getCarById(this.save.selectedCarId);
+    this.activeSpec = getEffectiveCarSpec(
+      this.baseSpec,
+      this.getActiveUpgrades(this.baseSpec.id),
+      this.getActiveCustom(this.baseSpec.id)
+    );
 
     this.world = new WorldSystem(this.scene);
+    this.world.setTimeOfDay(this.settings.timeOfDay);
     this.colliders = this.world.getColliders();
+    this.jumpRamps = this.world.getJumpRamps();
     const spawn = this.world.getSpawnPoint();
 
-    // 4. Build Player Vehicle, Physics, VFX & Isometric Chase Camera
+    // 4. Build Player Vehicle, Physics, VFX & Camera
     this.carPhysics = new CarPhysics(this.activeSpec, spawn.x, spawn.z, spawn.heading);
+    this.carPhysics.setSpec(
+      this.activeSpec,
+      getEffectiveMaxNitro(this.getActiveUpgrades(this.baseSpec.id))
+    );
     this.driftVfx = new DriftVFX(this.scene);
-    this.playerCar = this.spawnPlayerCarMesh(this.activeSpec);
+    this.playerCar = this.spawnPlayerCarMesh(this.baseSpec);
     this.playerCar.updateVisuals(this.carPhysics.getState(), 0.016);
 
     this.chaseCamera = new ChaseCamera(this.width / this.height);
-    this.chaseCamera.snapTo(spawn.x, spawn.z);
+    this.chaseCamera.setMode(this.settings.cameraMode);
+    this.chaseCamera.snapTo(spawn.x, spawn.z, spawn.heading);
 
-    // 5. Audio, Collectibles, Police & Missions
+    // 5. Audio, Collectibles, Police & Missions (with Rival Racers & Stunt Ramps)
     this.audio = new AudioManager();
     this.collectibles = new CollectiblesManager(this.scene, this.colliders);
-    this.police = new PoliceManager(this.scene, () => buildPoliceCar());
+    this.police = new PoliceManager(this.scene, () => {
+      const handle = buildPoliceCar();
+      handle.setNightMode(this.lastDarkness);
+      this.policeHandles.push(handle);
+      return handle;
+    });
 
     this.missions = new MissionManager(
       this.scene,
       {
         onMissionStart: (mission) => this.handleMissionStart(mission),
-        onMissionComplete: (mission, reward, timeRemaining) =>
-          this.handleMissionComplete(mission, reward, timeRemaining),
+        onMissionComplete: (mission, reward, timeRemaining, meta) =>
+          this.handleMissionComplete(mission, reward, timeRemaining, meta),
         onMissionFail: (mission, reason, wasCancelled) =>
           this.handleMissionFail(mission, reason, wasCancelled),
         onCheckpointHit: (mission, index, total, point) =>
@@ -321,16 +407,31 @@ export class GameEngine {
             this.police.addHeat(0, amount);
           }
         },
+        onStageAdvance: (mission, stage, total, label) =>
+          this.handleStageAdvance(mission, stage, total, label),
+        onStuntCleared: (mission, cleared, target, meters, rampName) =>
+          this.handleStuntCleared(mission, cleared, target, meters, rampName),
+        onRaceCountdown: (count, go) => this.handleRaceCountdown(count, go),
       },
-      this.colliders
+      this.colliders,
+      (spec, colorOverride, custom) => buildPlayerCar(spec, colorOverride, custom)
     );
+    this.missions.setRamps(this.jumpRamps);
 
-    // 6. Arcade HUD, Floating Overlay, Minimap, Title, Settings & Outcome Modals
+    // Sync initial Day/Sunset/Night lighting immediately before first render
+    this.syncLighting(0, ROUNDABOUT_CENTER.x, ROUNDABOUT_CENTER.z);
+
+    // 6. Arcade HUD, Floating Overlay, Minimap, Title, Garage, Records & Outcome Modals
     const uiCallbacks: UICallbacks = {
       onStartGame: () => this.startGame(),
       onSelectCar: (carId) => this.selectCar(carId),
       onBuyCar: (carId) => this.buyCar(carId),
       onSelectColor: (carId, hex) => this.selectCarColor(carId, hex),
+      onBuyUpgrade: (carId, key) => this.buyUpgrade(carId, key),
+      onSelectSpoiler: (carId, style) => this.selectSpoiler(carId, style),
+      onSelectUnderglow: (carId, color) => this.selectUnderglow(carId, color),
+      onSelectSmoke: (carId, style) => this.selectSmoke(carId, style),
+      onToggleCameraMode: () => this.toggleCameraMode(),
       onPrevRadio: () => {
         this.audio.unlock();
         this.audio.prevStation();
@@ -371,7 +472,11 @@ export class GameEngine {
     this.ui.setSettings(this.settings);
     this.ui.showTitleScreen();
 
-    // 7. Listeners & Debug Hook (including mobile orientation, visualViewport & iOS audio unlock)
+    // 7. Native Capacitor Shell & Browser Listeners
+    void initNativeShell((isActive) => {
+      this.handleAppActiveChange(isActive);
+    });
+
     this.handleResizeBound = () => this.onResize();
     this.handleOrientationChangeBound = () => this.onOrientationChange();
     this.handleVisibilityChangeBound = () => this.onVisibilityChange();
@@ -476,7 +581,7 @@ export class GameEngine {
   }
 
   // ---------------------------------------------------------------------------
-  // Lifecycle & Car Switching
+  // Lifecycle, Garage Upgrades, Visual Customization & Settings
   // ---------------------------------------------------------------------------
 
   private startGame(): void {
@@ -489,18 +594,40 @@ export class GameEngine {
     this.resetInput();
 
     const v = this.carPhysics.getState();
-    this.chaseCamera.snapTo(v.x, v.z);
-    this.updateShadowLight(v.x, v.z);
+    this.chaseCamera.setMode(this.settings.cameraMode);
+    this.chaseCamera.snapTo(v.x, v.z, v.heading);
+    this.syncLighting(0, v.x, v.z);
 
     const driftTip = this.ui.isTouchControlsVisible()
-      ? 'Welcome to Cherry Blossom Plaza! Hold DRIFT while steering to slide the pink ring or tap a glowing beacon.'
-      : 'Welcome to Cherry Blossom Plaza! Hold SPACE to slide the pink drift ring or hit a glowing beacon.';
+      ? 'Welcome to Cherry Blossom Plaza! Hold DRIFT while steering to slide the pink ring or drive into a glowing ★ job.'
+      : 'Welcome to Cherry Blossom Plaza! Hold SPACE to slide the pink drift ring or drive into a glowing ★ job.';
     this.ui.showFixerToast('SORA', driftTip, 5.5);
   }
 
-  private spawnPlayerCarMesh(spec: CarSpec): PlayerCarHandle {
-    const paintHex = this.save.carColors[spec.id] ?? spec.defaultColor;
-    const handle = buildPlayerCar(spec, paintHex);
+  private getActiveUpgrades(carId = this.baseSpec.id): CarUpgrades {
+    const existing = this.save.carUpgrades[carId];
+    if (existing) return existing;
+    return { ...DEFAULT_CAR_UPGRADES };
+  }
+
+  private getActiveCustom(carId = this.baseSpec.id): CarCustomization {
+    const existing = this.save.carCustom[carId];
+    if (existing) return existing;
+    return getDefaultCarCustomization(getCarById(carId));
+  }
+
+  private refreshActiveSpec(): void {
+    const upg = this.getActiveUpgrades(this.baseSpec.id);
+    const custom = this.getActiveCustom(this.baseSpec.id);
+    this.activeSpec = getEffectiveCarSpec(this.baseSpec, upg, custom);
+    this.carPhysics.setSpec(this.activeSpec, getEffectiveMaxNitro(upg));
+  }
+
+  private spawnPlayerCarMesh(baseSpec: CarSpec): PlayerCarHandle {
+    const paintHex = this.save.carColors[baseSpec.id] ?? baseSpec.defaultColor;
+    const custom = this.getActiveCustom(baseSpec.id);
+    const handle = buildPlayerCar(baseSpec, paintHex, custom);
+    handle.setNightMode(this.lastDarkness);
     this.scene.add(handle.group);
     const wheelOffsets = handle.getRearWheelOffsets();
     this.driftVfx.setRearWheelOffsets(wheelOffsets.trackHalf, wheelOffsets.rearZ);
@@ -508,8 +635,8 @@ export class GameEngine {
   }
 
   private swapPlayerCar(spec: CarSpec): void {
-    this.activeSpec = spec;
-    this.carPhysics.setSpec(spec);
+    this.baseSpec = spec;
+    this.refreshActiveSpec();
 
     this.scene.remove(this.playerCar.group);
     this.playerCar.dispose();
@@ -543,12 +670,16 @@ export class GameEngine {
 
     this.save.cash -= spec.price;
     this.save.unlockedCars = [...this.save.unlockedCars, spec.id];
+    if (!this.save.unlockedSmokes.includes(spec.tuning.smokeStyle)) {
+      this.save.unlockedSmokes = [...this.save.unlockedSmokes, spec.tuning.smokeStyle];
+    }
     this.save.selectedCarId = spec.id;
     saveProgress(this.save);
 
     this.swapPlayerCar(spec);
     this.audio.unlock();
-    this.audio.playMissionComplete();
+    this.audio.playUpgrade();
+    this.triggerHaptic('success');
 
     const v = this.carPhysics.getState();
     this.driftVfx.spawnBurst(v.x, 1.6, v.z, 0xffd23f, 22);
@@ -562,11 +693,182 @@ export class GameEngine {
     };
     saveProgress(this.save);
 
-    if (carId === this.activeSpec.id) {
+    if (carId === this.baseSpec.id) {
       this.playerCar.setColor(hex);
     }
     this.audio.unlock();
     this.audio.playUiClick();
+  }
+
+  private buyUpgrade(carId: string, key: CarUpgradeKey): void {
+    if (!this.save.unlockedCars.includes(carId)) return;
+    const current: CarUpgrades = {
+      ...DEFAULT_CAR_UPGRADES,
+      ...(this.save.carUpgrades[carId] ?? {}),
+    };
+    const level = current[key];
+    if (level >= 3) return;
+
+    const price = UPGRADE_PRICES[level] ?? 1800;
+    if (this.save.cash < price) {
+      this.audio.playUiClick();
+      return;
+    }
+
+    this.save.cash -= price;
+    const nextUpgrades: CarUpgrades = {
+      ...current,
+      [key]: level + 1,
+    };
+    this.save.carUpgrades = {
+      ...this.save.carUpgrades,
+      [carId]: nextUpgrades,
+    };
+    saveProgress(this.save);
+
+    if (carId === this.baseSpec.id) {
+      this.refreshActiveSpec();
+    }
+
+    this.audio.unlock();
+    this.audio.playUpgrade();
+    this.triggerHaptic('success');
+
+    const v = this.carPhysics.getState();
+    this.driftVfx.spawnBurst(v.x, 1.4, v.z, 0x00e5ff, 16);
+    const labelMap: Record<CarUpgradeKey, string> = {
+      engine: 'ENGINE',
+      driftKit: 'DRIFT KIT',
+      nitro: 'NITRO',
+      armor: 'ARMOR',
+    };
+    this.spawnPopup(
+      `${labelMap[key]} LV.${level + 1}!`,
+      v.x,
+      2.6,
+      v.z,
+      '#00e5ff',
+      1.15
+    );
+  }
+
+  private selectSpoiler(carId: string, style: SpoilerStyle): void {
+    if (!this.save.unlockedCars.includes(carId)) return;
+    let purchased = false;
+    if (!this.save.unlockedSpoilers.includes(style)) {
+      const price = SPOILER_PRICES[style] ?? 0;
+      if (this.save.cash < price) {
+        this.audio.playUiClick();
+        return;
+      }
+      this.save.cash -= price;
+      this.save.unlockedSpoilers = [...this.save.unlockedSpoilers, style];
+      purchased = true;
+    }
+
+    const prev = this.getActiveCustom(carId);
+    this.save.carCustom = {
+      ...this.save.carCustom,
+      [carId]: { ...prev, spoiler: style },
+    };
+    saveProgress(this.save);
+
+    if (carId === this.baseSpec.id) {
+      this.playerCar.setSpoiler(style);
+    }
+
+    this.audio.unlock();
+    if (purchased) {
+      this.audio.playUpgrade();
+      this.triggerHaptic('success');
+    } else {
+      this.audio.playUiClick();
+    }
+  }
+
+  private selectUnderglow(carId: string, color: UnderglowColor): void {
+    if (!this.save.unlockedCars.includes(carId)) return;
+    let purchased = false;
+    if (!this.save.unlockedUnderglows.includes(color)) {
+      const price = UNDERGLOW_PRICES[color] ?? 0;
+      if (this.save.cash < price) {
+        this.audio.playUiClick();
+        return;
+      }
+      this.save.cash -= price;
+      this.save.unlockedUnderglows = [...this.save.unlockedUnderglows, color];
+      purchased = true;
+    }
+
+    const prev = this.getActiveCustom(carId);
+    this.save.carCustom = {
+      ...this.save.carCustom,
+      [carId]: { ...prev, underglow: color },
+    };
+    saveProgress(this.save);
+
+    if (carId === this.baseSpec.id) {
+      this.playerCar.setUnderglow(color);
+    }
+
+    this.audio.unlock();
+    if (purchased) {
+      this.audio.playUpgrade();
+      this.triggerHaptic('success');
+    } else {
+      this.audio.playUiClick();
+    }
+  }
+
+  private selectSmoke(carId: string, style: SmokeStyle): void {
+    if (!this.save.unlockedCars.includes(carId)) return;
+    let purchased = false;
+    if (!this.save.unlockedSmokes.includes(style)) {
+      const price = SMOKE_PRICES[style] ?? 0;
+      if (this.save.cash < price) {
+        this.audio.playUiClick();
+        return;
+      }
+      this.save.cash -= price;
+      this.save.unlockedSmokes = [...this.save.unlockedSmokes, style];
+      purchased = true;
+    }
+
+    const prev = this.getActiveCustom(carId);
+    this.save.carCustom = {
+      ...this.save.carCustom,
+      [carId]: { ...prev, smokeStyle: style },
+    };
+    saveProgress(this.save);
+
+    if (carId === this.baseSpec.id) {
+      this.refreshActiveSpec();
+    }
+
+    this.audio.unlock();
+    if (purchased) {
+      this.audio.playUpgrade();
+      this.triggerHaptic('success');
+    } else {
+      this.audio.playUiClick();
+    }
+  }
+
+  private toggleCameraMode(): void {
+    const next: CameraMode =
+      this.settings.cameraMode === 'isometric' ? 'chase' : 'isometric';
+    this.updateSettings({ cameraMode: next });
+    this.audio.unlock();
+    this.audio.playUiClick();
+    const v = this.carPhysics.getState();
+    this.spawnPopup(
+      next === 'chase' ? 'CHASE CAM' : 'ISOMETRIC CAM',
+      v.x,
+      2.3,
+      v.z,
+      '#00e5ff',
+      1.0
+    );
   }
 
   private startMissionFromUI(missionId: string): void {
@@ -579,6 +881,9 @@ export class GameEngine {
     if (this.ui.isPaused()) {
       this.ui.setPaused(false);
     }
+    if (this.ui.isOutcomeModalOpen()) {
+      this.ui.hideOutcomeModal();
+    }
 
     const targetMission = this.missions.getAllMissions().find((m) => m.id === missionId);
     if (targetMission) {
@@ -588,8 +893,8 @@ export class GameEngine {
         v.z - targetMission.startPoint.z
       );
 
-      // When launching a distant mission from the Missions drawer, warp cleanly to its start point
-      if (dist > 45) {
+      // Warp cleanly to start line for races or distant jobs launched from drawer
+      if (dist > 45 || targetMission.type === 'race') {
         const startX = targetMission.startPoint.x;
         const startZ = targetMission.startPoint.z;
         let heading = this.world.getNearestRoadPoint(startX, startZ).heading;
@@ -601,8 +906,8 @@ export class GameEngine {
         this.carPhysics.reset(startX, startZ, heading);
         this.driftVfx.reset();
         this.playerCar.updateVisuals(this.carPhysics.getState(), 0.016);
-        this.chaseCamera.snapTo(startX, startZ);
-        this.updateShadowLight(startX, startZ);
+        this.chaseCamera.snapTo(startX, startZ, heading);
+        this.syncLighting(0, startX, startZ);
       }
     }
 
@@ -615,8 +920,8 @@ export class GameEngine {
     this.carPhysics.reset(safe.x, safe.z, safe.heading);
     this.driftVfx.reset();
     this.playerCar.updateVisuals(this.carPhysics.getState(), 0.016);
-    this.chaseCamera.snapTo(safe.x, safe.z);
-    this.updateShadowLight(safe.x, safe.z);
+    this.chaseCamera.snapTo(safe.x, safe.z, safe.heading);
+    this.syncLighting(0, safe.x, safe.z);
     this.resetInput();
 
     if (this.ui.isPaused()) {
@@ -629,12 +934,22 @@ export class GameEngine {
   }
 
   private updateSettings(partial: Partial<GameSettings>): GameSettings {
+    const prevCamera = this.settings.cameraMode;
+    const prevTod = this.settings.timeOfDay;
     this.settings = sanitizeSettings({
       ...this.settings,
       ...partial,
     });
     saveSettings(this.settings);
     this.ui.setSettings(this.settings);
+
+    if (this.settings.cameraMode !== prevCamera) {
+      this.chaseCamera.setMode(this.settings.cameraMode);
+    }
+    if (this.settings.timeOfDay !== prevTod) {
+      this.world.setTimeOfDay(this.settings.timeOfDay);
+    }
+
     return { ...this.settings };
   }
 
@@ -649,7 +964,6 @@ export class GameEngine {
       this.ui.closeGarage();
     }
 
-    // Clear heat and reset car cleanly at the mission start point
     this.police.clearHeat();
     this.lastPoliceHud = this.police.getHudState();
     this.lastMinimapCops = [];
@@ -669,8 +983,8 @@ export class GameEngine {
       this.carPhysics.reset(startX, startZ, heading);
       this.driftVfx.reset();
       this.playerCar.updateVisuals(this.carPhysics.getState(), 0.016);
-      this.chaseCamera.snapTo(startX, startZ);
-      this.updateShadowLight(startX, startZ);
+      this.chaseCamera.snapTo(startX, startZ, heading);
+      this.syncLighting(0, startX, startZ);
       this.missions.startMissionById(targetMission.id);
       this.lastMissionHud = this.missions.getHudState();
     }
@@ -702,8 +1016,8 @@ export class GameEngine {
     this.carPhysics.reset(spawn.x, spawn.z, spawn.heading);
     this.driftVfx.reset();
     this.playerCar.updateVisuals(this.carPhysics.getState(), 0.016);
-    this.chaseCamera.snapTo(spawn.x, spawn.z);
-    this.updateShadowLight(spawn.x, spawn.z);
+    this.chaseCamera.snapTo(spawn.x, spawn.z, spawn.heading);
+    this.syncLighting(0, spawn.x, spawn.z);
     this.resetInput();
     this.spawnPopup('CHERRY BLOSSOM PLAZA', spawn.x, 2.4, spawn.z, '#ff6b9d', 1.1);
   }
@@ -725,18 +1039,21 @@ export class GameEngine {
   private handleMissionComplete(
     mission: MissionDefinition,
     reward: number,
-    _timeRemaining: number
+    _timeRemaining: number,
+    meta?: MissionCompleteMeta
   ): void {
     const cashMult = this.collectibles.getCashMultiplier();
     const v = this.carPhysics.getState();
 
-    // Credit & clear any live unbanked drift combo that pushed a drift/touge mission over the finish line
-    if ((mission.type === 'drift' || mission.type === 'touge') && v.driftCash >= 5) {
+    // Credit & clear any live unbanked drift combo on drift/touge/chain mission finish
+    if (
+      (mission.type === 'drift' || mission.type === 'touge' || mission.type === 'chain') &&
+      v.driftCash >= 5
+    ) {
       const pendingBank = Math.round(v.driftCash * v.driftMultiplier * cashMult);
       this.addCash(pendingBank);
       if (pendingBank > this.save.bestDrift) {
         this.save.bestDrift = pendingBank;
-        saveProgress(this.save);
       }
       v.driftCash = 0;
       v.driftMultiplier = 1;
@@ -758,11 +1075,38 @@ export class GameEngine {
 
     if (!this.save.completedMissions.includes(mission.id)) {
       this.save.completedMissions = [...this.save.completedMissions, mission.id];
-      saveProgress(this.save);
     }
 
+    if (mission.type === 'race' && (meta?.racePosition === 1 || meta?.racePosition == null)) {
+      this.save.racesWon += 1;
+    }
+
+    // Update persistent Leaderboard mission records
+    const prevRec: MissionRecord = this.save.missionRecords[mission.id] ?? { completions: 0 };
+    const nextRec: MissionRecord = {
+      ...prevRec,
+      completions: prevRec.completions + 1,
+    };
+    if (meta?.elapsedSec && meta.elapsedSec > 0) {
+      const rounded = Number(meta.elapsedSec.toFixed(2));
+      if (nextRec.bestTimeSec == null || rounded < nextRec.bestTimeSec) {
+        nextRec.bestTimeSec = rounded;
+      }
+    }
+    if (meta?.scoreMetric && meta.scoreMetric > 0) {
+      const roundedScore = Math.round(meta.scoreMetric);
+      if (nextRec.bestScore == null || roundedScore > nextRec.bestScore) {
+        nextRec.bestScore = roundedScore;
+      }
+    }
+    this.save.missionRecords = {
+      ...this.save.missionRecords,
+      [mission.id]: nextRec,
+    };
+    saveProgress(this.save);
+
     this.audio.playMissionComplete();
-    this.triggerHaptic([20, 40, 30]);
+    this.triggerHaptic('success');
     this.driftVfx.spawnBurst(v.x, 1.8, v.z, 0xffd23f, 26);
     this.spawnPopup(
       `+$${finalReward.toLocaleString()}`,
@@ -772,9 +1116,16 @@ export class GameEngine {
       '#ffd23f',
       1.35
     );
+
+    const posNote =
+      mission.type === 'race' && meta?.racePosition
+        ? ` (${meta.racePosition}${meta.racePosition === 1 ? 'ST' : meta.racePosition === 2 ? 'ND' : 'RD'})`
+        : '';
     this.ui.showBanner(
-      'MISSION COMPLETE!',
-      `${mission.title.toUpperCase()} · +$${finalReward.toLocaleString()}`,
+      mission.type === 'race' && meta?.racePosition === 1
+        ? '1ST PLACE VICTORY!'
+        : 'MISSION COMPLETE!',
+      `${mission.title.toUpperCase()}${posNote} · +$${finalReward.toLocaleString()}`,
       '#ffd23f',
       3.6
     );
@@ -790,7 +1141,7 @@ export class GameEngine {
 
     this.lastMissionId = mission.id;
     this.audio.playBusted();
-    this.triggerHaptic([25, 45, 25]);
+    this.triggerHaptic('warning');
     this.resetInput();
 
     this.ui.showOutcomeModal({
@@ -820,6 +1171,48 @@ export class GameEngine {
     );
   }
 
+  private handleStageAdvance(
+    _mission: MissionDefinition,
+    stage: number,
+    total: number,
+    label: string
+  ): void {
+    this.audio.playMissionStart();
+    this.triggerHaptic('medium');
+    this.ui.showBanner(`STAGE ${stage}/${total}`, label.toUpperCase(), '#a855f7', 2.4);
+  }
+
+  private handleStuntCleared(
+    _mission: MissionDefinition,
+    cleared: number,
+    target: number,
+    meters: number,
+    _rampName?: string
+  ): void {
+    this.audio.playCash(true);
+    this.triggerHaptic('success');
+    const v = this.carPhysics.getState();
+    this.spawnPopup(
+      `STUNT ${cleared}/${target} (${Math.round(meters)}m)!`,
+      v.x,
+      3.1,
+      v.z,
+      '#ffd23f',
+      1.3
+    );
+  }
+
+  private handleRaceCountdown(count: number, go: boolean): void {
+    this.audio.playCountdown(go);
+    this.triggerHaptic(go ? 'medium' : 'light');
+    this.ui.showBanner(
+      go ? 'GO!' : String(count),
+      go ? 'FLOOR IT!' : 'ENGINES READY...',
+      go ? '#22c55e' : '#ffd23f',
+      go ? 0.95 : 0.78
+    );
+  }
+
   // ---------------------------------------------------------------------------
   // Main Simulation & Render Loop
   // ---------------------------------------------------------------------------
@@ -843,18 +1236,21 @@ export class GameEngine {
     }
 
     if (isUiBlocking) {
-      // Keep radio & visuals cleanly alive while paused / browsing Garage / Outcome modal
-      const idleVehicle = createIdleVehicleSnapshot(this.carPhysics.getState());
+      // Keep lighting, radio & visuals alive while paused / browsing Garage / Settings
+      const v = this.carPhysics.getState();
+      this.syncLighting(dt, v.x, v.z);
+      const idleVehicle = createIdleVehicleSnapshot(v);
       this.audio.update(dt, idleVehicle, ZERO_POLICE_HUD, this.activeSpec.tuning.enginePitch);
       this.pushHudSnapshot();
       this.renderer.render(this.scene, this.chaseCamera.camera);
       return;
     }
 
-    // 1. Physics Step (merge keyboard + mobile touch inputs)
+    // 1. Physics Step (merge keyboard + mobile touch inputs, traffic, rivals & jump ramps)
     const prevState = this.carPhysics.getState();
     const inDriftZone = this.world.isInDriftZone(prevState.x, prevState.z);
     const shieldActive = this.collectibles.isShieldActive();
+    const upg = this.getActiveUpgrades(this.baseSpec.id);
 
     const touchInput = this.ui.getTouchInput();
     const stick = this.ui.getStickVector();
@@ -877,7 +1273,7 @@ export class GameEngine {
       this.mergedInput.steerAxis =
         (this.input.left ? 1 : 0) - (this.input.right ? 1 : 0);
     } else if (stick.magnitude > 0.14) {
-      // Project camera view direction onto ground XZ plane for screen-space 360° steering
+      // Project active camera direction onto XZ ground plane (works in BOTH Isometric & Chase!)
       this.chaseCamera.camera.getWorldDirection(this.camDirScratch);
       const upLen = Math.hypot(this.camDirScratch.x, this.camDirScratch.z);
       const upX = upLen > 1e-5 ? this.camDirScratch.x / upLen : -Math.SQRT1_2;
@@ -896,21 +1292,115 @@ export class GameEngine {
       this.mergedInput.steerAxis = touchInput.steerAxis;
     }
 
+    // Merge street traffic + active rival racers into reusable obstacle array
+    this.combinedTraffic.length = 0;
+    const worldTraffic = this.world.getTrafficObstacles();
+    for (let i = 0; i < worldTraffic.length; i++) {
+      this.combinedTraffic.push(worldTraffic[i]);
+    }
+    const rivalObstacles = this.missions.getRivalObstacles();
+    for (let i = 0; i < rivalObstacles.length; i++) {
+      this.combinedTraffic.push(rivalObstacles[i]);
+    }
+
     const phys = this.carPhysics.update(this.mergedInput, dt, this.colliders, {
       inDriftZone,
       shieldActive,
       steeringSensitivity: this.settings.steeringSensitivity,
+      driftStyle: this.settings.driftStyle,
+      jumpRamps: this.jumpRamps,
+      traffic: this.combinedTraffic,
+      maxNitro: getEffectiveMaxNitro(upg),
+      armorLevel: upg.armor,
     });
     const vState = phys.state;
 
-    // 2. Player Mesh & Drift VFX
+    // 2. Player Mesh, VFX, Jumps & Collisions
     this.playerCar.updateVisuals(vState, dt);
     this.driftVfx.update(vState, this.activeSpec.tuning.smokeStyle, dt);
 
     if (phys.multiplierUp >= 3) {
       const burstCol =
         phys.multiplierUp >= 5 ? 0xffd23f : phys.multiplierUp >= 4 ? 0xff2e97 : 0xa855f7;
-      this.driftVfx.spawnBurst(vState.x, 1.1, vState.z, burstCol, 10);
+      this.driftVfx.spawnBurst(vState.x, vState.y + 1.1, vState.z, burstCol, 10);
+    }
+
+    // Stunt Ramp Launch
+    if (phys.jumpLaunched) {
+      this.audio.playJumpLaunch();
+      this.triggerHaptic('light');
+      this.driftVfx.spawnBurst(vState.x, vState.y + 0.5, vState.z, 0x00e5ff, 12);
+      this.spawnPopup('BIG AIR!', vState.x, vState.y + 2.4, vState.z, '#00e5ff', 1.15);
+    }
+
+    // Stunt Ramp Landing
+    let jumpLandedEvent: { rampId: string | null; meters: number } | null = null;
+    if (phys.jumpLandedMeters > 0) {
+      jumpLandedEvent = {
+        rampId: phys.jumpLandedRampId ?? null,
+        meters: phys.jumpLandedMeters,
+      };
+      const metersRounded = Math.round(phys.jumpLandedMeters);
+      const isBig = metersRounded >= 18;
+      this.audio.playJumpLand(isBig);
+      this.triggerHaptic(isBig ? 'medium' : 'light');
+      this.chaseCamera.addShake(Math.min(0.6, metersRounded * 0.015));
+
+      this.save.totalJumps += 1;
+      if (phys.jumpLandedMeters > this.save.longestJumpMeters) {
+        this.save.longestJumpMeters = Number(phys.jumpLandedMeters.toFixed(1));
+      }
+
+      if (metersRounded >= 8) {
+        const jumpCash = Math.round(
+          metersRounded * 5 * this.collectibles.getCashMultiplier()
+        );
+        this.addCash(jumpCash);
+        this.driftVfx.spawnBurst(
+          vState.x,
+          1.1,
+          vState.z,
+          isBig ? 0xffd23f : 0x00e5ff,
+          isBig ? 18 : 11
+        );
+        this.spawnPopup(
+          `${metersRounded}m JUMP! +$${jumpCash.toLocaleString()}`,
+          vState.x,
+          2.6,
+          vState.z,
+          isBig ? '#ffd23f' : '#00e5ff',
+          isBig ? 1.28 : 1.1
+        );
+      } else {
+        saveProgress(this.save);
+      }
+    }
+
+    // Traffic & Rival Bumps
+    if (phys.trafficHit) {
+      const hit = phys.trafficHit;
+      if (hit.id.startsWith('rival:')) {
+        this.missions.notifyRivalHit(hit.id, hit.pushX, hit.pushZ);
+      } else {
+        this.world.notifyTrafficHit(hit.id, hit.pushX, hit.pushZ);
+        this.audio.playHorn();
+        if (hit.intensity > 0.45) {
+          this.police.addHeat(0, 0.25);
+        }
+      }
+      this.audio.playCrash(Math.max(0.28, hit.intensity));
+      this.chaseCamera.addShake(Math.max(0.25, hit.intensity * 0.75));
+      if (hit.intensity > 0.4) {
+        this.triggerHaptic('heavy');
+      }
+      this.driftVfx.spawnCollisionSparks(
+        vState.x,
+        1.0,
+        vState.z,
+        hit.pushX,
+        hit.pushZ,
+        Math.max(0.35, hit.intensity)
+      );
     }
 
     // Wall collisions
@@ -918,7 +1408,7 @@ export class GameEngine {
       this.audio.playCrash(phys.collisionIntensity);
       this.chaseCamera.addShake(phys.collisionIntensity * 0.85);
       if (phys.collisionIntensity > 0.45) {
-        this.triggerHaptic([30]);
+        this.triggerHaptic('heavy');
       }
       if (phys.collisionPoint && phys.collisionNormal) {
         this.driftVfx.spawnCollisionSparks(
@@ -949,7 +1439,7 @@ export class GameEngine {
       }
 
       this.audio.playDriftBank(phys.bankedMultiplier);
-      this.triggerHaptic([15]);
+      this.triggerHaptic(phys.bankedMultiplier >= 4 ? 'medium' : 'light');
       const bankBurstHex =
         mult > 1 || phys.bankedMultiplier >= 5
           ? 0xffd23f
@@ -967,7 +1457,7 @@ export class GameEngine {
       this.spawnPopup(label, vState.x, 2.7, vState.z, popupColor, 1.25);
     }
 
-    // 3. World Props, Pedestrians & Ambient Life
+    // 3. World Props, Street Traffic, Pedestrians & Ambient Life
     const worldRes = this.world.update(dt, {
       x: vState.x,
       z: vState.z,
@@ -980,14 +1470,17 @@ export class GameEngine {
     this.lastSpeechBubbles = worldRes.speechBubbles;
 
     if (worldRes.smashedCount > 0) {
+      this.save.propsSmashed += worldRes.smashedCount;
       const smashEarned = Math.round(
         worldRes.smashCash * this.collectibles.getCashMultiplier()
       );
       if (smashEarned > 0) {
         this.addCash(smashEarned);
+      } else {
+        saveProgress(this.save);
       }
       this.audio.playSmash();
-      this.triggerHaptic([10]);
+      this.triggerHaptic('light');
       this.chaseCamera.addShake(Math.min(0.45, 0.16 * worldRes.smashedCount));
       this.police.addHeat(0, 0.2 * worldRes.smashedCount);
 
@@ -1021,6 +1514,7 @@ export class GameEngine {
 
     for (const pu of collRes.powerUpsCollected) {
       this.audio.playPowerUp(pu.type);
+      this.triggerHaptic('light');
       this.driftVfx.spawnBurst(pu.x, 1.4, pu.z, parseHexNumber(pu.color, 0x00e5ff), 16);
     }
 
@@ -1052,7 +1546,7 @@ export class GameEngine {
       this.audio.playCrash(Math.max(0.35, policeRes.copBumpIntensity));
       this.chaseCamera.addShake(Math.max(0.38, policeRes.copBumpIntensity * 0.9));
       if (policeRes.copBumpIntensity > 0.35) {
-        this.triggerHaptic([30]);
+        this.triggerHaptic('heavy');
       }
       if (policeRes.bumpPoint) {
         this.driftVfx.spawnCollisionSparks(
@@ -1067,11 +1561,13 @@ export class GameEngine {
     }
 
     if (policeRes.escaped && policeRes.escapeBonus > 0) {
+      this.save.copsEvaded += 1;
       const bonus = Math.round(
         policeRes.escapeBonus * this.collectibles.getCashMultiplier()
       );
       this.addCash(bonus);
       this.audio.playMissionComplete();
+      this.triggerHaptic('success');
       this.driftVfx.spawnBurst(vState.x, 1.6, vState.z, 0x22c55e, 20);
       this.spawnPopup(`+$${bonus.toLocaleString()}`, vState.x, 2.8, vState.z, '#22c55e', 1.3);
       this.ui.showBanner(
@@ -1103,6 +1599,8 @@ export class GameEngine {
     this.lastMissionHud = this.missions.update(dt, {
       playerX: vState.x,
       playerZ: vState.z,
+      playerVx: vState.vx,
+      playerVz: vState.vz,
       playerHeading: vState.heading,
       playerSpeedKmh: vState.speedKmh,
       wantedStars: policeRes.hud.wantedStars,
@@ -1111,25 +1609,24 @@ export class GameEngine {
       bankedDriftCash,
       liveDriftPending,
       smashedCount: worldRes.smashedCount,
+      jumpLanded: jumpLandedEvent,
       busted: policeRes.busted,
       completedIds: this.save.completedMissions,
     });
 
     this.suppressNextFailBanner = false;
 
-    // Handle Busted after mission manager processes the bust flag
     if (policeRes.busted) {
       this.handleBusted(vState.x, vState.z, activeBeforeBust);
     }
 
-    // 7. Camera, Shadow Light, Audio, Popups & HUD
+    // 7. Camera, Day/Sunset/Night Lighting, Audio, Popups & HUD
     const finalState = this.carPhysics.getState();
     this.chaseCamera.update(finalState, dt);
-    this.updateShadowLight(finalState.x, finalState.z);
+    this.syncLighting(dt, finalState.x, finalState.z);
     this.audio.update(dt, finalState, this.lastPoliceHud, this.activeSpec.tuning.enginePitch);
     this.updatePopups(dt);
 
-    // Track district transitions
     const district = this.world.getDistrictAt(finalState.x, finalState.z);
     if (district.id !== this.lastDistrictId) {
       this.lastDistrictId = district.id;
@@ -1152,7 +1649,7 @@ export class GameEngine {
     });
     this.collectibles.update(dt, 99999, 99999);
     this.chaseCamera.updateTitleOrbit(dt, ROUNDABOUT_CENTER.x, ROUNDABOUT_CENTER.z);
-    this.updateShadowLight(ROUNDABOUT_CENTER.x, ROUNDABOUT_CENTER.z);
+    this.syncLighting(dt, ROUNDABOUT_CENTER.x, ROUNDABOUT_CENTER.z);
 
     const idleVehicle = createIdleVehicleSnapshot(v);
     this.audio.update(dt, idleVehicle, ZERO_POLICE_HUD, this.activeSpec.tuning.enginePitch);
@@ -1175,7 +1672,7 @@ export class GameEngine {
     }
 
     this.audio.playBusted();
-    this.triggerHaptic([35, 50, 35]);
+    this.triggerHaptic('warning');
     this.police.clearHeat();
     this.lastPoliceHud = this.police.getHudState();
     this.lastMinimapCops = [];
@@ -1184,8 +1681,8 @@ export class GameEngine {
     this.carPhysics.reset(safe.x, safe.z, safe.heading);
     this.driftVfx.reset();
     this.playerCar.updateVisuals(this.carPhysics.getState(), 0.016);
-    this.chaseCamera.snapTo(safe.x, safe.z);
-    this.updateShadowLight(safe.x, safe.z);
+    this.chaseCamera.snapTo(safe.x, safe.z, safe.heading);
+    this.syncLighting(0, safe.x, safe.z);
     this.resetInput();
 
     const bailText =
@@ -1208,6 +1705,32 @@ export class GameEngine {
   // HUD Snapshot, Popups & Lighting Helpers
   // ---------------------------------------------------------------------------
 
+  private syncLighting(dt: number, focusX: number, focusZ: number): void {
+    // Texel-snap shadow frustum target center to prevent shadow shimmer while driving
+    const snap = 2.0;
+    const sx = Math.round(focusX / snap) * snap;
+    const sz = Math.round(focusZ / snap) * snap;
+    this.sunLight.target.position.set(sx, 0, sz);
+    this.sunLight.target.updateMatrixWorld();
+
+    const lightRes = this.world.updateLighting(
+      dt,
+      this.settings.timeOfDay,
+      this.sunLight,
+      this.hemiLight,
+      this.scene
+    );
+    this.lastDarkness = lightRes.darkness;
+    this.lastTimePhase = lightRes.phaseLabel;
+    this.ambientFill.intensity = 0.16 - lightRes.darkness * 0.1;
+
+    this.playerCar.setNightMode(lightRes.darkness);
+    this.missions.setNightMode(lightRes.darkness);
+    for (let i = 0; i < this.policeHandles.length; i++) {
+      this.policeHandles[i].setNightMode(lightRes.darkness);
+    }
+  }
+
   private pushHudSnapshot(): void {
     const vState = this.carPhysics.getState();
     const district = this.world.getDistrictAt(vState.x, vState.z);
@@ -1215,6 +1738,9 @@ export class GameEngine {
     const beacons = this.missions.getMinimapBeacons(this.save.completedMissions);
     const activeTarget = this.missions.getActiveTarget();
     const zoneRing = this.missions.getActiveZoneRing();
+    const rivals = this.missions.getMinimapRivals();
+    const ramps = this.world.getMinimapRamps();
+    const traffic = this.world.getMinimapTraffic();
     const radioState = this.audio.getRadioState();
 
     const nearBeacon = !this.lastMissionHud.active
@@ -1237,7 +1763,7 @@ export class GameEngine {
       police: this.lastPoliceHud,
       radio: radioState,
       buffs: this.lastBuffs,
-      activeCarName: this.activeSpec.name,
+      activeCarName: this.baseSpec.name,
       minimap: {
         roads: minimapStatic.roads,
         roundabouts: minimapStatic.roundabouts,
@@ -1251,6 +1777,9 @@ export class GameEngine {
         activeTarget,
         zoneRing,
         cops: this.lastMinimapCops,
+        rivals,
+        ramps,
+        traffic,
         collectibles: this.lastMinimapCollectibles,
       },
       speechBubbles: this.lastSpeechBubbles,
@@ -1323,19 +1852,8 @@ export class GameEngine {
     this.popups.length = writeIdx;
   }
 
-  private updateShadowLight(focusX: number, focusZ: number): void {
-    // Texel-snap shadow frustum center to eliminate shadow edge crawl while driving
-    const snap = 2.0;
-    const sx = Math.round(focusX / snap) * snap;
-    const sz = Math.round(focusZ / snap) * snap;
-
-    this.sunLight.target.position.set(sx, 0, sz);
-    this.sunLight.position.set(sx + SUN_OFFSET.x, SUN_OFFSET.y, sz + SUN_OFFSET.z);
-    this.sunLight.target.updateMatrixWorld();
-  }
-
   // ---------------------------------------------------------------------------
-  // Input & Window Events
+  // Input, Window & Native App Lifecycle Events
   // ---------------------------------------------------------------------------
 
   private resetInput(): void {
@@ -1351,7 +1869,6 @@ export class GameEngine {
   private onKeyDown(e: KeyboardEvent): void {
     const code = e.code;
 
-    // Prevent browser scrolling on game keys
     if (
       code === 'Space' ||
       code === 'ArrowUp' ||
@@ -1374,7 +1891,6 @@ export class GameEngine {
 
     this.audio.unlock();
 
-    // Non-repeating action hotkeys
     if (!e.repeat) {
       if (this.ui.isOutcomeModalOpen()) {
         if (code === 'Escape') {
@@ -1414,6 +1930,11 @@ export class GameEngine {
         return;
       }
 
+      if (code === 'KeyC') {
+        this.toggleCameraMode();
+        return;
+      }
+
       if (code === 'KeyM') {
         this.audio.toggleMute();
         return;
@@ -1441,7 +1962,6 @@ export class GameEngine {
       }
     }
 
-    // Driving controls (ignored while modal open)
     if (this.ui.isPaused() || this.ui.isGarageOpen() || this.ui.isOutcomeModalOpen()) return;
 
     switch (code) {
@@ -1526,7 +2046,11 @@ export class GameEngine {
   }
 
   private onVisibilityChange(): void {
-    if (document.hidden) {
+    this.handleAppActiveChange(!document.hidden);
+  }
+
+  private handleAppActiveChange(isActive: boolean): void {
+    if (!isActive) {
       this.resetInput();
       if (!this.audio.isMuted()) {
         this.audio.toggleMute();
@@ -1535,7 +2059,6 @@ export class GameEngine {
       return;
     }
 
-    // Clamp dt cleanly on return from background app switch
     this.lastTimestamp = performance.now();
     if (this.mutedForBackground) {
       this.mutedForBackground = false;
@@ -1547,18 +2070,12 @@ export class GameEngine {
     this.onResize();
   }
 
-  private triggerHaptic(pattern: number | number[]): void {
-    try {
-      if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
-        navigator.vibrate(pattern);
-      }
-    } catch {
-      // Ignore unsupported or restricted haptics gracefully
-    }
+  private triggerHaptic(kind: HapticKind): void {
+    nativeTriggerHaptic(kind);
   }
 
   // ---------------------------------------------------------------------------
-  // Read-Only QA / Debug Hook
+  // QA / Debug Hook
   // ---------------------------------------------------------------------------
 
   private installDebugHook(): void {
@@ -1572,19 +2089,32 @@ export class GameEngine {
           garageOpen: this.ui.isGarageOpen(),
           outcomeModalOpen: this.ui.isOutcomeModalOpen(),
           isMobile: this.isMobile,
+          isNativeApp: isNativeApp(),
+          nativePlatform: getNativePlatform(),
           touchControlsVisible: this.ui.isTouchControlsVisible(),
           touchSteeringMode: this.ui.getSteeringMode(),
+          cameraMode: this.chaseCamera.getMode(),
+          darkness: Number(this.lastDarkness.toFixed(3)),
+          timePhase: this.lastTimePhase,
           settings: { ...this.settings },
           fps: Math.round(this.smoothedFps),
           cash: this.save.cash,
           sessionCash: this.sessionCash,
           bestDrift: this.save.bestDrift,
+          longestJumpMeters: this.save.longestJumpMeters,
+          totalJumps: this.save.totalJumps,
+          racesWon: this.save.racesWon,
+          copsEvaded: this.save.copsEvaded,
+          propsSmashed: this.save.propsSmashed,
           district: district.id,
           districtLabel: district.label,
-          activeCarId: this.activeSpec.id,
-          activeCarName: this.activeSpec.name,
+          activeCarId: this.baseSpec.id,
+          activeCarName: this.baseSpec.name,
+          activeCarUpgrades: { ...this.getActiveUpgrades(this.baseSpec.id) },
+          activeCarCustom: { ...this.getActiveCustom(this.baseSpec.id) },
           unlockedCars: [...this.save.unlockedCars],
           completedMissions: [...this.save.completedMissions],
+          missionRecords: { ...this.save.missionRecords },
           vehicle: { ...v },
           mission: { ...this.lastMissionHud },
           minimapActiveTarget: this.missions.getActiveTarget(),
@@ -1596,6 +2126,9 @@ export class GameEngine {
           speechBubbleCount: this.lastSpeechBubbles.length,
           popupCount: this.popups.length,
           colliderCount: this.colliders.length,
+          trafficCount: this.world.getTrafficObstacles().length,
+          rampCount: this.jumpRamps.length,
+          rivalCount: this.missions.getMinimapRivals().length,
           inDriftZone: this.world.isInDriftZone(v.x, v.z),
           onRoad: this.world.isOnRoad(v.x, v.z),
         };
@@ -1615,6 +2148,7 @@ export class GameEngine {
           type: m.type,
           reward: m.reward,
         })),
+      getRamps: () => this.jumpRamps.map((r) => ({ ...r })),
       setTouchControlsVisible: (visible: boolean) => {
         this.ui.setTouchControlsVisible(visible);
       },
@@ -1624,6 +2158,45 @@ export class GameEngine {
       },
       getSettings: () => ({ ...this.settings }),
       updateSettings: (partial: Partial<GameSettings>) => this.updateSettings(partial),
+      setCameraMode: (mode: CameraMode) => {
+        this.updateSettings({ cameraMode: mode });
+      },
+      setTimeOfDay: (mode: TimeOfDay) => {
+        this.updateSettings({ timeOfDay: mode });
+      },
+      setDriftStyle: (style: DriftStyle) => {
+        this.updateSettings({ driftStyle: style });
+      },
+      grantCash: (amount: number) => {
+        if (Number.isFinite(amount) && amount > 0) {
+          this.addCash(amount);
+        }
+        return this.save.cash;
+      },
+      teleportToRamp: (index = 0) => {
+        if (this.mode !== 'playing') {
+          this.startGame();
+        }
+        const ramp = this.jumpRamps[index] ?? this.jumpRamps[0];
+        if (!ramp) return false;
+        const fwdX = Math.sin(ramp.heading);
+        const fwdZ = Math.cos(ramp.heading);
+        const startX = ramp.x - fwdX * 16;
+        const startZ = ramp.z - fwdZ * 16;
+        this.carPhysics.reset(startX, startZ, ramp.heading);
+        const v = this.carPhysics.getState();
+        const launchSpeed = Math.max(ramp.minSpeed + 18, 40);
+        v.vx = fwdX * launchSpeed;
+        v.vz = fwdZ * launchSpeed;
+        v.speed = launchSpeed;
+        v.forwardSpeed = launchSpeed;
+        v.speedKmh = Math.round(launchSpeed * 2.15);
+        this.driftVfx.reset();
+        this.playerCar.updateVisuals(v, 0.016);
+        this.chaseCamera.snapTo(startX, startZ, ramp.heading);
+        this.syncLighting(0, startX, startZ);
+        return true;
+      },
       triggerTestFail: () => {
         if (this.mode !== 'playing') {
           this.startGame();

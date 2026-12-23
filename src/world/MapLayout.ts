@@ -1,6 +1,7 @@
 import {
   BoxCollider,
   DistrictId,
+  JumpRamp,
   MinimapRoad,
   MinimapRoundabout,
   MinimapWater,
@@ -144,6 +145,7 @@ export interface WorldMapData {
   roundabouts: RoundaboutDef[];
   asphaltPads: AsphaltPadDef[];
   driftZones: DriftZoneDef[];
+  jumpRamps: JumpRamp[];
   waterZones: MinimapWater[];
   sidewalks: SidewalkBlockDef[];
   buildings: BuildingDef[];
@@ -155,6 +157,115 @@ export interface WorldMapData {
   arrows: RoadArrowDef[];
   colliders: BoxCollider[];
 }
+
+export const LANDMARK_SPOTS = {
+  syndicateTower: { x: -46.5, z: -134, halfW: 16, halfD: 16, height: 50 },
+  toriiGate: { x: 116, z: -180, pillarOffsetZ: 16.4, pillarRadius: 1.15 },
+  koiSpire: { x: ROUNDABOUT_CENTER.x, z: ROUNDABOUT_CENTER.z },
+  coastalLighthouse: { x: -298, z: 294, radius: 5.2, height: 32 },
+  boardwalkArch: { x: -180, z: 284, halfSpanX: 8.2 },
+  cargoShip: { x: 364, z: 148, width: 34, length: 118 },
+} as const;
+
+/**
+ * 8 big-air cel-shaded stunt jump ramps (2 per district) placed on wide,
+ * collider-free open roadways with clear approach and landing runways.
+ * Convention: heading = 0 points along +Z (fwdX = sin(heading), fwdZ = cos(heading)).
+ */
+export const JUMP_RAMPS: JumpRamp[] = [
+  // Cherry Blossom Plaza (2)
+  {
+    id: 'ramp-sakura-blvd',
+    name: 'Sakura Boulevard Launch',
+    x: 56,
+    z: -180,
+    heading: Math.PI / 2, // +X East toward Hero Roundabout
+    width: 9.5,
+    length: 12,
+    launchAngleDeg: 22,
+    minSpeed: 13,
+  },
+  {
+    id: 'ramp-sakura-south',
+    name: 'Sakura South Overpass',
+    x: 180,
+    z: -64,
+    heading: 0, // +Z South toward Industrial Docks
+    width: 9.5,
+    length: 12,
+    launchAngleDeg: 23,
+    minSpeed: 13,
+  },
+  // Downtown (2)
+  {
+    id: 'ramp-downtown-ave',
+    name: 'Midtown Sky Leap',
+    x: -180,
+    z: -135,
+    heading: Math.PI, // -Z North up Downtown Main Ave
+    width: 9.5,
+    length: 12,
+    launchAngleDeg: 22,
+    minSpeed: 13,
+  },
+  {
+    id: 'ramp-downtown-plaza',
+    name: 'Syndicate Alley Kicker',
+    x: -135,
+    z: -180,
+    heading: Math.PI / 2, // +X East toward Grand Central & Sakura
+    width: 9.5,
+    length: 12,
+    launchAngleDeg: 22,
+    minSpeed: 13,
+  },
+  // Coastal Highway (2)
+  {
+    id: 'ramp-coastal-beach',
+    name: 'Sunset Beach Mega-Ramp',
+    x: -130,
+    z: 264,
+    heading: -Math.PI / 2, // -X West along Beachfront Highway
+    width: 10,
+    length: 13,
+    launchAngleDeg: 25,
+    minSpeed: 13,
+  },
+  {
+    id: 'ramp-coastal-touge',
+    name: 'Palm Touge Launcher',
+    x: -270,
+    z: 135,
+    heading: 0, // +Z South down West Beach Blvd
+    width: 9.5,
+    length: 12,
+    launchAngleDeg: 23,
+    minSpeed: 13,
+  },
+  // Industrial Docks (2)
+  {
+    id: 'ramp-docks-quay',
+    name: 'Harbor Pier Mega-Jump',
+    x: 115,
+    z: 295,
+    heading: Math.PI / 2, // +X East along South Quay waterfront
+    width: 10,
+    length: 13,
+    launchAngleDeg: 25,
+    minSpeed: 13,
+  },
+  {
+    id: 'ramp-docks-yard',
+    name: 'Container Yard Sky-Jump',
+    x: 180,
+    z: 95,
+    heading: 0, // +Z South down Docks Meridian Ave
+    width: 9.5,
+    length: 12,
+    launchAngleDeg: 24,
+    minSpeed: 13,
+  },
+];
 
 export const HERO_ROUNDABOUT: RoundaboutDef = {
   id: 'cherry-blossom-roundabout',
@@ -566,6 +677,38 @@ export function buildWorldMapData(): WorldMapData {
   });
 
   // ---------------------------------------------------------------------------
+  // --- ICONIC DISTRICT LANDMARK COLLIDERS (all outside roads & clear of roundabouts!) ---
+  const st = LANDMARK_SPOTS.syndicateTower;
+  colliders.push({
+    minX: st.x - st.halfW,
+    maxX: st.x + st.halfW,
+    minZ: st.z - st.halfD,
+    maxZ: st.z + st.halfD,
+    height: st.height,
+    tag: 'landmark:syndicate-tower',
+  });
+  const lh = LANDMARK_SPOTS.coastalLighthouse;
+  colliders.push({
+    minX: lh.x - lh.radius,
+    maxX: lh.x + lh.radius,
+    minZ: lh.z - lh.radius,
+    maxZ: lh.z + lh.radius,
+    height: lh.height,
+    tag: 'landmark:coastal-lighthouse',
+  });
+  const tg = LANDMARK_SPOTS.toriiGate;
+  for (const side of [-1, 1]) {
+    const pz = tg.z + side * tg.pillarOffsetZ;
+    colliders.push({
+      minX: tg.x - tg.pillarRadius,
+      maxX: tg.x + tg.pillarRadius,
+      minZ: pz - tg.pillarRadius,
+      maxZ: pz + tg.pillarRadius,
+      height: 12,
+      tag: 'landmark:torii-pillar',
+    });
+  }
+
   // DISTRICT 1: DOWNTOWN (x < 0, z < 0) — dense townhome & shop blocks!
   // ---------------------------------------------------------------------------
   const downtownPalette = ['#e8e1d4', '#c2694f', '#7391ab', '#d8ae5b', '#81a692', '#cf7b6b', '#d9d3c7', '#8f8ba6'];
@@ -588,7 +731,22 @@ export function buildWorldMapData(): WorldMapData {
     for (let bz = 0; bz < dtZSpans.length; bz++) {
       const [minX, maxX] = dtXSpans[bx];
       const [minZ, maxZ] = dtZSpans[bz];
-      sidewalks.push({ minX, maxX, minZ, maxZ, district: 'downtown', hasGrassInner: true });
+      const isTowerPlaza = bx === 2 && bz === 2;
+      sidewalks.push({ minX, maxX, minZ, maxZ, district: 'downtown', hasGrassInner: !isTowerPlaza });
+
+      if (isTowerPlaza) {
+        // Reserve central block for the towering Syndicate Tower + clean plaza streetlamps/trees!
+        const lampInset = 2.4;
+        pushLamp({ x: minX + lampInset, z: minZ + 12, rotY: Math.PI * 0.5, hasBanner: true, bannerColor: '#cf3438' });
+        pushLamp({ x: maxX - lampInset, z: maxZ - 12, rotY: -Math.PI * 0.5, hasBanner: true, bannerColor: '#cf3438' });
+        pushLamp({ x: (minX + maxX) * 0.5, z: minZ + lampInset, rotY: Math.PI, hasBanner: true, bannerColor: '#cf3438' });
+        pushLamp({ x: (minX + maxX) * 0.5, z: maxZ - lampInset, rotY: 0, hasBanner: true, bannerColor: '#cf3438' });
+        pushTree({ x: minX + 6, z: minZ + 6, kind: 'sakura', scale: 1.05, seed: 8801, inPlanter: true }, 2.2);
+        pushTree({ x: maxX - 6, z: minZ + 6, kind: 'sakura', scale: 1.05, seed: 8802, inPlanter: true }, 2.2);
+        pushTree({ x: minX + 6, z: maxZ - 6, kind: 'green', scale: 1.05, seed: 8803, inPlanter: true }, 2.2);
+        pushTree({ x: maxX - 6, z: maxZ - 6, kind: 'green', scale: 1.05, seed: 8804, inPlanter: true }, 2.2);
+        continue;
+      }
 
       const bw = maxX - minX;
       const bd = maxZ - minZ;
@@ -1214,6 +1372,7 @@ export function buildWorldMapData(): WorldMapData {
     roundabouts,
     asphaltPads,
     driftZones,
+    jumpRamps: JUMP_RAMPS,
     waterZones,
     sidewalks,
     buildings,

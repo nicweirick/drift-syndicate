@@ -13,6 +13,25 @@ export interface MissionPoint {
   radius?: number;
 }
 
+export interface RivalProfile {
+  id: string;
+  name: string;
+  carId: string;
+  color: string;
+  /** Speed multiplier relative to base race pace (~0.88..1.05). */
+  skill: number;
+  /** Lateral lane offset in units (-5..+5) so racers spread door-to-door. */
+  laneOffset: number;
+}
+
+export interface ChainMissionConfig {
+  stage1SmashTarget: number;
+  stage1HeatStars: number;
+  stage2Checkpoints: MissionPoint[];
+  stage2HeatStars: number;
+  stage3DriftTarget: number;
+}
+
 export interface MissionDefinition {
   id: string;
   title: string;
@@ -32,6 +51,14 @@ export interface MissionDefinition {
   safehousePoint?: MissionPoint;
   initialHeatStars?: number;
   requireHeatClear?: boolean;
+  /** V2 Race missions: AI rival racers & podium cash rewards [1st, 2nd?, 3rd?]. */
+  rivals?: RivalProfile[];
+  podiumRewards?: number[];
+  /** V2 Stunt missions: number of ramps to clear & minimum jump distance in meters. */
+  stuntTargetCount?: number;
+  stuntMinMeters?: number;
+  /** V2 Chain missions: 3-stage GTA escalation parameters. */
+  chainConfig?: ChainMissionConfig;
 }
 
 export interface RoadCorridorSegment {
@@ -237,7 +264,8 @@ export function ensureClearPosition(
 }
 
 /**
- * The 6 repeatable GTA-inspired mini-missions spread across all 4 districts.
+ * All 10 repeatable GTA-inspired mini-missions spread across the 4 districts
+ * (6 V1 classics + 4 V2 races, stunt showcase, and multi-stage rampage chain).
  * Every beacon, checkpoint, and safehouse sits cleanly on MapLayout.ts roads.
  */
 export const MISSIONS: MissionDefinition[] = [
@@ -361,6 +389,141 @@ export const MISSIONS: MissionDefinition[] = [
       { x: -180, z: -180, label: 'Downtown Drop', radius: 16 },
       { x: -180, z: 264, label: 'Coastal Boardwalk Drop', radius: 16 },
       { x: 180, z: 295, label: 'Pier 9 Quay Drop', radius: 18 },
+    ],
+  },
+
+  // --- V2 EXPANSION MISSIONS (7–10) ---
+  {
+    id: 'neon-duel',
+    title: 'Neon Street Duel',
+    subtitle: 'Beat Vex through all 8 glowing gold gates!',
+    fixerName: 'VEX',
+    fixerQuote:
+      'VEX: Just you, me, and 8 neon gates from Downtown to the Coast. First place takes $2,200!',
+    type: 'race',
+    district: 'downtown',
+    districtLabel: 'Downtown → Coast',
+    startPoint: { x: -90, z: -270 }, // Downtown North Boulevard
+    color: '#00e5ff',
+    reward: 2200,
+    timeLimit: 95,
+    podiumRewards: [2200], // Winner-take-all 1v1 duel!
+    rivals: [
+      {
+        id: 'vex',
+        name: 'VEX',
+        carId: 'kuro-gt',
+        color: '#ff2e97',
+        skill: 0.94,
+        laneOffset: 4.5,
+      },
+    ],
+    checkpoints: [
+      { x: 0, z: -270, label: 'Grand North Gate', radius: 16 },
+      { x: 0, z: -180, label: 'Sakura Approach', radius: 16 },
+      { x: 136, z: -180, label: 'Plaza Entry', radius: 16 },
+      { x: 180, z: -136, label: 'Cherry Blossom Sweep', radius: 16 },
+      { x: 180, z: 0, label: 'Eastside Boulevard', radius: 16 },
+      { x: 0, z: 0, label: 'Syndicate Crossroads', radius: 16 },
+      { x: 0, z: 180, label: 'Harbor Crossing', radius: 16 },
+      { x: -180, z: 264, label: 'Boardwalk Finish', radius: 18 },
+    ],
+  },
+  {
+    id: 'harbor-stunts',
+    title: 'Harbor Sky-High Stunts',
+    subtitle: 'Hit 3 glowing stunt ramps for 16m+ air!',
+    fixerName: 'MARCO',
+    fixerQuote:
+      'MARCO: Three harbor & coast ramps, 16 meters minimum each. Launch it into orbit!',
+    type: 'stunt',
+    district: 'docks',
+    districtLabel: 'Coastal & Docks',
+    startPoint: { x: 90, z: 180 }, // Docks South Avenue near Pier 9 & Donut
+    color: '#facc15',
+    reward: 1600,
+    timeLimit: 80,
+    stuntTargetCount: 3,
+    stuntMinMeters: 16,
+  },
+  {
+    id: 'syndicate-rampage',
+    title: 'Syndicate Rampage Chain',
+    subtitle: 'Smash 8 cones, crates & hydrants around town!',
+    fixerName: 'THE BOSS',
+    fixerQuote:
+      'THE BOSS: Wreck the block, tear through 3 heat traps, shake the cops, and drift $400!',
+    type: 'chain',
+    district: 'docks',
+    districtLabel: 'Cross-District',
+    startPoint: { x: 180, z: 0 }, // Eastside Boulevard between Sakura & Docks
+    color: '#f97316',
+    reward: 3000,
+    timeLimit: 135,
+    chainConfig: {
+      stage1SmashTarget: 8,
+      stage1HeatStars: 2,
+      stage2Checkpoints: [
+        { x: 180, z: 180, label: 'Pier 9 Heat Trap', radius: 16 },
+        { x: 0, z: 180, label: 'South Crossing Gate', radius: 16 },
+        { x: -180, z: 0, label: 'Westside Escape Gate', radius: 17 },
+      ],
+      stage2HeatStars: 3,
+      stage3DriftTarget: 400,
+    },
+  },
+  {
+    id: 'midnight-gp',
+    title: 'Midnight Touge GP',
+    subtitle: 'Finish top 3 across the 10-gate city circuit!',
+    fixerName: 'SORA',
+    fixerQuote:
+      'SORA: Four cars, ten gates, every district. Top three get paid — 1st takes $3,800!',
+    type: 'race',
+    district: 'sakura',
+    districtLabel: '4-District Circuit',
+    startPoint: { x: 180, z: -295 }, // Sakura North Boulevard
+    color: '#a855f7',
+    reward: 3800,
+    timeLimit: 140,
+    podiumRewards: [3800, 1800, 900], // 1st, 2nd, 3rd win; 4th fails -> Retry!
+    rivals: [
+      {
+        id: 'sora',
+        name: 'SORA',
+        carId: 'sakura-gtr',
+        color: '#ff4da6',
+        skill: 0.96,
+        laneOffset: -4.6,
+      },
+      {
+        id: 'luna',
+        name: 'LUNA',
+        carId: 'valkyrie-outrun',
+        color: '#2dd4bf',
+        skill: 0.91,
+        laneOffset: 4.6,
+      },
+      {
+        id: 'boss',
+        name: 'THE BOSS',
+        carId: 'golden-apex',
+        color: '#ffd23f',
+        skill: 1.03,
+        laneOffset: 0,
+      },
+    ],
+    checkpoints: [
+      { x: 0, z: -360, label: 'North Ring Straight', radius: 16 },
+      { x: -180, z: -360, label: 'Downtown Skyline', radius: 16 },
+      { x: -180, z: -180, label: 'Midtown Apex', radius: 16 },
+      { x: -180, z: 0, label: 'West Avenue Chicane', radius: 16 },
+      { x: -270, z: 180, label: 'Coastal Cliff Hairpin', radius: 16 },
+      { x: -180, z: 264, label: 'Sunset Beachfront', radius: 16 },
+      { x: 0, z: 264, label: 'Harbor Bridge', radius: 16 },
+      { x: 180, z: 295, label: 'Pier 9 Quay', radius: 16 },
+      { x: 180, z: 0, label: 'Industrial Sprint', radius: 16 },
+      { x: 180, z: -136, label: 'Sakura Roundabout Finish', radius: 18 },
     ],
   },
 ];

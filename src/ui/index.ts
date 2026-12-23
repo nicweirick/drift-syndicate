@@ -1,11 +1,16 @@
 import * as THREE from 'three';
+import { DEFAULT_SETTINGS } from '../storage';
 import type {
   CarSpec,
+  CarUpgradeKey,
   GameSettings,
   HudSnapshot,
   InputState,
   OutcomeModalState,
   SaveData,
+  SmokeStyle,
+  SpoilerStyle,
+  UnderglowColor,
 } from '../types';
 import { FloatingOverlay } from './FloatingOverlay';
 import { GarageModal, type AvailableMissionItem } from './GarageModal';
@@ -22,9 +27,14 @@ export interface UICallbacks {
   onSelectCar: (carId: string) => void;
   onBuyCar: (carId: string) => void;
   onSelectColor: (carId: string, hex: string) => void;
+  onBuyUpgrade?: (carId: string, key: CarUpgradeKey) => void;
+  onSelectSpoiler?: (carId: string, style: SpoilerStyle) => void;
+  onSelectUnderglow?: (carId: string, color: UnderglowColor) => void;
+  onSelectSmoke?: (carId: string, style: SmokeStyle) => void;
   onPrevRadio: () => void;
   onNextRadio: () => void;
   onToggleMute: () => void;
+  onToggleCameraMode?: () => void;
   onStartMission: (missionId: string) => void;
   onCancelMission: () => void;
   onResetCar: () => void;
@@ -53,11 +63,7 @@ export class UISystem {
 
   private lastSave: SaveData | null = null;
   private lastCars: CarSpec[] = [];
-  private lastSettings: GameSettings = {
-    autoGasSpeed: 0.62,
-    autoStartMissions: true,
-    steeringSensitivity: 1.0,
-  };
+  private lastSettings: GameSettings = { ...DEFAULT_SETTINGS };
   private titleVisible = false;
 
   constructor(container: HTMLElement, callbacks: UICallbacks) {
@@ -83,6 +89,23 @@ export class UISystem {
         this.hud.setMissionsButtonActive(isOpen);
         this.syncTouchState();
       },
+      onToggleCameraMode: () => {
+        if (callbacks.onToggleCameraMode) {
+          callbacks.onToggleCameraMode();
+        } else {
+          const next =
+            this.lastSettings.cameraMode === 'isometric'
+              ? 'chase'
+              : 'isometric';
+          this.lastSettings = { ...this.lastSettings, cameraMode: next };
+          this.hud.setCameraMode(next);
+          this.modals.syncSettings(
+            this.lastSettings,
+            this.touchControls.getSteeringMode()
+          );
+          callbacks.onUpdateSettings?.({ cameraMode: next });
+        }
+      },
       onToggleHelp: () => {
         if (this.modals.isPaused()) {
           this.setPaused(false);
@@ -102,6 +125,18 @@ export class UISystem {
       onSelectCar: callbacks.onSelectCar,
       onBuyCar: callbacks.onBuyCar,
       onSelectColor: callbacks.onSelectColor,
+      onBuyUpgrade: (carId, key) => {
+        callbacks.onBuyUpgrade?.(carId, key);
+      },
+      onSelectSpoiler: (carId, style) => {
+        callbacks.onSelectSpoiler?.(carId, style);
+      },
+      onSelectUnderglow: (carId, color) => {
+        callbacks.onSelectUnderglow?.(carId, color);
+      },
+      onSelectSmoke: (carId, style) => {
+        callbacks.onSelectSmoke?.(carId, style);
+      },
       onStartMission: (missionId) => {
         this.hud.setMissionsButtonActive(false);
         this.syncTouchState();
@@ -124,6 +159,7 @@ export class UISystem {
       },
       onUpdateSettings: (partial) => {
         this.lastSettings = { ...this.lastSettings, ...partial };
+        this.hud.setCameraMode(this.lastSettings.cameraMode);
         callbacks.onUpdateSettings?.(partial);
       },
       onSetSteeringMode: (mode) => {
@@ -152,6 +188,7 @@ export class UISystem {
       },
     });
 
+    this.hud.setCameraMode(this.lastSettings.cameraMode);
     this.syncTouchState();
   }
 
@@ -202,6 +239,7 @@ export class UISystem {
 
   public setSettings(settings: GameSettings): void {
     this.lastSettings = { ...settings };
+    this.hud.setCameraMode(this.lastSettings.cameraMode);
     this.modals.syncSettings(
       this.lastSettings,
       this.touchControls.getSteeringMode()
@@ -231,6 +269,7 @@ export class UISystem {
     this.lastCars = cars;
     if (settings) {
       this.lastSettings = { ...settings };
+      this.hud.setCameraMode(this.lastSettings.cameraMode);
     }
     this.syncTouchState();
 
@@ -254,7 +293,8 @@ export class UISystem {
       );
       this.modals.syncMissions(
         availableMissions,
-        snapshot.mission.active ? snapshot.mission.id : undefined
+        snapshot.mission.active ? snapshot.mission.id : undefined,
+        save
       );
       this.hud.setMissionsButtonActive(this.modals.isMissionsDrawerOpen());
     }

@@ -2,14 +2,23 @@ import * as THREE from 'three';
 import {
   BoxCollider,
   DistrictId,
+  JumpRamp,
   MinimapRoad,
   MinimapRoundabout,
   MinimapWater,
   SpeechBubbleData,
+  TimeOfDay,
+  TrafficObstacle,
 } from '../types';
+import {
+  LightingSystem,
+  LightingUpdateResult,
+} from './LightingSystem';
 import {
   DOCKS_DRIFT_DONUT,
   HERO_ROUNDABOUT,
+  JUMP_RAMPS,
+  LANDMARK_SPOTS,
   SPAWN_POINT,
   WorldMapData,
   buildMinimapStaticData,
@@ -24,23 +33,30 @@ import {
   PropsAndPedsManager,
   PropsAndPedsUpdateResult,
 } from './PropsAndPeds';
+import { TrafficSystem } from './TrafficSystem';
 import { WorldBuilder } from './WorldBuilder';
 
 export class WorldSystem {
   public readonly mapData: WorldMapData;
   private readonly builder: WorldBuilder;
   private readonly propsAndPeds: PropsAndPedsManager;
+  private readonly traffic: TrafficSystem;
+  private readonly lighting: LightingSystem;
   private readonly minimapStatic: {
     roads: MinimapRoad[];
     roundabouts: MinimapRoundabout[];
     waterZones: MinimapWater[];
   };
+  private readonly minimapRamps: Array<{ x: number; z: number }>;
 
   constructor(scene: THREE.Scene) {
     this.mapData = buildWorldMapData();
     this.builder = new WorldBuilder(scene, this.mapData);
     this.propsAndPeds = new PropsAndPedsManager(scene, this.mapData);
+    this.traffic = new TrafficSystem(scene);
+    this.lighting = new LightingSystem();
     this.minimapStatic = buildMinimapStaticData(this.mapData);
+    this.minimapRamps = this.mapData.jumpRamps.map((r) => ({ x: r.x, z: r.z }));
   }
 
   public getColliders(): BoxCollider[] {
@@ -79,6 +95,51 @@ export class WorldSystem {
     return this.minimapStatic;
   }
 
+  // ---------------------------------------------------------------------------
+  // V2 PILLAR 1 APIs: Stunt Ramps, AI Street Traffic & Day/Sunset/Night Lighting
+  // ---------------------------------------------------------------------------
+
+  public getJumpRamps(): JumpRamp[] {
+    return this.mapData.jumpRamps;
+  }
+
+  public getMinimapRamps(): Array<{ x: number; z: number }> {
+    return this.minimapRamps;
+  }
+
+  public getTrafficObstacles(): TrafficObstacle[] {
+    return this.traffic.getTrafficObstacles();
+  }
+
+  public notifyTrafficHit(id: string, pushX: number, pushZ: number): void {
+    this.traffic.notifyTrafficHit(id, pushX, pushZ);
+  }
+
+  public getMinimapTraffic(): Array<{ x: number; z: number }> {
+    return this.traffic.getMinimapTraffic();
+  }
+
+  public setTimeOfDay(mode: TimeOfDay): void {
+    this.lighting.setTimeOfDay(mode);
+  }
+
+  public getDarkness(): number {
+    return this.lighting.getDarkness();
+  }
+
+  public updateLighting(
+    dt: number,
+    timeOfDay: TimeOfDay,
+    sunLight: THREE.DirectionalLight,
+    hemiLight: THREE.HemisphereLight,
+    scene: THREE.Scene,
+  ): LightingUpdateResult {
+    const res = this.lighting.updateLighting(dt, timeOfDay, sunLight, hemiLight, scene);
+    this.builder.setNightMode(res.darkness);
+    this.traffic.setNightMode(res.darkness);
+    return res;
+  }
+
   public update(
     dt: number,
     player: PlayerMotionSample,
@@ -89,13 +150,17 @@ export class WorldSystem {
     speechBubbles: SpeechBubbleData[];
   } {
     this.builder.update(dt);
-    return this.propsAndPeds.update(dt, player);
+    const res = this.propsAndPeds.update(dt, player);
+    this.traffic.update(dt, player.x, player.z, res.speechBubbles);
+    return res;
   }
 }
 
 export {
   DOCKS_DRIFT_DONUT,
   HERO_ROUNDABOUT,
+  JUMP_RAMPS,
+  LANDMARK_SPOTS,
   SPAWN_POINT,
   buildWorldMapData,
   getDistrictAt,
@@ -110,7 +175,10 @@ export type {
   RoundaboutDef,
   WorldMapData,
 } from './MapLayout';
+export { LightingSystem } from './LightingSystem';
+export type { LightingUpdateResult } from './LightingSystem';
 export { PropsAndPedsManager } from './PropsAndPeds';
 export type { PlayerMotionSample, PropsAndPedsUpdateResult } from './PropsAndPeds';
+export { TrafficSystem } from './TrafficSystem';
 export { WorldBuilder } from './WorldBuilder';
 export * from './ToonMaterials';

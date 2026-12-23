@@ -40,6 +40,7 @@ export interface ToonMaterialOptions {
   side?: THREE.Side;
   emissive?: THREE.ColorRepresentation;
   emissiveIntensity?: number;
+  emissiveMap?: THREE.Texture | null;
   alphaTest?: number;
   depthWrite?: boolean;
   polygonOffset?: boolean;
@@ -60,6 +61,7 @@ export function createToonMaterial(
     side: opts.side ?? THREE.FrontSide,
     emissive: opts.emissive !== undefined ? new THREE.Color(opts.emissive) : new THREE.Color(0x000000),
     emissiveIntensity: opts.emissiveIntensity ?? 0,
+    emissiveMap: opts.emissiveMap ?? null,
     alphaTest: opts.alphaTest ?? 0,
     depthWrite: opts.depthWrite ?? true,
     polygonOffset: opts.polygonOffset ?? false,
@@ -913,3 +915,221 @@ export function createHazardStripeTexture(): THREE.CanvasTexture {
     }
   });
 }
+
+/**
+ * Bold cel-shaded stunt jump ramp deck texture:
+ * charcoal deck + bright yellow/black hazard edges + glowing cyan/gold launch chevrons!
+ */
+export function createJumpRampDeckTexture(): THREE.CanvasTexture {
+  return makeCanvasTexture(
+    'jump_ramp_deck_v2',
+    256,
+    512,
+    (ctx, w, h) => {
+      // Dark steel grip decking
+      ctx.fillStyle = '#2d3444';
+      ctx.fillRect(0, 0, w, h);
+
+      // Horizontal ribbed traction plates
+      ctx.fillStyle = 'rgba(255,255,255,0.06)';
+      for (let y = 0; y < h; y += 22) {
+        ctx.fillRect(28, y, w - 56, 8);
+      }
+
+      // Left & Right bold yellow/black hazard stripe rails
+      const railW = 30;
+      const stripeH = 36;
+      for (const rx of [0, w - railW]) {
+        ctx.fillStyle = '#ffd23f';
+        ctx.fillRect(rx, 0, railW, h);
+        ctx.fillStyle = '#181c26';
+        for (let y = -stripeH; y < h + stripeH; y += stripeH * 2) {
+          ctx.beginPath();
+          ctx.moveTo(rx, y);
+          ctx.lineTo(rx + railW, y + 18);
+          ctx.lineTo(rx + railW, y + 18 + stripeH);
+          ctx.lineTo(rx, y + stripeH);
+          ctx.closePath();
+          ctx.fill();
+        }
+        ctx.strokeStyle = '#141824';
+        ctx.lineWidth = 4;
+        ctx.strokeRect(rx, 0, railW, h);
+      }
+
+      // 3 crisp glowing cyan/gold launch chevrons pointing toward top of ramp (-V / lip)
+      const chevYs = [h * 0.76, h * 0.5, h * 0.24];
+      for (let i = 0; i < chevYs.length; i++) {
+        const cy = chevYs[i];
+        ctx.fillStyle = i === 2 ? '#00f0ff' : '#ffd23f';
+        ctx.strokeStyle = '#141824';
+        ctx.lineWidth = 5;
+        ctx.beginPath();
+        ctx.moveTo(w * 0.5, cy - 42);
+        ctx.lineTo(w * 0.8, cy + 8);
+        ctx.lineTo(w * 0.68, cy + 28);
+        ctx.lineTo(w * 0.5, cy - 6);
+        ctx.lineTo(w * 0.32, cy + 28);
+        ctx.lineTo(w * 0.2, cy + 8);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      }
+
+      // High-contrast cyan launch lip bar at top edge
+      ctx.fillStyle = '#00e5ff';
+      ctx.fillRect(railW, 0, w - railW * 2, 20);
+      ctx.fillStyle = '#141824';
+      ctx.fillRect(railW, 20, w - railW * 2, 5);
+    },
+    { wrap: THREE.ClampToEdgeWrapping },
+  );
+}
+
+/**
+ * Glowing cyan/gold road approach chevrons painted ahead of each stunt ramp.
+ */
+export function createRampApproachChevronTexture(): THREE.CanvasTexture {
+  return makeCanvasTexture(
+    'ramp_approach_chevron_v2',
+    256,
+    512,
+    (ctx, w, h) => {
+      ctx.clearRect(0, 0, w, h);
+      const ys = [h * 0.78, h * 0.5, h * 0.22];
+      for (let i = 0; i < ys.length; i++) {
+        const cy = ys[i];
+        ctx.fillStyle = i === 2 ? 'rgba(0, 232, 255, 0.92)' : 'rgba(255, 210, 63, 0.88)';
+        ctx.strokeStyle = 'rgba(20, 24, 36, 0.85)';
+        ctx.lineWidth = 6;
+        ctx.beginPath();
+        ctx.moveTo(w * 0.5, cy - 40);
+        ctx.lineTo(w * 0.84, cy + 14);
+        ctx.lineTo(w * 0.7, cy + 32);
+        ctx.lineTo(w * 0.5, cy - 2);
+        ctx.lineTo(w * 0.3, cy + 32);
+        ctx.lineTo(w * 0.16, cy + 14);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      }
+    },
+    { wrap: THREE.ClampToEdgeWrapping },
+  );
+}
+
+/**
+ * Selective night-lit window emissive mask matching createWindowFacadeTexture's exact layout.
+ * Black walls + warm golden/cyan lit panes so ONLY windows glow at sunset & night!
+ */
+export function createNightWindowGlowMap(
+  style: FacadeStyle = 'townhome',
+  floors = 3,
+): THREE.CanvasTexture {
+  const key = `night_glow_${style}_${floors}`;
+  return makeCanvasTexture(key, 256, 256, (ctx, w, h) => {
+    const rand = seededRng(style.length * 911 + floors * 353);
+    ctx.fillStyle = '#000000';
+    ctx.fillRect(0, 0, w, h);
+
+    if (style === 'warehouse') {
+      const cols = 4;
+      const cw = w / cols;
+      for (let c = 0; c < cols; c++) {
+        if (rand() < 0.7) {
+          ctx.fillStyle = '#ffd68a';
+          ctx.fillRect(c * cw + 10, 24, cw - 20, 30);
+        }
+      }
+      return;
+    }
+
+    const cols = style === 'modern' ? 4 : 3;
+    const rows = Math.max(2, Math.min(5, floors));
+    const marginX = 14;
+    const usableW = w - marginX * 2;
+    const cellW = usableW / cols;
+    const topPad = 15;
+    const groundFloorH = h * (style === 'shop' ? 0.31 : 0.25);
+    const upperH = h - topPad - groundFloorH - 6;
+    const upperRows = Math.max(1, rows - 1);
+    const cellH = upperH / upperRows;
+
+    const glowColors = ['#ffd98a', '#ffbe6b', '#9ae8ff', '#ffe8a8'];
+    for (let r = 0; r < upperRows; r++) {
+      for (let c = 0; c < cols; c++) {
+        if (rand() < 0.58) {
+          const ww = cellW * (style === 'modern' ? 0.68 : 0.58);
+          const wh = Math.min(cellH * 0.68, 46);
+          const wx = marginX + c * cellW + (cellW - ww) * 0.5;
+          const wy = topPad + r * cellH + (cellH - wh) * 0.5;
+          ctx.fillStyle = glowColors[Math.floor(rand() * glowColors.length)];
+          ctx.fillRect(wx, wy, ww, wh);
+        }
+      }
+    }
+
+    // Storefront ground window glows warmly at night!
+    const gy = h - groundFloorH - 3;
+    ctx.fillStyle = style === 'shop' ? '#ffdd94' : '#e6b872';
+    ctx.fillRect(
+      marginX + (style === 'shop' ? 0 : 3),
+      gy + 6,
+      usableW * (style === 'shop' ? 0.62 : 0.52),
+      groundFloorH - (style === 'shop' ? 12 : 15),
+    );
+  });
+}
+
+/**
+ * Soft radial light-pool texture for streetlamp ground pools & emissive beacons (zero PointLight cost!).
+ */
+export function createSoftGlowDiscTexture(): THREE.CanvasTexture {
+  return makeCanvasTexture(
+    'soft_glow_disc_v2',
+    128,
+    128,
+    (ctx, w, h) => {
+      const cx = w * 0.5;
+      const cy = h * 0.5;
+      const grad = ctx.createRadialGradient(cx, cy, 4, cx, cy, cx);
+      grad.addColorStop(0, 'rgba(255, 245, 205, 0.95)');
+      grad.addColorStop(0.35, 'rgba(255, 215, 130, 0.55)');
+      grad.addColorStop(0.75, 'rgba(255, 185, 95, 0.14)');
+      grad.addColorStop(1, 'rgba(255, 180, 90, 0)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, w, h);
+    },
+    { wrap: THREE.ClampToEdgeWrapping },
+  );
+}
+
+/**
+ * Rooftop helipad "H" decal texture for Downtown's Syndicate Tower.
+ */
+export function createHelipadTexture(): THREE.CanvasTexture {
+  return makeCanvasTexture(
+    'helipad_v2',
+    256,
+    256,
+    (ctx, w, h) => {
+      ctx.fillStyle = '#3b4354';
+      ctx.fillRect(0, 0, w, h);
+
+      // Outer yellow circle
+      ctx.strokeStyle = '#ffd23f';
+      ctx.lineWidth = 14;
+      ctx.beginPath();
+      ctx.arc(w * 0.5, h * 0.5, w * 0.38, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Bold white "H"
+      ctx.fillStyle = '#f5f7fa';
+      ctx.fillRect(w * 0.32, h * 0.28, w * 0.1, h * 0.44);
+      ctx.fillRect(w * 0.58, h * 0.28, w * 0.1, h * 0.44);
+      ctx.fillRect(w * 0.32, h * 0.45, w * 0.36, h * 0.1);
+    },
+    { wrap: THREE.ClampToEdgeWrapping },
+  );
+}
+

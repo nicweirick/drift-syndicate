@@ -374,6 +374,31 @@ export class AudioManager {
     this.sfx.playUiClick();
   }
 
+  public playHorn(): void {
+    if (this.disposed) return;
+    this.sfx.playHorn();
+  }
+
+  public playJumpLaunch(): void {
+    if (this.disposed) return;
+    this.sfx.playJumpLaunch();
+  }
+
+  public playJumpLand(big?: boolean): void {
+    if (this.disposed) return;
+    this.sfx.playJumpLand(big);
+  }
+
+  public playUpgrade(): void {
+    if (this.disposed) return;
+    this.sfx.playUpgrade();
+  }
+
+  public playCountdown(go?: boolean): void {
+    if (this.disposed) return;
+    this.sfx.playCountdown(go);
+  }
+
   private duckRadio(duckGain: number, holdSec: number): void {
     if (!this.ctx || !this.radioBusGain || this.muted || this.ctx.state !== 'running') return;
     const now = this.ctx.currentTime;

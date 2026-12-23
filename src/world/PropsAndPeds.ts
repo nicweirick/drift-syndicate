@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { BoxCollider, SpeechBubbleData } from '../types';
-import { DOCKS_DRIFT_DONUT, HERO_ROUNDABOUT, WorldMapData } from './MapLayout';
+import { DOCKS_DRIFT_DONUT, HERO_ROUNDABOUT, JUMP_RAMPS, WorldMapData } from './MapLayout';
 import {
   INK_COLOR,
   addInkEdges,
@@ -258,6 +258,10 @@ export class PropsAndPedsManager {
     if (this.insideAnyCollider(x, z, 0.7, colliders)) return;
     // Keep exact player spawn spot (112, -180) spotless!
     if (Math.hypot(x - 112, z - -180) < 10) return;
+    // Keep all 8 stunt jump ramp approach & launch decks clear!
+    for (const ramp of JUMP_RAMPS) {
+      if (Math.hypot(x - ramp.x, z - ramp.z) < 14) return;
+    }
 
     const built = this.buildPropGroup(kind);
     const homeY = baseElevation + built.halfH;

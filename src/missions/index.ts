@@ -12,6 +12,8 @@ export {
 export type {
   MissionDefinition,
   MissionPoint,
+  RivalProfile,
+  ChainMissionConfig,
   RoadCorridorSegment,
 } from './MissionDefinitions';
 
@@ -22,10 +24,19 @@ export {
 } from './MissionManager';
 export type {
   MissionCallbacks,
+  MissionCompleteMeta,
   MissionUpdateInput,
   MissionListItem,
   MissionZoneRing,
 } from './MissionManager';
+
+export { RivalManager } from './RivalManager';
+export type {
+  RivalMeshHandle,
+  RivalMeshFactory,
+  RivalPlayerProgress,
+  RivalUpdateResult,
+} from './RivalManager';
 
 export {
   CollectiblesManager,

@@ -1,4 +1,10 @@
-import type { CarSpec, DistrictId, HudSnapshot, SaveData } from '../types';
+import type {
+  CameraMode,
+  CarSpec,
+  DistrictId,
+  HudSnapshot,
+  SaveData,
+} from '../types';
 import { MinimapRenderer } from './MinimapRenderer';
 
 export interface HudCallbacks {
@@ -9,7 +15,17 @@ export interface HudCallbacks {
   onCancelMission: () => void;
   onOpenGarage: () => void;
   onToggleMissions: () => void;
+  onToggleCameraMode: () => void;
   onToggleHelp: () => void;
+}
+
+function formatOrdinal(pos: number): string {
+  const n = Math.max(1, Math.floor(pos));
+  if (n % 100 >= 11 && n % 100 <= 13) return `${n}TH`;
+  if (n % 10 === 1) return `${n}ST`;
+  if (n % 10 === 2) return `${n}ND`;
+  if (n % 10 === 3) return `${n}RD`;
+  return `${n}TH`;
 }
 
 const RING_RADIUS = 10;
@@ -49,6 +65,8 @@ export class HudController {
   // Top-center refs
   private readonly missionCard: HTMLDivElement;
   private readonly missionTypeEl: HTMLSpanElement;
+  private readonly missionPosEl: HTMLSpanElement;
+  private readonly missionStageEl: HTMLSpanElement;
   private readonly missionTitleEl: HTMLSpanElement;
   private readonly missionSubtitleEl: HTMLDivElement;
   private readonly missionRewardEl: HTMLSpanElement;
@@ -76,6 +94,8 @@ export class HudController {
   private readonly garageNotifyDot: HTMLSpanElement;
   private readonly missionsToggleBtn: HTMLButtonElement;
   private readonly missionsCountBadge: HTMLSpanElement;
+  private readonly camToggleBtn: HTMLButtonElement;
+  private readonly camModeLabel: HTMLSpanElement;
 
   // Bottom-left cash refs
   private readonly cashValueEl: HTMLDivElement;
@@ -210,6 +230,10 @@ export class HudController {
     mHead.className = 'ds-mission-head';
     this.missionTypeEl = document.createElement('span');
     this.missionTypeEl.className = 'ds-mission-type';
+    this.missionPosEl = document.createElement('span');
+    this.missionPosEl.className = 'ds-mission-pos ds-hidden';
+    this.missionStageEl = document.createElement('span');
+    this.missionStageEl.className = 'ds-mission-stage ds-hidden';
     this.missionTitleEl = document.createElement('span');
     this.missionTitleEl.className = 'ds-mission-title';
     this.missionRewardEl = document.createElement('span');
@@ -227,6 +251,8 @@ export class HudController {
     });
     mHead.append(
       this.missionTypeEl,
+      this.missionPosEl,
+      this.missionStageEl,
       this.missionTitleEl,
       this.missionRewardEl,
       cancelBtn
@@ -390,7 +416,7 @@ export class HudController {
     const gTxt = document.createElement('span');
     gTxt.textContent = 'GARAGE';
     const gKey = document.createElement('span');
-    gKey.className = 'ds-hud-btn-key';
+    gKey.className = 'ds-hud-btn-key ds-hide-compact';
     gKey.textContent = 'G';
     this.garageNotifyDot = document.createElement('span');
     this.garageNotifyDot.className = 'ds-notify-dot ds-hidden';
@@ -404,17 +430,39 @@ export class HudController {
     this.missionsToggleBtn = document.createElement('button');
     this.missionsToggleBtn.type = 'button';
     this.missionsToggleBtn.className = 'ds-hud-btn';
-    this.missionsToggleBtn.title = 'Browse Street Jobs';
-    const mTxt = document.createElement('span');
-    mTxt.textContent = 'MISSIONS';
+    this.missionsToggleBtn.title = 'Street Jobs & Syndicate Records';
+    const mTxtLong = document.createElement('span');
+    mTxtLong.className = 'ds-label-long';
+    mTxtLong.textContent = 'JOBS · 🏆';
+    const mTxtShort = document.createElement('span');
+    mTxtShort.className = 'ds-label-short';
+    mTxtShort.textContent = '🏆';
     this.missionsCountBadge = document.createElement('span');
     this.missionsCountBadge.className = 'ds-hud-btn-key';
     this.missionsCountBadge.textContent = '0/0';
-    this.missionsToggleBtn.append(mTxt, this.missionsCountBadge);
+    this.missionsToggleBtn.append(mTxtLong, mTxtShort, this.missionsCountBadge);
     this.missionsToggleBtn.addEventListener('click', (e) => {
       e.stopPropagation();
       this.missionsToggleBtn.blur();
       this.callbacks.onToggleMissions();
+    });
+
+    this.camToggleBtn = document.createElement('button');
+    this.camToggleBtn.type = 'button';
+    this.camToggleBtn.className = 'ds-hud-btn ds-hud-btn-cam';
+    this.camToggleBtn.title = 'Toggle Camera View: Isometric / Follow-Behind (C)';
+    this.camToggleBtn.setAttribute('aria-label', 'Toggle Camera Mode');
+    const camPrefix = document.createElement('span');
+    camPrefix.className = 'ds-hide-compact';
+    camPrefix.textContent = 'CAM';
+    this.camModeLabel = document.createElement('span');
+    this.camModeLabel.className = 'ds-hud-btn-key ds-cam-pill';
+    this.camModeLabel.textContent = 'ISO';
+    this.camToggleBtn.append(camPrefix, this.camModeLabel);
+    this.camToggleBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.camToggleBtn.blur();
+      this.callbacks.onToggleCameraMode();
     });
 
     const helpBtn = document.createElement('button');
@@ -429,7 +477,12 @@ export class HudController {
       this.callbacks.onToggleHelp();
     });
 
-    actionsRow.append(garageBtn, this.missionsToggleBtn, helpBtn);
+    actionsRow.append(
+      garageBtn,
+      this.missionsToggleBtn,
+      this.camToggleBtn,
+      helpBtn
+    );
     topRight.append(radioWidget, actionsRow);
 
     // ==================== BOTTOM-LEFT (Exact Screenshot Cash Block) ====================
@@ -577,6 +630,12 @@ export class HudController {
     this.missionsToggleBtn.classList.toggle('active', active);
   }
 
+  public setCameraMode(mode: CameraMode): void {
+    const isChase = mode === 'chase';
+    this.camModeLabel.textContent = isChase ? 'CHASE' : 'ISO';
+    this.camToggleBtn.classList.toggle('chase-active', isChase);
+  }
+
   public showBanner(
     title: string,
     subtitle: string,
@@ -642,7 +701,12 @@ export class HudController {
 
     // 1. Minimap
     const missionActive = Boolean(snapshot.mission.active);
-    this.minimap.render(snapshot.minimap, now, missionActive);
+    this.minimap.render(
+      snapshot.minimap,
+      now,
+      missionActive,
+      snapshot.mission.type
+    );
     this.minimapLegend.classList.toggle('ds-hidden', missionActive);
 
     // 2. District Badge
@@ -728,6 +792,36 @@ export class HudController {
       const typeKey = m.type ?? 'drift';
       this.missionTypeEl.textContent = typeKey.toUpperCase();
       this.missionTypeEl.className = `ds-mission-type type-${typeKey}`;
+
+      // Live Race Position pill (e.g. POS 1ST / 4)
+      if (
+        m.racePosition != null &&
+        m.raceTotal != null &&
+        m.raceTotal > 1
+      ) {
+        const pos = Math.max(1, Math.floor(m.racePosition));
+        const posText = `POS ${formatOrdinal(pos)} / ${m.raceTotal}`;
+        if (this.missionPosEl.textContent !== posText) {
+          this.missionPosEl.textContent = posText;
+        }
+        const rankCls =
+          pos === 1 ? 'pos-1' : pos === 2 ? 'pos-2' : pos === 3 ? 'pos-3' : 'pos-low';
+        this.missionPosEl.className = `ds-mission-pos ${rankCls}`;
+      } else {
+        this.missionPosEl.className = 'ds-mission-pos ds-hidden';
+      }
+
+      // Live Chain Stage pill (e.g. STAGE 2/3)
+      const stageStr = m.stageText?.trim() ?? '';
+      if (stageStr) {
+        if (this.missionStageEl.textContent !== stageStr) {
+          this.missionStageEl.textContent = stageStr;
+        }
+        this.missionStageEl.classList.remove('ds-hidden');
+      } else {
+        this.missionStageEl.classList.add('ds-hidden');
+      }
+
       this.missionTitleEl.textContent = m.title ?? 'ACTIVE JOB';
       this.missionRewardEl.textContent =
         m.reward != null ? `+$${Math.floor(m.reward).toLocaleString()}` : '';

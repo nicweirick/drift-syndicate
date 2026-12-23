@@ -52,7 +52,7 @@ interface SparkParticle {
   b: number;
 }
 
-// Curated pastel palettes matching photo-1..3.jpg
+// Curated smoke palettes (all 6 SmokeStyles)
 const CLASSIC_COLORS = [
   new THREE.Color(0xffffff),
   new THREE.Color(0xf6f8fc),
@@ -82,8 +82,35 @@ const GOLDEN_HIGH_COLORS = [
   new THREE.Color(0xffe57f), // Warm champagne gold
 ];
 
+const SAKURA_COLORS = [
+  new THREE.Color(0xff72b4), // Cherry blossom pink
+  new THREE.Color(0xff9ac9), // Cotton-candy rose
+  new THREE.Color(0xffbddb), // Soft petal pink
+  new THREE.Color(0xff5298), // Deep sakura magenta
+  new THREE.Color(0xffd2e8), // Blush sakura cream
+];
+
+const CYBER_COLORS = [
+  new THREE.Color(0x00f0ff), // Electric cyan
+  new THREE.Color(0x38d6ff), // Plasma sky
+  new THREE.Color(0x00a8ff), // Neon azure
+  new THREE.Color(0x7ef7ff), // Ice glow
+  new THREE.Color(0x5682ff), // Electric cobalt
+];
+
+const INFERNO_COLORS = [
+  new THREE.Color(0xff5a1f), // Molten orange
+  new THREE.Color(0xff8c24), // Blazing amber
+  new THREE.Color(0xff2c49), // Hot crimson
+  new THREE.Color(0xffbb33), // Flame gold
+  new THREE.Color(0xff6b35), // Ember coral
+];
+
 const CLOUD_WHITE = new THREE.Color(0xf6f8fd);
 const WARM_CLOUD_WHITE = new THREE.Color(0xfcf9f0);
+const SAKURA_CLOUD_WHITE = new THREE.Color(0xfff1f7);
+const CYBER_CLOUD_WHITE = new THREE.Color(0xe8fbff);
+const INFERNO_CLOUD_WHITE = new THREE.Color(0xf2e8e2);
 
 // Reusable scratch math objects (zero per-frame GC allocations!)
 const _mat4 = new THREE.Matrix4();
@@ -102,7 +129,6 @@ function createLumpyCloudGeo(): THREE.BufferGeometry {
     const vx = posAttr.getX(i);
     const vy = posAttr.getY(i);
     const vz = posAttr.getZ(i);
-    // Deterministic subtle organic lumpiness so clouds look plump & painterly
     const n =
       1.0 +
       0.11 * Math.sin(vx * 3.7 + vy * 2.3) +
@@ -309,7 +335,7 @@ export class DriftVFX {
   }
 
   /**
-   * General purpose radial particle burst (cash pickups, prop smashes, power-ups, banking).
+   * General purpose radial particle burst (cash pickups, prop smashes, power-ups, jump landings).
    */
   public spawnBurst(
     x: number,
@@ -325,7 +351,6 @@ export class DriftVFX {
       const ang = (i / n) * Math.PI * 2 + (Math.random() - 0.5) * 0.45;
       const horizSpeed = 4.5 + Math.random() * 10.5;
       const upSpeed = 4.5 + Math.random() * 8.5;
-      // Add subtle brightness variation so bursts pop cheerfully
       const bright = 0.85 + Math.random() * 0.3;
       this.allocSpark(
         x + (Math.random() - 0.5) * 0.5,
@@ -344,7 +369,7 @@ export class DriftVFX {
   }
 
   /**
-   * Directional fiery spark spray for building/wall/cop collisions.
+   * Directional fiery spark spray for building/wall/traffic/cop collisions.
    */
   public spawnCollisionSparks(
     x: number,
@@ -362,7 +387,6 @@ export class DriftVFX {
       const spd = (5 + Math.random() * 13) * (0.65 + intensity * 0.55);
       const up = 3.5 + Math.random() * 7.5;
 
-      // Hot spark palette: white-yellow-orange
       const t = Math.random();
       const r = 1.0;
       const g = t < 0.35 ? 0.98 : t < 0.75 ? 0.74 : 0.42;
@@ -390,8 +414,6 @@ export class DriftVFX {
 
     this.colorPhase += dt * 3.4;
 
-    // Compute exact world positions of both rear wheels using heading convention:
-    // forward = (sinH, cosH), left (+X local) = (cosH, -sinH), right (-X local) = (-cosH, sinH)
     const sinH = Math.sin(state.heading);
     const cosH = Math.cos(state.heading);
     const fwdX = sinH;
@@ -407,16 +429,16 @@ export class DriftVFX {
     const rightWheelX = rearCenterX - leftX * this.rearTrackHalf;
     const rightWheelZ = rearCenterZ - leftZ * this.rearTrackHalf;
 
-    // 1. Emit thick billowy tire smoke & lay dark skid marks during drifts
+    // 1. Emit billowy tire smoke & lay dark skid marks ONLY when grounded!
+    const grounded = !state.isAirborne && state.y < 0.28;
     const slidingHard =
-      state.isDrifting || (state.speed > 7.5 && state.driftAngleDeg >= 10.5);
+      grounded && (state.isDrifting || (state.speed > 7.5 && state.driftAngleDeg >= 10.5));
 
     if (slidingHard) {
       const intensity = Math.min(
         1.45,
         0.45 + (state.driftAngleDeg / 44) * 0.65 + (state.speed / 45) * 0.35
       );
-      // Dense overlapping emission rate for lush cumulus plumes (photo-1..3.jpg!)
       const puffsPerSec = 32 + intensity * 30;
       this.smokeAccumulator += puffsPerSec * dt;
 
@@ -425,7 +447,6 @@ export class DriftVFX {
         this.smokeAccumulator -= 1;
         spawnedThisFrame++;
 
-        // Alternate left & right rear tires with slight jitter so both streams billow thickly
         const useLeft = (this.puffCursor & 1) === 0;
         const wx = useLeft ? leftWheelX : rightWheelX;
         const wz = useLeft ? leftWheelZ : rightWheelZ;
@@ -433,10 +454,8 @@ export class DriftVFX {
         this.spawnSmokePuff(wx, wz, state, smokeStyle, intensity);
       }
 
-      // Lay seamless persistent dark rubber skid marks behind BOTH rear wheels
       this.updateSkidMarks(leftWheelX, leftWheelZ, rightWheelX, rightWheelZ);
 
-      // Drift-zone hot pink/gold sparks off rear tires (matching photo-2.jpg!)
       if (state.inDriftZone) {
         this.zoneSparkAccumulator += (18 + state.driftMultiplier * 6) * dt;
         while (this.zoneSparkAccumulator >= 1) {
@@ -465,29 +484,54 @@ export class DriftVFX {
       this.smokeAccumulator = Math.min(this.smokeAccumulator, 0.5);
     }
 
-    // 2. Emit nitro boost embers trailing behind the exhaust
+    // 2. Emit nitro boost embers trailing behind the exhaust (works midair on jumps too!)
     if (state.isBoosting) {
       this.nitroSparkAccumulator += 36 * dt;
       const tailX = state.x - fwdX * 2.55;
       const tailZ = state.z - fwdZ * 2.55;
+      const baseY = Math.max(0, state.y) + 0.34;
 
       while (this.nitroSparkAccumulator >= 1) {
         this.nitroSparkAccumulator -= 1;
         const sideJitter = (Math.random() - 0.5) * 1.1;
         const isGold = smokeStyle === 'golden';
-        const isCyan = !isGold && Math.random() > 0.38;
+        const isInferno = smokeStyle === 'inferno';
+        const isSakura = smokeStyle === 'sakura';
+        const isCyan = !isGold && !isInferno && !isSakura && Math.random() > 0.35;
+
+        let r = 1.0;
+        let g = 0.65;
+        let b = 0.22;
+        if (isGold) {
+          r = 1.0;
+          g = 0.85;
+          b = 0.25;
+        } else if (isInferno) {
+          r = 1.0;
+          g = 0.38;
+          b = 0.14;
+        } else if (isSakura) {
+          r = 1.0;
+          g = 0.48;
+          b = 0.78;
+        } else if (isCyan) {
+          r = 0.2;
+          g = 0.94;
+          b = 1.0;
+        }
+
         this.allocSpark(
           tailX + leftX * sideJitter,
-          0.34 + Math.random() * 0.18,
+          baseY + Math.random() * 0.18,
           tailZ + leftZ * sideJitter,
           -fwdX * (10 + Math.random() * 9) + (Math.random() - 0.5) * 3.5,
           1.2 + Math.random() * 2.6,
           -fwdZ * (10 + Math.random() * 9) + (Math.random() - 0.5) * 3.5,
           0.18 + Math.random() * 0.2,
           0.65 + Math.random() * 0.5,
-          isGold ? 1.0 : isCyan ? 0.25 : 1.0,
-          isGold ? 0.85 : isCyan ? 0.92 : 0.65,
-          isGold ? 0.25 : isCyan ? 1.0 : 0.22
+          r,
+          g,
+          b
         );
       }
     }
@@ -516,7 +560,6 @@ export class DriftVFX {
     p.y = 0.34 + Math.random() * 0.22;
     p.z = wz + (Math.random() - 0.5) * jitter;
 
-    // Gentle drift inertia trailing slightly off the car + soft cumulus upward rise
     p.vx = state.vx * 0.14 + (Math.random() - 0.5) * 2.6;
     p.vy = 1.15 + Math.random() * 1.35 + intensity * 0.45;
     p.vz = state.vz * 0.14 + (Math.random() - 0.5) * 2.6;
@@ -532,11 +575,32 @@ export class DriftVFX {
     p.startScale = 0.36 + Math.random() * 0.24;
     p.peakScale = (1.18 + Math.random() * 0.78) * (0.85 + intensity * 0.32);
 
-    // Pick signature color progression matching photo-1..3.jpg!
+    // Pick signature color progression across all 6 SmokeStyles
     let birthColor: THREE.Color;
     let endColor = CLOUD_WHITE;
 
-    if (smokeStyle === 'golden') {
+    if (smokeStyle === 'sakura') {
+      endColor = SAKURA_CLOUD_WHITE;
+      const palIdx =
+        Math.floor(this.colorPhase + Math.random() * 1.7) % SAKURA_COLORS.length;
+      const satMix = state.driftMultiplier >= 3 ? 1.0 : 0.82;
+      _color.copy(SAKURA_CLOUD_WHITE).lerp(SAKURA_COLORS[palIdx], satMix);
+      birthColor = _color;
+    } else if (smokeStyle === 'cyber') {
+      endColor = CYBER_CLOUD_WHITE;
+      const palIdx =
+        Math.floor(this.colorPhase + Math.random() * 1.7) % CYBER_COLORS.length;
+      const satMix = state.driftMultiplier >= 3 ? 1.0 : 0.84;
+      _color.copy(CYBER_CLOUD_WHITE).lerp(CYBER_COLORS[palIdx], satMix);
+      birthColor = _color;
+    } else if (smokeStyle === 'inferno') {
+      endColor = INFERNO_CLOUD_WHITE;
+      const palIdx =
+        Math.floor(this.colorPhase + Math.random() * 1.7) % INFERNO_COLORS.length;
+      const satMix = state.driftMultiplier >= 3 ? 1.0 : 0.84;
+      _color.copy(INFERNO_CLOUD_WHITE).lerp(INFERNO_COLORS[palIdx], satMix);
+      birthColor = _color;
+    } else if (smokeStyle === 'golden') {
       endColor = WARM_CLOUD_WHITE;
       if (state.driftMultiplier >= 3) {
         const palIdx =
@@ -547,7 +611,6 @@ export class DriftVFX {
         birthColor = GOLDEN_LOW_COLORS[palIdx];
       }
     } else if (smokeStyle === 'iridescent' && state.driftMultiplier >= 3) {
-      // Smooth swirling pastel cotton-candy prism near tires -> billowy white clouds behind!
       const palIdx =
         Math.floor(this.colorPhase + Math.random() * 1.8) % IRIDESCENT_COLORS.length;
       const rawPastel = IRIDESCENT_COLORS[palIdx];
@@ -596,7 +659,6 @@ export class DriftVFX {
       p.rotY += p.rotSpeedY * dt;
 
       const t = p.age / p.maxAge;
-      // Billowy growth curve: swells fast in first 28%, hovers lushly, shrinks cleanly to 0 in last 32%
       let s: number;
       if (t < 0.28) {
         const u = t / 0.28;
@@ -611,7 +673,6 @@ export class DriftVFX {
         s = p.peakScale * easeIn;
       }
 
-      // Smoothly transition iridescent/golden pastel birth color toward creamy cloud white as plume trails!
       const colorMix = t < 0.16 ? 0 : t > 0.68 ? 1 : (t - 0.16) / 0.52;
       _color.setRGB(
         p.sr + (p.er - p.sr) * colorMix,
@@ -627,7 +688,6 @@ export class DriftVFX {
       _mat4.compose(_pos, _quat, _scale);
       this.smokeMesh.setMatrixAt(i, _mat4);
 
-      // Subtle unified comic rim outline shell (1.065x BackSide)
       const outS = s * 1.065;
       _scale.set(outS, outS * 0.9, outS);
       _mat4.compose(_pos, _quat, _scale);
@@ -654,7 +714,6 @@ export class DriftVFX {
     const dl = Math.hypot(lx - this.prevLeftX, lz - this.prevLeftZ);
     const dr = Math.hypot(rx - this.prevRightX, rz - this.prevRightZ);
 
-    // Guard against car teleport/reset stretching a line across the map
     if (dl > SKID_MAX_STEP || dr > SKID_MAX_STEP) {
       this.prevLeftX = lx;
       this.prevLeftZ = lz;
@@ -700,7 +759,6 @@ export class DriftVFX {
 
     _pos.set(midX, SKID_Y, midZ);
     _quat.setFromAxisAngle(_yAxis, angle);
-    // Slight length overlap (+0.16) guarantees seamless corner joins with zero triangular gaps!
     _scale.set(SKID_WIDTH, 1, dist + 0.16);
     _mat4.compose(_pos, _quat, _scale);
     this.skidMesh.setMatrixAt(idx, _mat4);
@@ -762,7 +820,6 @@ export class DriftVFX {
       sp.y += sp.vy * dt;
       sp.z += sp.vz * dt;
 
-      // Crisp bounce off road asphalt
       if (sp.y < 0.12) {
         sp.y = 0.12;
         sp.vy = Math.abs(sp.vy) * 0.42;
@@ -776,7 +833,6 @@ export class DriftVFX {
       _pos.set(sp.x, sp.y, sp.z);
       _euler.set(sp.age * 11, sp.age * 15, 0);
       _quat.setFromEuler(_euler);
-      // Slight streak elongation along motion
       _scale.set(s * 0.85, s * 0.85, s * 1.45);
       _mat4.compose(_pos, _quat, _scale);
       this.sparkMesh.setMatrixAt(i, _mat4);

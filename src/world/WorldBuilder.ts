@@ -1,17 +1,19 @@
 import * as THREE from 'three';
-import { WORLD_HALF_SIZE } from '../types';
+import { JumpRamp, WORLD_HALF_SIZE } from '../types';
 import {
   BuildingDef,
   CraneDef,
   DOCKS_DRIFT_DONUT,
   DriftZoneDef,
   HERO_ROUNDABOUT,
+  LANDMARK_SPOTS,
   RoadSegment,
   WorldMapData,
 } from './MapLayout';
 import {
   INK_COLOR,
   addInkEdges,
+  addInvertedOutline,
   createAsphaltTexture,
   createAwningTexture,
   createConcreteTexture,
@@ -19,10 +21,15 @@ import {
   createDriftPaintTexture,
   createGrassTexture,
   createHazardStripeTexture,
+  createHelipadTexture,
+  createJumpRampDeckTexture,
+  createNightWindowGlowMap,
   createOceanTexture,
+  createRampApproachChevronTexture,
   createRoadArrowTexture,
   createSandTexture,
   createSidewalkTexture,
+  createSoftGlowDiscTexture,
   createTealTileTexture,
   createToonMaterial,
   createWindowFacadeTexture,
@@ -52,6 +59,24 @@ export class WorldBuilder {
   private readonly dummyObj = new THREE.Object3D();
   private elapsed = 0;
 
+  // V2 Night-mode reactive materials & animated landmarks (zero extra PointLights!)
+  private readonly nightFacadeMats: THREE.MeshToonMaterial[] = [];
+  private readonly nightAccentMats: Array<{
+    mat: THREE.MeshToonMaterial;
+    dayIntensity: number;
+    nightIntensity: number;
+  }> = [];
+  private lampBulbMat: THREE.MeshToonMaterial | null = null;
+  private lampPoolMat: THREE.MeshBasicMaterial | null = null;
+  private lampPoolInst: THREE.InstancedMesh | null = null;
+  private rampChevronMat: THREE.MeshBasicMaterial | null = null;
+  private lighthouseBeamPivot: THREE.Group | null = null;
+  private lighthouseBeamMat: THREE.MeshBasicMaterial | null = null;
+  private koiSpireFinial: THREE.Object3D | null = null;
+  private cargoShipGroup: THREE.Group | null = null;
+  private towerBeaconMat: THREE.MeshBasicMaterial | null = null;
+  private currentDarkness = 0;
+
   // Collector for merging all static architectural ink lines into a single draw call!
   private inkPositions: number[] = [];
 
@@ -68,10 +93,12 @@ export class WorldBuilder {
     this.buildRoadsAndPads(map);
     this.buildDriftZones(map.driftZones);
     this.buildRoadMarkings(map);
+    this.buildJumpRamps(map.jumpRamps);
     this.buildHeroRoundabout();
     this.buildDocksDonutCenter();
     this.buildSidewalks(map);
     this.buildBuildings(map.buildings);
+    this.buildLandmarks();
     this.buildContainers(map);
     this.buildCranes(map.cranes);
     this.buildTrees(map);
@@ -822,8 +849,15 @@ export class WorldBuilder {
       let mat = facadeMatCache.get(key);
       if (!mat) {
         const tex = createWindowFacadeTexture(b.wallColor, style, b.floors);
-        mat = createToonMaterial(0xffffff, { map: tex });
+        const glowMap = createNightWindowGlowMap(style, b.floors);
+        mat = createToonMaterial(0xffffff, {
+          map: tex,
+          emissive: 0xffe4a8,
+          emissiveMap: glowMap,
+          emissiveIntensity: 0,
+        });
         facadeMatCache.set(key, mat);
+        this.nightFacadeMats.push(mat);
       }
       return mat;
     };
@@ -1304,7 +1338,8 @@ export class WorldBuilder {
     if (lamps.length === 0) return;
 
     const poleMat = createToonMaterial(0x2d323e);
-    const bulbMat = createToonMaterial(0xfff4cf, { emissive: 0xffe699, emissiveIntensity: 0.45 });
+    const bulbMat = createToonMaterial(0xfff4cf, { emissive: 0xffe08a, emissiveIntensity: 0.35 });
+    this.lampBulbMat = bulbMat;
     const redBannerMat = createToonMaterial(0xd1343a, { side: THREE.DoubleSide });
     const cyanBannerMat = createToonMaterial(0x20a8b8, { side: THREE.DoubleSide });
 
@@ -1317,6 +1352,23 @@ export class WorldBuilder {
     const armInst = new THREE.InstancedMesh(armGeo, poleMat, lamps.length);
     const headInst = new THREE.InstancedMesh(headGeo, bulbMat, lamps.length);
     poleInst.castShadow = true;
+
+    // Instanced warm additive ground light-pools beneath every streetlamp (active at Sunset/Night!)
+    const poolGeo = new THREE.PlaneGeometry(14, 14);
+    poolGeo.rotateX(-Math.PI / 2);
+    const poolMat = new THREE.MeshBasicMaterial({
+      map: createSoftGlowDiscTexture(),
+      color: 0xffd98c,
+      transparent: true,
+      opacity: 0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    this.lampPoolMat = poolMat;
+    const poolInst = new THREE.InstancedMesh(poolGeo, poolMat, lamps.length);
+    poolInst.visible = false;
+    poolInst.renderOrder = 2;
+    this.lampPoolInst = poolInst;
 
     const redBanners = lamps.filter((l) => l.hasBanner && l.bannerColor !== '#20a8b8');
     const cyanBanners = lamps.filter((l) => l.hasBanner && l.bannerColor === '#20a8b8');
@@ -1350,6 +1402,13 @@ export class WorldBuilder {
       this.dummyObj.updateMatrix();
       headInst.setMatrixAt(i, this.dummyObj.matrix);
 
+      // Warm ground light pool under lantern head
+      this.dummyObj.position.set(l.x + sinR * 2.4, 0.08, l.z + cosR * 2.4);
+      this.dummyObj.rotation.set(0, 0, 0);
+      this.dummyObj.scale.set(1, 1, 1);
+      this.dummyObj.updateMatrix();
+      poolInst.setMatrixAt(i, this.dummyObj.matrix);
+
       // Hanging banner (matching photo-1..3 red vertical banners!)
       if (l.hasBanner) {
         this.dummyObj.position.set(l.x + sinR * 0.72, 5.1, l.z + cosR * 0.72);
@@ -1363,7 +1422,7 @@ export class WorldBuilder {
       }
     }
 
-    this.root.add(poleInst, armInst, headInst);
+    this.root.add(poleInst, armInst, headInst, poolInst);
     if (redInst) this.root.add(redInst);
     if (cyanInst) this.root.add(cyanInst);
   }
@@ -1439,8 +1498,687 @@ export class WorldBuilder {
     this.root.add(inst);
   }
 
+  // ---------------------------------------------------------------------------
+  // 17. BIG-AIR STUNT JUMP RAMPS (8 Ramps with Hazard Decks & Approach Chevrons!)
+  // ---------------------------------------------------------------------------
+  private buildJumpRamps(ramps: JumpRamp[]): void {
+    if (ramps.length === 0) return;
+
+    const sideMat = createToonMaterial(0xffffff, { map: createHazardStripeTexture() });
+    const backMat = createToonMaterial(0x283040);
+    const deckMat = createToonMaterial(0xffffff, {
+      map: createJumpRampDeckTexture(),
+      emissive: 0x00d9ff,
+      emissiveIntensity: 0.14,
+    });
+    this.nightAccentMats.push({ mat: deckMat, dayIntensity: 0.12, nightIntensity: 0.42 });
+
+    const lipGlowMat = createToonMaterial(0x00e5ff, {
+      emissive: 0x00f0ff,
+      emissiveIntensity: 0.5,
+    });
+    this.nightAccentMats.push({ mat: lipGlowMat, dayIntensity: 0.4, nightIntensity: 1.35 });
+
+    const chevronMat = new THREE.MeshBasicMaterial({
+      map: createRampApproachChevronTexture(),
+      transparent: true,
+      opacity: 0.9,
+      depthWrite: false,
+    });
+    this.rampChevronMat = chevronMat;
+
+    for (const ramp of ramps) {
+      const g = new THREE.Group();
+      g.position.set(ramp.x, 0, ramp.z);
+      g.rotation.y = ramp.heading; // +Z in local space points in ramp launch direction!
+      this.root.add(g);
+
+      const halfLen = ramp.length * 0.5;
+      const rampH = Math.min(2.6, Math.max(1.85, ramp.length * Math.tan((ramp.launchAngleDeg * Math.PI) / 180) * 0.46));
+
+      // Extruded wedge body: low approach at z = -halfLen, high launch lip at z = +halfLen
+      const wedge = new THREE.Shape();
+      wedge.moveTo(-halfLen, 0);
+      wedge.lineTo(halfLen, 0);
+      wedge.lineTo(halfLen, rampH);
+      wedge.lineTo(-halfLen, 0.06);
+      wedge.closePath();
+
+      const wedgeGeo = new THREE.ExtrudeGeometry(wedge, {
+        depth: ramp.width,
+        bevelEnabled: false,
+      });
+      wedgeGeo.translate(0, 0, -ramp.width * 0.5);
+      // Rotate so shape +X -> +Z (launch dir) and extrusion Z -> X (width)
+      wedgeGeo.rotateY(-Math.PI * 0.5);
+
+      const wedgeMesh = new THREE.Mesh(wedgeGeo, [sideMat, backMat]);
+      wedgeMesh.castShadow = true;
+      wedgeMesh.receiveShadow = true;
+      g.add(wedgeMesh);
+
+      const rampWorldMat = new THREE.Matrix4().compose(
+        new THREE.Vector3(ramp.x, 0, ramp.z),
+        new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), ramp.heading),
+        new THREE.Vector3(1, 1, 1),
+      );
+      this.pushInkEdges(wedgeGeo, rampWorldMat, 22);
+
+      // Sloped textured launch deck flush atop the wedge hypotenuse
+      const rise = rampH - 0.06;
+      const slopeLen = Math.hypot(ramp.length, rise);
+      const slopeAngle = Math.atan2(rise, ramp.length);
+      const deckGeo = new THREE.PlaneGeometry(ramp.width - 0.14, slopeLen);
+      deckGeo.rotateX(-Math.PI * 0.5);
+      deckGeo.rotateY(Math.PI); // Top of canvas (cyan lip) points toward +Z!
+      deckGeo.rotateX(-slopeAngle); // Lift +Z edge up to rampH!
+      const deckMesh = new THREE.Mesh(deckGeo, deckMat);
+      deckMesh.position.set(0, (rampH + 0.06) * 0.5 + 0.04, 0);
+      deckMesh.receiveShadow = true;
+      g.add(deckMesh);
+
+      // Glowing cyan launch lip bar at top edge (+Z)
+      const lipGeo = new THREE.BoxGeometry(ramp.width + 0.25, 0.26, 0.42);
+      const lipMesh = new THREE.Mesh(lipGeo, lipGlowMat);
+      lipMesh.position.set(0, rampH - 0.05, halfLen - 0.12);
+      g.add(lipMesh);
+
+      // Glowing road approach chevrons on asphalt leading into ramp (-Z)
+      const chevGeo = new THREE.PlaneGeometry(ramp.width * 0.86, 11.5);
+      chevGeo.rotateX(-Math.PI * 0.5);
+      chevGeo.rotateY(Math.PI); // Chevrons point toward +Z (straight up the ramp!)
+      const chevMesh = new THREE.Mesh(chevGeo, chevronMat);
+      chevMesh.position.set(0, 0.052, -halfLen - 6.8);
+      chevMesh.renderOrder = 2;
+      g.add(chevMesh);
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // 18. ICONIC DISTRICT LANDMARKS (V2 Pillar 1 — 1 Signature Focal Point / District!)
+  // ---------------------------------------------------------------------------
+  private buildLandmarks(): void {
+    this.buildSyndicateTower();
+    this.buildToriiGate();
+    this.buildKoiFountainSpire();
+    this.buildCoastalLighthouseAndBoardwalkArch();
+    this.buildMooredCargoShip();
+  }
+
   /**
-   * Per-frame lightweight ambient updates: drifting sakura petals + gentle ocean wave shimmer.
+   * Downtown Landmark: Towering Cel-Shaded Syndicate Tower with Rooftop "H" Helipad
+   * & Glowing Neon Accent Strips at (-46.5, -134).
+   */
+  private buildSyndicateTower(): void {
+    const st = LANDMARK_SPOTS.syndicateTower;
+    const baseY = 0.28;
+    const g = new THREE.Group();
+    g.position.set(st.x, baseY, st.z);
+    this.root.add(g);
+
+    const towerFacadeTex = createWindowFacadeTexture('#34425c', 'modern', 5);
+    const towerGlowMap = createNightWindowGlowMap('modern', 5);
+    const towerMat = createToonMaterial(0xffffff, {
+      map: towerFacadeTex,
+      emissive: 0x9be8ff,
+      emissiveMap: towerGlowMap,
+      emissiveIntensity: 0.08,
+    });
+    this.nightFacadeMats.push(towerMat);
+
+    const trimMat = createToonMaterial(0x23293a);
+    const magentaNeon = createToonMaterial(0xff2e97, {
+      emissive: 0xff2e97,
+      emissiveIntensity: 0.55,
+    });
+    const cyanNeon = createToonMaterial(0x00e5ff, {
+      emissive: 0x00e5ff,
+      emissiveIntensity: 0.55,
+    });
+    this.nightAccentMats.push(
+      { mat: magentaNeon, dayIntensity: 0.45, nightIntensity: 1.65 },
+      { mat: cyanNeon, dayIntensity: 0.45, nightIntensity: 1.65 },
+    );
+
+    // Podium base (30x30, height 10)
+    const podiumGeo = new THREE.BoxGeometry(30, 10, 30);
+    const podium = new THREE.Mesh(podiumGeo, [towerMat, towerMat, trimMat, trimMat, towerMat, towerMat]);
+    podium.position.y = 5;
+    podium.castShadow = true;
+    podium.receiveShadow = true;
+    g.add(podium);
+    this.pushInkEdges(podiumGeo, new THREE.Matrix4().makeTranslation(st.x, baseY + 5, st.z));
+
+    // Mid skyscraper shaft (24x24, height 26)
+    const shaftGeo = new THREE.BoxGeometry(24, 26, 24);
+    const shaft = new THREE.Mesh(shaftGeo, [towerMat, towerMat, trimMat, trimMat, towerMat, towerMat]);
+    shaft.position.y = 10 + 13;
+    shaft.castShadow = true;
+    shaft.receiveShadow = true;
+    g.add(shaft);
+    this.pushInkEdges(shaftGeo, new THREE.Matrix4().makeTranslation(st.x, baseY + 23, st.z));
+
+    // Upper crown setback (19x19, height 12)
+    const crownGeo = new THREE.BoxGeometry(19, 12, 19);
+    const crown = new THREE.Mesh(crownGeo, [towerMat, towerMat, trimMat, trimMat, towerMat, towerMat]);
+    crown.position.y = 36 + 6;
+    crown.castShadow = true;
+    crown.receiveShadow = true;
+    g.add(crown);
+    this.pushInkEdges(crownGeo, new THREE.Matrix4().makeTranslation(st.x, baseY + 42, st.z));
+
+    // 4 Vertical glowing corner neon stripes racing up the shaft
+    const stripGeo = new THREE.BoxGeometry(0.65, 36, 0.65);
+    const cornerOffsets: Array<[number, number]> = [
+      [-12.1, -12.1],
+      [12.1, -12.1],
+      [-12.1, 12.1],
+      [12.1, 12.1],
+    ];
+    for (let i = 0; i < cornerOffsets.length; i++) {
+      const [cx, cz] = cornerOffsets[i];
+      const strip = new THREE.Mesh(stripGeo, i % 2 === 0 ? cyanNeon : magentaNeon);
+      strip.position.set(cx, 28, cz);
+      g.add(strip);
+    }
+
+    // Glowing roof neon crown ring marquee
+    const marqueeGeo = new THREE.BoxGeometry(20.2, 1.35, 20.2);
+    const marquee = new THREE.Mesh(marqueeGeo, magentaNeon);
+    marquee.position.y = 47.4;
+    g.add(marquee);
+    this.pushInkEdges(marqueeGeo, new THREE.Matrix4().makeTranslation(st.x, baseY + 47.4, st.z));
+
+    // Rooftop "H" Helipad (y = 48.2)
+    const helipadGeo = new THREE.PlaneGeometry(16, 16);
+    helipadGeo.rotateX(-Math.PI / 2);
+    const helipadMat = createToonMaterial(0xffffff, {
+      map: createHelipadTexture(),
+      emissive: 0xffe48a,
+      emissiveIntensity: 0.12,
+    });
+    this.nightAccentMats.push({ mat: helipadMat, dayIntensity: 0.08, nightIntensity: 0.45 });
+    const helipad = new THREE.Mesh(helipadGeo, helipadMat);
+    helipad.position.y = 48.12;
+    g.add(helipad);
+
+    // 4 pulsing corner aviation beacons on the helipad roof
+    const beaconGeo = new THREE.SphereGeometry(0.55, 8, 6);
+    const beaconMat = new THREE.MeshBasicMaterial({ color: 0xff335c });
+    this.towerBeaconMat = beaconMat;
+    for (const [bx, bz] of [
+      [-8.4, -8.4],
+      [8.4, -8.4],
+      [-8.4, 8.4],
+      [8.4, 8.4],
+    ]) {
+      const b = new THREE.Mesh(beaconGeo, beaconMat);
+      b.position.set(bx, 48.65, bz);
+      g.add(b);
+    }
+
+    // Communications spire on corner of roof
+    const spireGeo = new THREE.CylinderGeometry(0.16, 0.5, 9, 6);
+    const spire = new THREE.Mesh(spireGeo, trimMat);
+    spire.position.set(-7.5, 52.5, -7.5);
+    g.add(spire);
+  }
+
+  /**
+   * Cherry Blossom Plaza Landmark #1: Towering Scarlet Cel-Shaded Torii Arch Gate
+   * spanning the main Sakura Boulevard right at the Hero Roundabout entrance (116, -180)!
+   * Pillars stand cleanly on the sidewalks outside the road (z = -196.4 & -163.6), overhead arch at y = 10.5..13!
+   */
+  private buildToriiGate(): void {
+    const tg = LANDMARK_SPOTS.toriiGate;
+    const g = new THREE.Group();
+    g.position.set(tg.x, 0, tg.z);
+    this.root.add(g);
+
+    const vermilionMat = createToonMaterial(0xe03232);
+    const blackCapMat = createToonMaterial(0x1f2430);
+    const goldMat = createToonMaterial(0xffd23f, {
+      emissive: 0xffc633,
+      emissiveIntensity: 0.28,
+    });
+    const lanternMat = createToonMaterial(0xffe7b8, {
+      emissive: 0xff9b54,
+      emissiveIntensity: 0.55,
+    });
+    this.nightAccentMats.push(
+      { mat: goldMat, dayIntensity: 0.2, nightIntensity: 0.85 },
+      { mat: lanternMat, dayIntensity: 0.45, nightIntensity: 1.75 },
+    );
+
+    const spanZ = tg.pillarOffsetZ * 2; // 32.8u spanning full 28u road + sidewalks!
+
+    // Twin scarlet pillars with dark stone plinth bases
+    const plinthGeo = new THREE.CylinderGeometry(1.15, 1.35, 1.5, 10);
+    const pillarGeo = new THREE.CylinderGeometry(0.82, 0.98, 12.2, 10);
+    for (const side of [-1, 1]) {
+      const pz = side * tg.pillarOffsetZ;
+      const plinth = new THREE.Mesh(plinthGeo, blackCapMat);
+      plinth.position.set(0, 0.75, pz);
+      plinth.castShadow = true;
+      addInvertedOutline(plinth, 1.08, INK_COLOR);
+      g.add(plinth);
+
+      const pillar = new THREE.Mesh(pillarGeo, vermilionMat);
+      pillar.position.set(0, 6.8, pz);
+      pillar.castShadow = true;
+      addInvertedOutline(pillar, 1.07, INK_COLOR);
+      g.add(pillar);
+    }
+
+    // Lower tie beam (Nuki) at y = 10.6
+    const nukiGeo = new THREE.BoxGeometry(1.1, 1.05, spanZ + 5.5);
+    const nuki = new THREE.Mesh(nukiGeo, vermilionMat);
+    nuki.position.set(0, 10.6, 0);
+    nuki.castShadow = true;
+    addInkEdges(nuki, 24);
+    g.add(nuki);
+
+    // Upper grand lintel (Kasagi) at y = 12.6 with upturned wing tips + black top cap
+    const kasagiGeo = new THREE.BoxGeometry(1.75, 1.25, spanZ + 8.5);
+    const kasagi = new THREE.Mesh(kasagiGeo, vermilionMat);
+    kasagi.position.set(0, 12.6, 0);
+    kasagi.castShadow = true;
+    addInkEdges(kasagi, 24);
+    g.add(kasagi);
+
+    const capGeo = new THREE.BoxGeometry(2.1, 0.52, spanZ + 9.4);
+    const cap = new THREE.Mesh(capGeo, blackCapMat);
+    cap.position.set(0, 13.45, 0);
+    addInkEdges(cap, 24);
+    g.add(cap);
+
+    // Upturned end-cap wings
+    const wingGeo = new THREE.BoxGeometry(2.0, 0.9, 2.8);
+    for (const side of [-1, 1]) {
+      const wing = new THREE.Mesh(wingGeo, blackCapMat);
+      wing.position.set(0, 13.85, side * (spanZ * 0.5 + 4.4));
+      wing.rotation.x = side * 0.28;
+      addInkEdges(wing, 24);
+      g.add(wing);
+    }
+
+    // Center golden crest plaque (Gakuzuka)
+    const plaqueGeo = new THREE.BoxGeometry(1.4, 1.8, 1.6);
+    const plaque = new THREE.Mesh(plaqueGeo, goldMat);
+    plaque.position.set(0, 11.6, 0);
+    addInkEdges(plaque, 24);
+    g.add(plaque);
+
+    // Hanging glowing paper lanterns beneath the Nuki beam (4 lanterns!)
+    const lanternGeo = new THREE.CylinderGeometry(0.42, 0.36, 1.15, 8);
+    for (const lz of [-11, -5.5, 5.5, 11]) {
+      const lant = new THREE.Mesh(lanternGeo, lanternMat);
+      lanternGeo.computeBoundingBox();
+      lant.position.set(0, 9.4, lz);
+      addInvertedOutline(lant, 1.1, INK_COLOR);
+      g.add(lant);
+    }
+  }
+
+  /**
+   * Cherry Blossom Plaza Landmark #2: Glowing Koi Fountain Spire at exact center (180, -180)
+   * of the Hero Roundabout island!
+   */
+  private buildKoiFountainSpire(): void {
+    const ks = LANDMARK_SPOTS.koiSpire;
+    const g = new THREE.Group();
+    g.position.set(ks.x, 1.15, ks.z);
+    this.root.add(g);
+
+    const stoneMat = createToonMaterial(0xe3ddd1);
+    const waterGlowMat = createToonMaterial(0x3be2f5, {
+      emissive: 0x00e5ff,
+      emissiveIntensity: 0.45,
+    });
+    const koiGoldMat = createToonMaterial(0xff9a3d, {
+      emissive: 0xff8024,
+      emissiveIntensity: 0.3,
+    });
+    const sakuraCrystalMat = createToonMaterial(0xff79b0, {
+      emissive: 0xff3b94,
+      emissiveIntensity: 0.5,
+    });
+    this.nightAccentMats.push(
+      { mat: waterGlowMat, dayIntensity: 0.38, nightIntensity: 1.55 },
+      { mat: koiGoldMat, dayIntensity: 0.25, nightIntensity: 1.15 },
+      { mat: sakuraCrystalMat, dayIntensity: 0.45, nightIntensity: 1.65 },
+    );
+
+    // Tiered stone fountain pedestal
+    const tier1Geo = new THREE.CylinderGeometry(1.75, 2.2, 1.1, 10);
+    const tier1 = new THREE.Mesh(tier1Geo, stoneMat);
+    tier1.position.y = 0.55;
+    tier1.castShadow = true;
+    addInkEdges(tier1, 24);
+    g.add(tier1);
+
+    // Rising glowing turquoise water column spire
+    const spireGeo = new THREE.CylinderGeometry(0.42, 1.05, 5.6, 10);
+    const spire = new THREE.Mesh(spireGeo, waterGlowMat);
+    spire.position.y = 3.8;
+    addInvertedOutline(spire, 1.08, INK_COLOR);
+    g.add(spire);
+
+    // Twin stylized leaping golden Koi arcs spiraling around the fountain spire!
+    const koiBodyGeo = new THREE.TorusGeometry(2.15, 0.36, 8, 18, Math.PI * 0.85);
+    for (let i = 0; i < 2; i++) {
+      const koi = new THREE.Mesh(koiBodyGeo, koiGoldMat);
+      koi.position.y = 2.6 + i * 1.1;
+      koi.rotation.y = i * Math.PI;
+      koi.rotation.z = 0.42;
+      koi.castShadow = true;
+      addInvertedOutline(koi, 1.1, INK_COLOR);
+      g.add(koi);
+    }
+
+    // Rotating glowing sakura lotus crystal finial at peak!
+    const finialGeo = new THREE.OctahedronGeometry(1.15, 0);
+    const finial = new THREE.Mesh(finialGeo, sakuraCrystalMat);
+    finial.position.y = 7.6;
+    finial.castShadow = true;
+    addInkEdges(finial, 20);
+    g.add(finial);
+    this.koiSpireFinial = finial;
+  }
+
+  /**
+   * Coastal Highway Landmarks:
+   * 1) Tall Red-and-White Striped Coastal Lighthouse at (-298, 294) with Rotating Translucent Beacon Beam!
+   * 2) Stylized Palm Boardwalk Arch at (-180, 284) framing the Wooden Ocean Pier!
+   */
+  private buildCoastalLighthouseAndBoardwalkArch(): void {
+    const lh = LANDMARK_SPOTS.coastalLighthouse;
+    const g = new THREE.Group();
+    g.position.set(lh.x, 0, lh.z);
+    this.root.add(g);
+
+    const redMat = createToonMaterial(0xdc363a);
+    const whiteMat = createToonMaterial(0xf5f2ea);
+    const darkMat = createToonMaterial(0x232836);
+    const lanternGlassMat = createToonMaterial(0xfff5c2, {
+      emissive: 0xffdf78,
+      emissiveIntensity: 0.75,
+    });
+    this.nightAccentMats.push({ mat: lanternGlassMat, dayIntensity: 0.65, nightIntensity: 2.0 });
+
+    // Stone coastal plinth
+    const baseGeo = new THREE.CylinderGeometry(5.1, 5.6, 2.2, 12);
+    const base = new THREE.Mesh(baseGeo, createToonMaterial(0xc8c0b4));
+    base.position.y = 1.1;
+    base.castShadow = true;
+    base.receiveShadow = true;
+    addInkEdges(base, 24);
+    g.add(base);
+
+    // 6 alternating red-and-white tapered lighthouse drums (y = 2.2..24.4)
+    const segs = 6;
+    const segH = 3.7;
+    for (let i = 0; i < segs; i++) {
+      const rBot = 4.6 - (i / segs) * 2.0;
+      const rTop = 4.6 - ((i + 1) / segs) * 2.0;
+      const drumGeo = new THREE.CylinderGeometry(rTop, rBot, segH, 14);
+      const drum = new THREE.Mesh(drumGeo, i % 2 === 0 ? whiteMat : redMat);
+      drum.position.y = 2.2 + i * segH + segH * 0.5;
+      drum.castShadow = true;
+      drum.receiveShadow = true;
+      addInvertedOutline(drum, [1.05, 1.0, 1.05], INK_COLOR);
+      g.add(drum);
+    }
+
+    // Black lookout gallery deck
+    const deckGeo = new THREE.CylinderGeometry(3.45, 3.1, 0.9, 14);
+    const deck = new THREE.Mesh(deckGeo, darkMat);
+    deck.position.y = 24.85;
+    deck.castShadow = true;
+    addInkEdges(deck, 24);
+    g.add(deck);
+
+    // Glowing lantern glass room
+    const glassGeo = new THREE.CylinderGeometry(2.15, 2.15, 3.1, 12);
+    const glass = new THREE.Mesh(glassGeo, lanternGlassMat);
+    glass.position.y = 26.8;
+    g.add(glass);
+
+    // Red domed cupola roof + spire
+    const domeGeo = new THREE.ConeGeometry(2.7, 3.2, 12);
+    const dome = new THREE.Mesh(domeGeo, redMat);
+    dome.position.y = 29.9;
+    dome.castShadow = true;
+    addInvertedOutline(dome, 1.06, INK_COLOR);
+    g.add(dome);
+
+    // Rotating glowing translucent dual-sided lighthouse beacon beam!
+    const beamPivot = new THREE.Group();
+    beamPivot.position.set(0, 26.8, 0);
+    g.add(beamPivot);
+    this.lighthouseBeamPivot = beamPivot;
+
+    const beamMat = new THREE.MeshBasicMaterial({
+      color: 0xffe896,
+      transparent: true,
+      opacity: 0.14,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    this.lighthouseBeamMat = beamMat;
+
+    const beamLen = 58;
+    const beamGeo = new THREE.ConeGeometry(10.5, beamLen, 12, 1, true);
+    // Point cone tip at origin, flare outward along +Z
+    beamGeo.rotateX(-Math.PI * 0.5);
+    beamGeo.translate(0, 0, beamLen * 0.5 + 1.8);
+
+    const beamA = new THREE.Mesh(beamGeo, beamMat);
+    beamA.rotation.x = 0.24; // Angled gently down toward ocean & beach!
+    beamPivot.add(beamA);
+
+    const beamB = new THREE.Mesh(beamGeo, beamMat);
+    beamB.rotation.y = Math.PI;
+    beamB.rotation.x = 0.24;
+    beamPivot.add(beamB);
+
+    // Coastal Boardwalk Palm Arch at pier entrance (-180, 284)
+    const ba = LANDMARK_SPOTS.boardwalkArch;
+    const archG = new THREE.Group();
+    archG.position.set(ba.x, 0, ba.z);
+    this.root.add(archG);
+
+    const postMat = createToonMaterial(0x8c5e35);
+    const tealSignMat = createToonMaterial(0x20b8c9, {
+      emissive: 0x00d9ff,
+      emissiveIntensity: 0.22,
+    });
+    const coralSignMat = createToonMaterial(0xff6b7a, {
+      emissive: 0xff4d6d,
+      emissiveIntensity: 0.28,
+    });
+    this.nightAccentMats.push(
+      { mat: tealSignMat, dayIntensity: 0.18, nightIntensity: 1.05 },
+      { mat: coralSignMat, dayIntensity: 0.22, nightIntensity: 1.15 },
+    );
+
+    const postGeo = new THREE.CylinderGeometry(0.55, 0.72, 9.2, 8);
+    for (const side of [-1, 1]) {
+      const post = new THREE.Mesh(postGeo, postMat);
+      post.position.set(side * ba.halfSpanX, 4.6, 0);
+      post.castShadow = true;
+      addInvertedOutline(post, 1.08, INK_COLOR);
+      archG.add(post);
+    }
+
+    // Curved surf-arch top beam + glowing warm string bulbs
+    const archGeo = new THREE.TorusGeometry(ba.halfSpanX, 0.55, 8, 20, Math.PI);
+    const arch = new THREE.Mesh(archGeo, tealSignMat);
+    arch.position.set(0, 8.6, 0);
+    arch.castShadow = true;
+    addInvertedOutline(arch, 1.08, INK_COLOR);
+    archG.add(arch);
+
+    const boardSignGeo = new THREE.BoxGeometry(10.5, 1.65, 0.65);
+    const boardSign = new THREE.Mesh(boardSignGeo, coralSignMat);
+    boardSign.position.set(0, 9.5, 0);
+    addInkEdges(boardSign, 24);
+    archG.add(boardSign);
+  }
+
+  /**
+   * Industrial Docks Landmark: Large Moored Container Cargo Ship floating in the
+   * East Harbor water at (364, 148) with stacked colorful deck containers & lit bridge!
+   */
+  private buildMooredCargoShip(): void {
+    const cs = LANDMARK_SPOTS.cargoShip;
+    const ship = new THREE.Group();
+    ship.position.set(cs.x, -0.45, cs.z);
+    this.root.add(ship);
+    this.cargoShipGroup = ship;
+
+    const hullNavyMat = createToonMaterial(0x28364d);
+    const hullRedMat = createToonMaterial(0xb83539);
+    const deckMat = createToonMaterial(0x5b6472);
+    const bridgeWhiteMat = createToonMaterial(0xedeae2);
+    const bridgeWinMat = createToonMaterial(0x5cc2e8, {
+      emissive: 0xffe49c,
+      emissiveIntensity: 0.3,
+    });
+    this.nightAccentMats.push({ mat: bridgeWinMat, dayIntensity: 0.22, nightIntensity: 1.45 });
+
+    // Lower crimson waterline hull
+    const lowerHullGeo = new THREE.BoxGeometry(cs.width, 3.4, cs.length - 18);
+    const lowerHull = new THREE.Mesh(lowerHullGeo, hullRedMat);
+    lowerHull.position.y = 0.8;
+    lowerHull.castShadow = true;
+    addInkEdges(lowerHull, 24);
+    ship.add(lowerHull);
+
+    // Upper navy freeboard hull
+    const upperHullGeo = new THREE.BoxGeometry(cs.width + 1.2, 5.2, cs.length - 16);
+    const upperHull = new THREE.Mesh(upperHullGeo, hullNavyMat);
+    upperHull.position.y = 4.6;
+    upperHull.castShadow = true;
+    upperHull.receiveShadow = true;
+    addInkEdges(upperHull, 24);
+    ship.add(upperHull);
+
+    // Pointed cel-shaded bow prow (-Z north end!)
+    const bowGeo = new THREE.CylinderGeometry(1.5, cs.width * 0.56, 20, 4);
+    bowGeo.rotateY(Math.PI * 0.25);
+    bowGeo.rotateX(-Math.PI * 0.5);
+    const bow = new THREE.Mesh(bowGeo, hullNavyMat);
+    bow.position.set(0, 4.4, -(cs.length * 0.5 - 2));
+    bow.scale.set(1.0, 0.36, 1.0);
+    bow.castShadow = true;
+    addInkEdges(bow, 24);
+    ship.add(bow);
+
+    // Main cargo deck surface
+    const deckGeo = new THREE.BoxGeometry(cs.width - 1.5, 0.5, cs.length - 20);
+    const deck = new THREE.Mesh(deckGeo, deckMat);
+    deck.position.y = 7.35;
+    deck.receiveShadow = true;
+    ship.add(deck);
+
+    // Stacked colorful shipping containers on the ship deck (3 bays x 2 cols x 2-3 high!)
+    const shipColors = ['#d93e3c', '#f0b832', '#2b8da3', '#e8782e', '#496a8a'];
+    const shipCodes = ['SYN-1', 'DRF-8', 'KTS-4', 'VEX-2', 'JPN-9'];
+    const contMats = shipColors.map((hex, idx) =>
+      createToonMaterial(0xffffff, { map: createContainerTexture(hex, shipCodes[idx]) }),
+    );
+    const cGeo = new THREE.BoxGeometry(10.5, 4.4, 21);
+    const bayZs = [-30, -6, 18];
+    const colXs = [-7.2, 7.2];
+    let cIdx = 0;
+    for (let b = 0; b < bayZs.length; b++) {
+      for (let c = 0; c < colXs.length; c++) {
+        const tiers = (b + c) % 2 === 0 ? 3 : 2;
+        for (let t = 0; t < tiers; t++) {
+          const m = new THREE.Mesh(cGeo, contMats[cIdx % contMats.length]);
+          m.position.set(colXs[c], 7.6 + t * 4.4 + 2.2, bayZs[b]);
+          m.castShadow = true;
+          m.receiveShadow = true;
+          addInkEdges(m, 25);
+          ship.add(m);
+          cIdx++;
+        }
+      }
+    }
+
+    // White multi-deck aft Bridge Superstructure (+Z stern end!)
+    const bridgeBaseGeo = new THREE.BoxGeometry(24, 11, 15);
+    const bridgeBase = new THREE.Mesh(bridgeBaseGeo, bridgeWhiteMat);
+    bridgeBase.position.set(0, 12.8, 41);
+    bridgeBase.castShadow = true;
+    addInkEdges(bridgeBase, 24);
+    ship.add(bridgeBase);
+
+    const bridgeWingsGeo = new THREE.BoxGeometry(34, 3.6, 6.2);
+    const bridgeWings = new THREE.Mesh(bridgeWingsGeo, bridgeWhiteMat);
+    bridgeWings.position.set(0, 19.6, 39.5);
+    bridgeWings.castShadow = true;
+    addInkEdges(bridgeWings, 24);
+    ship.add(bridgeWings);
+
+    // Panoramic bridge windows band (glows warmly at night!)
+    const bridgeWinGeo = new THREE.BoxGeometry(31, 1.8, 6.45);
+    const bridgeWin = new THREE.Mesh(bridgeWinGeo, bridgeWinMat);
+    bridgeWin.position.set(0, 19.8, 39.5);
+    ship.add(bridgeWin);
+
+    // Iconic red/black smokestack funnel + radar mast
+    const funnelGeo = new THREE.BoxGeometry(5.5, 7.2, 6.5);
+    const funnel = new THREE.Mesh(funnelGeo, hullRedMat);
+    funnel.position.set(0, 22.8, 46.2);
+    funnel.castShadow = true;
+    addInkEdges(funnel, 24);
+    ship.add(funnel);
+  }
+
+  /**
+   * Smoothly adjusts emissive city lights, night window glow maps, streetlamp ground pools,
+   * neon landmarks, and lighthouse beacon intensity as darkness transitions 0 (Day) -> 1 (Night).
+   */
+  public setNightMode(darkness: number): void {
+    const d = Math.max(0, Math.min(1, darkness));
+    this.currentDarkness = d;
+    const nightBoost = Math.max(0, (d - 0.18) / 0.82);
+
+    // Selective building window glow (black walls stay dark, lit windows glow warm!)
+    const winIntensity = nightBoost * 0.95;
+    for (let i = 0; i < this.nightFacadeMats.length; i++) {
+      this.nightFacadeMats[i].emissiveIntensity = winIntensity;
+    }
+
+    // Neon landmarks, Torii lanterns, Koi spire, bridge windows, stunt ramp decks
+    for (let i = 0; i < this.nightAccentMats.length; i++) {
+      const entry = this.nightAccentMats[i];
+      entry.mat.emissiveIntensity =
+        entry.dayIntensity + (entry.nightIntensity - entry.dayIntensity) * nightBoost;
+    }
+
+    // Streetlamp bulbs + 64 instanced warm ground light pools
+    if (this.lampBulbMat) {
+      this.lampBulbMat.emissiveIntensity = 0.35 + nightBoost * 1.55;
+    }
+    if (this.lampPoolMat && this.lampPoolInst) {
+      const poolOpacity = nightBoost * 0.52;
+      this.lampPoolMat.opacity = poolOpacity;
+      this.lampPoolInst.visible = poolOpacity > 0.02;
+    }
+
+    // Lighthouse rotating beam pops dramatically at Sunset & Night
+    if (this.lighthouseBeamMat) {
+      this.lighthouseBeamMat.opacity = 0.08 + nightBoost * 0.38;
+    }
+  }
+
+  /**
+   * Per-frame lightweight ambient updates: drifting sakura petals, ocean wave shimmer,
+   * rotating Coastal Lighthouse beacon, Koi Spire finial spin, and Cargo Ship harbor bob.
    * Zero per-frame heap allocations!
    */
   public update(dt: number): void {
@@ -1459,6 +2197,33 @@ export class WorldBuilder {
       } else {
         fm.position.x = fm.userData.baseX + wave;
       }
+    }
+
+    // Rotating Coastal Lighthouse Beacon Beam
+    if (this.lighthouseBeamPivot) {
+      this.lighthouseBeamPivot.rotation.y = this.elapsed * 0.85;
+    }
+
+    // Spinning & gently hovering Sakura Koi Fountain Spire finial
+    if (this.koiSpireFinial) {
+      this.koiSpireFinial.rotation.y = this.elapsed * 1.3;
+      this.koiSpireFinial.position.y = 7.6 + Math.sin(this.elapsed * 2.4) * 0.32;
+    }
+
+    // Gentle harbor swell bobbing on the moored Container Cargo Ship
+    if (this.cargoShipGroup) {
+      this.cargoShipGroup.position.y = -0.45 + Math.sin(this.elapsed * 0.9) * 0.28;
+      this.cargoShipGroup.rotation.z = Math.sin(this.elapsed * 0.7) * 0.014;
+    }
+
+    // Subtle pulse on Syndicate Tower aviation beacons & ramp approach chevrons
+    if (this.towerBeaconMat) {
+      const blink = 0.55 + 0.45 * Math.sin(this.elapsed * 4.2);
+      this.towerBeaconMat.color.setRGB(1.0 * blink, 0.16 * blink, 0.32 * blink);
+    }
+    if (this.rampChevronMat) {
+      const baseOp = 0.82 + this.currentDarkness * 0.14;
+      this.rampChevronMat.opacity = Math.min(1, baseOp + Math.sin(this.elapsed * 4.5) * 0.08);
     }
 
     // Floating Cherry Blossom petals around Sakura Plaza

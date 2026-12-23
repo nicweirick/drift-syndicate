@@ -4,9 +4,91 @@ export const ROUNDABOUT_CENTER = { x: 180, z: -180 } as const;
 export type DistrictId = 'downtown' | 'sakura' | 'coastal' | 'docks';
 export type PowerUpType = 'nitro' | 'magnet' | 'shield' | 'heatClear' | 'doubleCash';
 export type RadioStationId = 'synthwave' | 'phonk' | 'lofi' | 'funk' | 'off';
-export type MissionType = 'drift' | 'courier' | 'smash' | 'getaway' | 'touge' | 'turf';
-export type CarBodyStyle = 'jdm' | 'hatch' | 'muscle' | 'tuner' | 'super' | 'boss';
-export type SmokeStyle = 'classic' | 'iridescent' | 'golden';
+export type MissionType =
+  | 'drift'
+  | 'courier'
+  | 'smash'
+  | 'getaway'
+  | 'touge'
+  | 'turf'
+  | 'race'
+  | 'stunt'
+  | 'chain';
+export type CarBodyStyle =
+  | 'jdm'
+  | 'hatch'
+  | 'muscle'
+  | 'tuner'
+  | 'super'
+  | 'boss'
+  | 'retro'
+  | 'truck'
+  | 'gt'
+  | 'hyper';
+export type SmokeStyle =
+  | 'classic'
+  | 'iridescent'
+  | 'golden'
+  | 'sakura'
+  | 'cyber'
+  | 'inferno';
+export type TimeOfDay = 'day' | 'sunset' | 'night' | 'auto';
+export type DriftStyle = 'tight' | 'balanced' | 'loose';
+export type CameraMode = 'isometric' | 'chase';
+export type SpoilerStyle = 'stock' | 'ducktail' | 'gt' | 'twin';
+export type UnderglowColor =
+  | 'none'
+  | 'cyan'
+  | 'pink'
+  | 'lime'
+  | 'gold'
+  | 'violet'
+  | 'crimson';
+export type CarUpgradeKey = 'engine' | 'driftKit' | 'nitro' | 'armor';
+
+export interface CarUpgrades {
+  engine: number;
+  driftKit: number;
+  nitro: number;
+  armor: number;
+}
+
+export interface CarCustomization {
+  spoiler: SpoilerStyle;
+  underglow: UnderglowColor;
+  smokeStyle: SmokeStyle;
+}
+
+export interface JumpRamp {
+  id: string;
+  name: string;
+  x: number;
+  z: number;
+  heading: number;
+  width: number;
+  length: number;
+  launchAngleDeg: number;
+  minSpeed: number;
+}
+
+export interface TrafficObstacle {
+  id: string;
+  x: number;
+  z: number;
+  vx: number;
+  vz: number;
+  heading: number;
+  radius: number;
+}
+
+export interface RivalHudMarker {
+  id: string;
+  name: string;
+  color: string;
+  x: number;
+  z: number;
+  heading: number;
+}
 
 export interface CarSpec {
   id: string;
@@ -66,8 +148,10 @@ export interface InputState {
 export interface VehicleState {
   x: number;
   z: number;
+  y: number;
   vx: number;
   vz: number;
+  vy: number;
   heading: number;
   angularVel: number;
   speed: number;
@@ -83,6 +167,9 @@ export interface VehicleState {
   driftRingProgress: number;
   driftComboTimer: number;
   inDriftZone: boolean;
+  isAirborne: boolean;
+  airTime: number;
+  airPitch: number;
   nitro: number;
   maxNitro: number;
   isBoosting: boolean;
@@ -125,6 +212,9 @@ export interface MissionHudState {
   reward?: number;
   targetPoint?: { x: number; z: number } | null;
   targetKind?: 'checkpoint' | 'safehouse' | 'drift-zone' | null;
+  racePosition?: number;
+  raceTotal?: number;
+  stageText?: string;
   nearestBeacon?: {
     id: string;
     title: string;
@@ -161,6 +251,12 @@ export interface PoliceHudState {
   closestCopDist: number;
 }
 
+export interface MissionRecord {
+  bestTimeSec?: number;
+  bestScore?: number;
+  completions: number;
+}
+
 export interface SaveData {
   cash: number;
   totalEarned: number;
@@ -169,12 +265,26 @@ export interface SaveData {
   selectedCarId: string;
   carColors: Record<string, string>;
   completedMissions: string[];
+  carUpgrades: Record<string, CarUpgrades>;
+  carCustom: Record<string, CarCustomization>;
+  unlockedSmokes: SmokeStyle[];
+  unlockedSpoilers: SpoilerStyle[];
+  unlockedUnderglows: UnderglowColor[];
+  longestJumpMeters: number;
+  totalJumps: number;
+  copsEvaded: number;
+  propsSmashed: number;
+  racesWon: number;
+  missionRecords: Record<string, MissionRecord>;
 }
 
 export interface GameSettings {
   autoGasSpeed: number;
   autoStartMissions: boolean;
   steeringSensitivity: number;
+  timeOfDay: TimeOfDay;
+  driftStyle: DriftStyle;
+  cameraMode: CameraMode;
 }
 
 export interface OutcomeModalState {
@@ -216,6 +326,9 @@ export interface MinimapData {
   activeTarget: { x: number; z: number; label?: string } | null;
   zoneRing?: { x: number; z: number; radius: number; color: string } | null;
   cops: Array<{ x: number; z: number; heading: number }>;
+  rivals?: RivalHudMarker[];
+  ramps?: Array<{ x: number; z: number }>;
+  traffic?: Array<{ x: number; z: number }>;
   collectibles: Array<{ x: number; z: number; kind: 'cash' | 'powerup'; color: string }>;
 }
 
@@ -247,3 +360,41 @@ export const PAINT_SWATCHES: string[] = [
   '#8338ec', // Outrun Purple
   '#232733', // Midnight Carbon
 ];
+
+export const UPGRADE_PRICES: number[] = [400, 900, 1800];
+
+export const SPOILER_PRICES: Record<SpoilerStyle, number> = {
+  stock: 0,
+  ducktail: 350,
+  gt: 750,
+  twin: 1200,
+};
+
+export const UNDERGLOW_PRICES: Record<UnderglowColor, number> = {
+  none: 0,
+  cyan: 300,
+  pink: 300,
+  lime: 350,
+  gold: 500,
+  violet: 400,
+  crimson: 400,
+};
+
+export const SMOKE_PRICES: Record<SmokeStyle, number> = {
+  classic: 0,
+  iridescent: 0,
+  sakura: 450,
+  cyber: 600,
+  inferno: 750,
+  golden: 1100,
+};
+
+export const UNDERGLOW_HEX: Record<UnderglowColor, string | null> = {
+  none: null,
+  cyan: '#00e5ff',
+  pink: '#ff2e97',
+  lime: '#7ae582',
+  gold: '#ffd23f',
+  violet: '#a855f7',
+  crimson: '#ff3b5c',
+};

@@ -93,9 +93,12 @@ export class SfxEngine {
   private currentGear = 1;
   private gearShiftDip = 0;
 
-  // Rate-limiting timestamps for rapid collisions/smashes
+  // Rate-limiting timestamps for rapid collisions/smashes/horns/jumps
   private lastSmashTime = -1;
   private lastCrashTime = -1;
+  private lastHornTime = -1;
+  private lastJumpLaunchTime = -1;
+  private lastJumpLandTime = -1;
   private continuousStarted = false;
 
   public init(ctx: AudioContext, destination: AudioNode): void {
@@ -407,7 +410,7 @@ export class SfxEngine {
 
     const speedKmh = Math.abs(safeFinite(vehicle.speedKmh, 0));
     const driftDeg = Math.abs(safeFinite(vehicle.driftAngleDeg, 0));
-    const isDrifting = Boolean(vehicle.isDrifting) && speedKmh > 10 && driftDeg > 6;
+    const isDrifting = !vehicle.isAirborne && Boolean(vehicle.isDrifting) && speedKmh > 10 && driftDeg > 6;
 
     if (!isDrifting || this.muted) {
       this.screechGain.gain.setTargetAtTime(0.0, now, 0.05);
@@ -981,6 +984,356 @@ export class SfxEngine {
     g.connect(dest);
     osc.start(now);
     osc.stop(now + 0.038);
+  }
+
+  /**
+   * Classic short two-tone car horn beep (390Hz + 490Hz filtered sawtooth, ~180ms)
+   */
+  public playHorn(): void {
+    if (!this.canPlayOneShot()) return;
+    const ctx = this.ctx!;
+    const dest = this.outputNode!;
+    const now = ctx.currentTime;
+
+    if (now - this.lastHornTime < 0.22) return;
+    this.lastHornTime = now;
+
+    const jitter = 0.96 + Math.random() * 0.08;
+    const osc1 = ctx.createOscillator();
+    const osc2 = ctx.createOscillator();
+    osc1.type = 'sawtooth';
+    osc2.type = 'sawtooth';
+    osc1.frequency.setValueAtTime(390 * jitter, now);
+    osc2.frequency.setValueAtTime(490 * jitter, now);
+
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(1350, now);
+    bp.Q.value = 1.25;
+
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.linearRampToValueAtTime(0.135, now + 0.012);
+    g.gain.setValueAtTime(0.125, now + 0.145);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.185);
+
+    osc1.connect(bp);
+    osc2.connect(bp);
+    bp.connect(g);
+    g.connect(dest);
+
+    osc1.start(now);
+    osc2.start(now);
+    osc1.stop(now + 0.195);
+    osc2.stop(now + 0.195);
+  }
+
+  /**
+   * Uplifting rising pitch-sweep air whoosh (~240ms) on stunt ramp launch
+   */
+  public playJumpLaunch(): void {
+    if (!this.canPlayOneShot()) return;
+    const ctx = this.ctx!;
+    const dest = this.outputNode!;
+    const now = ctx.currentTime;
+
+    if (now - this.lastJumpLaunchTime < 0.18) return;
+    this.lastJumpLaunchTime = now;
+
+    // 1. Rising bandpass air whoosh
+    if (this.pinkNoise) {
+      const src = ctx.createBufferSource();
+      src.buffer = this.pinkNoise;
+
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.Q.value = 1.65;
+      bp.frequency.setValueAtTime(380, now);
+      bp.frequency.exponentialRampToValueAtTime(2400, now + 0.23);
+
+      const nGain = ctx.createGain();
+      nGain.gain.setValueAtTime(0.0001, now);
+      nGain.gain.linearRampToValueAtTime(0.16, now + 0.035);
+      nGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.245);
+
+      src.connect(bp);
+      bp.connect(nGain);
+      nGain.connect(dest);
+      src.start(now, Math.random() * 0.8);
+      src.stop(now + 0.26);
+    }
+
+    // 2. Uplifting arcade synth lift sweep
+    const osc = ctx.createOscillator();
+    const oGain = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(270, now);
+    osc.frequency.exponentialRampToValueAtTime(880, now + 0.22);
+
+    oGain.gain.setValueAtTime(0.0001, now);
+    oGain.gain.linearRampToValueAtTime(0.115, now + 0.024);
+    oGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.24);
+
+    osc.connect(oGain);
+    oGain.connect(dest);
+    osc.start(now);
+    osc.stop(now + 0.25);
+  }
+
+  /**
+   * Punchy suspension thump + celebratory shimmer ping when landing a big jump
+   */
+  public playJumpLand(big = false): void {
+    if (!this.canPlayOneShot()) return;
+    const ctx = this.ctx!;
+    const dest = this.outputNode!;
+    const now = ctx.currentTime;
+
+    if (now - this.lastJumpLandTime < 0.14) return;
+    this.lastJumpLandTime = now;
+
+    // 1. Weighty suspension thump
+    const sub = ctx.createOscillator();
+    const sGain = ctx.createGain();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(big ? 132 : 118, now);
+    sub.frequency.exponentialRampToValueAtTime(36, now + 0.14);
+    sGain.gain.setValueAtTime(0.0001, now);
+    sGain.gain.linearRampToValueAtTime(big ? 0.28 : 0.21, now + 0.006);
+    sGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.17);
+    sub.connect(sGain);
+    sGain.connect(dest);
+    sub.start(now);
+    sub.stop(now + 0.185);
+
+    // 2. Damped tire/chassis landing bump
+    if (this.pinkNoise) {
+      const src = ctx.createBufferSource();
+      src.buffer = this.pinkNoise;
+
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(520, now);
+      lp.frequency.exponentialRampToValueAtTime(120, now + 0.11);
+
+      const nGain = ctx.createGain();
+      nGain.gain.setValueAtTime(big ? 0.16 : 0.12, now);
+      nGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.13);
+
+      src.connect(lp);
+      lp.connect(nGain);
+      nGain.connect(dest);
+      src.start(now, Math.random() * 0.8);
+      src.stop(now + 0.14);
+    }
+
+    // 3. Celebratory shimmer ping for big air (>= 18m)
+    if (big) {
+      const shimmer = [880, 1108.73, 1318.51, 1760]; // A5, C#6, E6, A6
+      shimmer.forEach((hz, i) => {
+        const t = now + 0.035 + i * 0.04;
+        const isLast = i === shimmer.length - 1;
+        const dur = isLast ? 0.32 : 0.13;
+
+        const osc = ctx.createOscillator();
+        const over = ctx.createOscillator();
+        const g = ctx.createGain();
+        const og = ctx.createGain();
+
+        osc.type = 'triangle';
+        over.type = 'sine';
+        osc.frequency.setValueAtTime(hz, t);
+        over.frequency.setValueAtTime(hz * 2, t);
+
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.linearRampToValueAtTime(0.125, t + 0.006);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+
+        og.gain.setValueAtTime(0.0001, t);
+        og.gain.linearRampToValueAtTime(0.04, t + 0.006);
+        og.gain.exponentialRampToValueAtTime(0.0001, t + dur * 0.7);
+
+        osc.connect(g);
+        over.connect(og);
+        g.connect(dest);
+        og.connect(dest);
+
+        osc.start(t);
+        over.start(t);
+        osc.stop(t + dur + 0.02);
+        over.stop(t + dur + 0.02);
+      });
+    }
+  }
+
+  /**
+   * Tactile hydraulic wrench ratchet + rising power-up synth chord on Garage upgrade/mod
+   */
+  public playUpgrade(): void {
+    if (!this.canPlayOneShot()) return;
+    const ctx = this.ctx!;
+    const dest = this.outputNode!;
+    const now = ctx.currentTime;
+
+    // 1. Pneumatic wrench ratchet (3 quick metallic snaps)
+    for (let i = 0; i < 3; i++) {
+      const t = now + i * 0.032;
+
+      const click = ctx.createOscillator();
+      const cGain = ctx.createGain();
+      click.type = 'triangle';
+      click.frequency.setValueAtTime(1120 + i * 110, t);
+      click.frequency.exponentialRampToValueAtTime(540, t + 0.022);
+      cGain.gain.setValueAtTime(0.0001, t);
+      cGain.gain.linearRampToValueAtTime(0.12, t + 0.003);
+      cGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.026);
+      click.connect(cGain);
+      cGain.connect(dest);
+      click.start(t);
+      click.stop(t + 0.03);
+
+      if (this.whiteNoise) {
+        const src = ctx.createBufferSource();
+        src.buffer = this.whiteNoise;
+        const bp = ctx.createBiquadFilter();
+        bp.type = 'bandpass';
+        bp.frequency.setValueAtTime(2600 + i * 250, t);
+        bp.Q.value = 3.2;
+        const nGain = ctx.createGain();
+        nGain.gain.setValueAtTime(0.09, t);
+        nGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.022);
+        src.connect(bp);
+        bp.connect(nGain);
+        nGain.connect(dest);
+        src.start(t, Math.random() * 0.8);
+        src.stop(t + 0.028);
+      }
+    }
+
+    // 2. Rising power-up synth arpeggio + warm chord bloom
+    const arp = [523.25, 659.25, 783.99, 1046.5]; // C5, E5, G5, C6
+    arp.forEach((hz, idx) => {
+      const t = now + 0.095 + idx * 0.038;
+      const isLast = idx === arp.length - 1;
+      const dur = isLast ? 0.34 : 0.14;
+
+      const osc = ctx.createOscillator();
+      const lp = ctx.createBiquadFilter();
+      const g = ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(hz, t);
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(1200 + idx * 550, t);
+      lp.frequency.exponentialRampToValueAtTime(1400, t + dur);
+
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(0.105, t + 0.008);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+
+      osc.connect(lp);
+      lp.connect(g);
+      g.connect(dest);
+      osc.start(t);
+      osc.stop(t + dur + 0.02);
+    });
+
+    const chordStart = now + 0.21;
+    const chord = [523.25, 659.25, 783.99];
+    chord.forEach((hz) => {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(hz, chordStart);
+      g.gain.setValueAtTime(0.0001, chordStart);
+      g.gain.linearRampToValueAtTime(0.075, chordStart + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, chordStart + 0.32);
+      osc.connect(g);
+      g.connect(dest);
+      osc.start(chordStart);
+      osc.stop(chordStart + 0.34);
+    });
+  }
+
+  /**
+   * Crisp arcade race-start tones: 440Hz short pip for 3-2-1, bright 880Hz chord burst for GO!
+   */
+  public playCountdown(go = false): void {
+    if (!this.canPlayOneShot()) return;
+    const ctx = this.ctx!;
+    const dest = this.outputNode!;
+    const now = ctx.currentTime;
+
+    if (!go) {
+      // Crisp 440Hz arcade 3-2-1 countdown pip
+      const tri = ctx.createOscillator();
+      const sq = ctx.createOscillator();
+      tri.type = 'triangle';
+      sq.type = 'square';
+      tri.frequency.setValueAtTime(440, now);
+      sq.frequency.setValueAtTime(440, now);
+
+      const sqGain = ctx.createGain();
+      sqGain.gain.value = 0.3;
+
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(1900, now);
+
+      const env = ctx.createGain();
+      env.gain.setValueAtTime(0.0001, now);
+      env.gain.linearRampToValueAtTime(0.16, now + 0.006);
+      env.gain.setValueAtTime(0.145, now + 0.12);
+      env.gain.exponentialRampToValueAtTime(0.0001, now + 0.175);
+
+      tri.connect(lp);
+      sq.connect(sqGain);
+      sqGain.connect(lp);
+      lp.connect(env);
+      env.connect(dest);
+
+      tri.start(now);
+      sq.start(now);
+      tri.stop(now + 0.185);
+      sq.stop(now + 0.185);
+      return;
+    }
+
+    // Bright 880Hz A-major chord burst + punchy octave bass for GO!
+    const bass = ctx.createOscillator();
+    const bGain = ctx.createGain();
+    bass.type = 'sine';
+    bass.frequency.setValueAtTime(220, now);
+    bass.frequency.exponentialRampToValueAtTime(110, now + 0.18);
+    bGain.gain.setValueAtTime(0.0001, now);
+    bGain.gain.linearRampToValueAtTime(0.2, now + 0.006);
+    bGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.24);
+    bass.connect(bGain);
+    bGain.connect(dest);
+    bass.start(now);
+    bass.stop(now + 0.26);
+
+    const chord = [880, 1108.73, 1318.51]; // A5, C#6, E6
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(3800, now);
+    lp.frequency.exponentialRampToValueAtTime(1800, now + 0.42);
+    lp.connect(dest);
+
+    chord.forEach((hz, idx) => {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = idx === 0 ? 'sawtooth' : 'triangle';
+      osc.frequency.setValueAtTime(hz, now);
+      const peak = idx === 0 ? 0.12 : 0.1;
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.linearRampToValueAtTime(peak, now + 0.008);
+      g.gain.setValueAtTime(peak * 0.85, now + 0.16);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + 0.42);
+      osc.connect(g);
+      g.connect(lp);
+      osc.start(now);
+      osc.stop(now + 0.44);
+    });
   }
 
   public dispose(): void {

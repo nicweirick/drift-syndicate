@@ -1,8 +1,11 @@
 import * as THREE from 'three';
 import {
   BoxCollider,
+  JumpRamp,
   MissionHudState,
   ROUNDABOUT_CENTER,
+  RivalHudMarker,
+  TrafficObstacle,
 } from '../types';
 import {
   MISSIONS,
@@ -11,6 +14,10 @@ import {
   ensureClearPosition,
   getMissionById,
 } from './MissionDefinitions';
+import {
+  RivalManager,
+  RivalMeshFactory,
+} from './RivalManager';
 import {
   addInkOutline,
   createMissionToonMaterial,
@@ -28,12 +35,20 @@ export interface MissionZoneRing {
   color: string;
 }
 
+export interface MissionCompleteMeta {
+  elapsedSec: number;
+  scoreMetric?: number;
+  racePosition?: number;
+  raceTotal?: number;
+}
+
 export interface MissionCallbacks {
   onMissionStart?: (mission: MissionDefinition) => void;
   onMissionComplete?: (
     mission: MissionDefinition,
     reward: number,
-    timeRemaining: number
+    timeRemaining: number,
+    meta?: MissionCompleteMeta
   ) => void;
   onMissionFail?: (
     mission: MissionDefinition,
@@ -47,6 +62,20 @@ export interface MissionCallbacks {
     point: MissionPoint
   ) => void;
   onRequestHeat?: (stars: number, amount?: number) => void;
+  onStageAdvance?: (
+    mission: MissionDefinition,
+    stage: number,
+    totalStages: number,
+    label: string
+  ) => void;
+  onStuntCleared?: (
+    mission: MissionDefinition,
+    clearedCount: number,
+    targetCount: number,
+    meters: number,
+    rampName?: string
+  ) => void;
+  onRaceCountdown?: (count: number, go: boolean) => void;
 }
 
 export interface MissionUpdateInput {
@@ -54,6 +83,8 @@ export interface MissionUpdateInput {
   playerZ: number;
   playerHeading: number;
   playerSpeedKmh: number;
+  playerVx?: number;
+  playerVz?: number;
   wantedStars: number;
   interactPressed?: boolean;
   autoStartOnDriveThrough?: boolean;
@@ -61,6 +92,7 @@ export interface MissionUpdateInput {
   /** Current live unbanked drift value (Math.round(driftCash * driftMultiplier)) while sliding. */
   liveDriftPending?: number;
   smashedCount?: number;
+  jumpLanded?: { rampId: string | null; meters: number } | null;
   busted?: boolean;
   completedIds?: string[];
 }
@@ -85,12 +117,34 @@ interface BeaconVisual {
   phase: number;
 }
 
+interface StuntRampTarget {
+  id: string;
+  name: string;
+  x: number;
+  z: number;
+  heading: number;
+  cleared: boolean;
+}
+
 const STICKY_PROMPT_GRACE_SEC = 2.5;
 const PER_MISSION_COOLDOWN_SEC = 4.5;
 const DRIFT_ZONE_RING_RADIUS = 52;
 const DRIFT_ZONE_COLOR = '#ff3b8d';
 const DRIFT_ARROW_HIDE_RADIUS = 95;
 const GOLD_ACCENT = 0xffd23f;
+
+const FALLBACK_STUNT_TARGETS: Array<{ id: string; name: string; x: number; z: number; heading: number }> = [
+  { id: 'fallback-docks-1', name: 'Harbor Pier Ramp', x: 180, z: 225, heading: 0 },
+  { id: 'fallback-docks-2', name: 'South Quay Ramp', x: 120, z: 295, heading: -Math.PI / 2 },
+  { id: 'fallback-coastal-1', name: 'Beachfront Mega-Ramp', x: -135, z: 264, heading: Math.PI / 2 },
+];
+
+function formatOrdinal(n: number): string {
+  if (n === 1) return '1ST';
+  if (n === 2) return '2ND';
+  if (n === 3) return '3RD';
+  return `${n}TH`;
+}
 
 /**
  * Creates a chunky 3D 5-point star geometry centered at the origin, matching
@@ -124,6 +178,9 @@ export class MissionManager {
   private readonly scene: THREE.Scene;
   private readonly rootGroup = new THREE.Group();
   private callbacks: MissionCallbacks;
+  private readonly rivals: RivalManager;
+  private colliders: BoxCollider[] = [];
+  private worldRamps: JumpRamp[] = [];
 
   private readonly missions: MissionDefinition[];
   private readonly beacons: BeaconVisual[] = [];
@@ -151,12 +208,31 @@ export class MissionManager {
   // Mission runtime state
   private activeMission: MissionDefinition | null = null;
   private timeRemaining = 0;
+  private missionElapsedSec = 0;
   private driftEarned = 0;
   private liveDriftPending = 0;
   private propsSmashed = 0;
   private checkpointIndex = 0;
   private getawayEscaped = false;
   private lastWantedStars = 0;
+
+  // V2 Race state
+  private racePosition = 1;
+  private raceTotal = 1;
+  private raceCountdownClock = 0;
+  private raceCountdownStep = 0; // 3 -> 2 -> 1 -> 0 (GO!)
+
+  // V2 Stunt state
+  private stuntTargets: StuntRampTarget[] = [];
+  private stuntClearedIds = new Set<string>();
+  private stuntClearedCount = 0;
+  private bestStuntMeters = 0;
+  private lastStuntFeedback = '';
+  private lastStuntFeedbackTimer = 0;
+
+  // V2 Chain state (1..3)
+  private chainStage: 1 | 2 | 3 = 1;
+  private chainStage2HeatEscalated = false;
 
   // Per-mission drive-through retrigger cooldowns (4.5s)
   private readonly missionCooldowns = new Map<string, number>();
@@ -176,15 +252,25 @@ export class MissionManager {
   constructor(
     scene: THREE.Scene,
     callbacks: MissionCallbacks = {},
-    colliders?: BoxCollider[]
+    colliders?: BoxCollider[],
+    buildRivalMesh?: RivalMeshFactory
   ) {
     this.scene = scene;
     this.callbacks = callbacks;
+    this.rivals = new RivalManager(scene, buildRivalMesh);
     this.missions = MISSIONS.map((m) => ({
       ...m,
       startPoint: { ...m.startPoint },
       checkpoints: m.checkpoints?.map((cp) => ({ ...cp })),
       safehousePoint: m.safehousePoint ? { ...m.safehousePoint } : undefined,
+      rivals: m.rivals?.map((r) => ({ ...r })),
+      podiumRewards: m.podiumRewards ? [...m.podiumRewards] : undefined,
+      chainConfig: m.chainConfig
+        ? {
+            ...m.chainConfig,
+            stage2Checkpoints: m.chainConfig.stage2Checkpoints.map((cp) => ({ ...cp })),
+          }
+        : undefined,
     }));
 
     this.rootGroup.name = 'MissionManagerRoot';
@@ -204,11 +290,47 @@ export class MissionManager {
     this.callbacks = callbacks;
   }
 
+  public setRivalMeshFactory(factory: RivalMeshFactory): void {
+    this.rivals.setMeshFactory(factory);
+  }
+
+  public setNightMode(darkness: number): void {
+    this.rivals.setNightMode(darkness);
+  }
+
+  /**
+   * Locks stunt missions onto the exact 3D JumpRamps created by WorldSystem.
+   */
+  public setRamps(ramps: JumpRamp[]): void {
+    this.worldRamps = ramps.map((r) => ({ ...r }));
+    if (this.activeMission?.type === 'stunt') {
+      this.selectStuntTargets();
+      this.syncCheckpointVisuals(
+        this.activeMission.startPoint.x,
+        this.activeMission.startPoint.z,
+        this.lastWantedStars
+      );
+    }
+  }
+
+  public getMinimapRivals(): RivalHudMarker[] {
+    return this.rivals.getMinimapRivals();
+  }
+
+  public getRivalObstacles(): TrafficObstacle[] {
+    return this.rivals.getRivalObstacles();
+  }
+
+  public notifyRivalHit(id: string, pushX: number, pushZ: number): void {
+    this.rivals.notifyRivalHit(id, pushX, pushZ);
+  }
+
   /**
    * Ensures every mission start beacon, checkpoint, and safehouse lies on
    * clear open pavement outside all world BoxColliders.
    */
   public ensureClearOfColliders(colliders: BoxCollider[]): void {
+    this.colliders = colliders;
     for (let i = 0; i < this.missions.length; i++) {
       const m = this.missions[i];
       const clearStart = ensureClearPosition(
@@ -222,6 +344,14 @@ export class MissionManager {
 
       if (m.checkpoints) {
         for (const cp of m.checkpoints) {
+          const clearCp = ensureClearPosition(cp.x, cp.z, colliders, 4.0);
+          cp.x = clearCp.x;
+          cp.z = clearCp.z;
+        }
+      }
+
+      if (m.chainConfig?.stage2Checkpoints) {
+        for (const cp of m.chainConfig.stage2Checkpoints) {
           const clearCp = ensureClearPosition(cp.x, cp.z, colliders, 4.0);
           cp.x = clearCp.x;
           cp.z = clearCp.z;
@@ -509,6 +639,38 @@ export class MissionManager {
     this.rootGroup.add(this.gpsGroup);
   }
 
+  private selectStuntTargets(): void {
+    const targetCount = this.activeMission?.stuntTargetCount ?? 3;
+    let chosen: Array<{ id: string; name: string; x: number; z: number; heading: number }> = [];
+
+    if (this.worldRamps.length > 0) {
+      // Prioritize Coastal & Industrial Docks ramps (z >= 0) sorted cleanly from Docks -> Coastal
+      const southRamps = this.worldRamps
+        .filter((r) => r.z >= 0)
+        .sort((a, b) => b.x - a.x);
+      const otherRamps = this.worldRamps.filter((r) => r.z < 0);
+      chosen = [...southRamps, ...otherRamps].slice(0, targetCount);
+    } else {
+      chosen = FALLBACK_STUNT_TARGETS.slice(0, targetCount);
+    }
+
+    this.stuntTargets = chosen.map((r) => ({
+      id: r.id,
+      name: r.name,
+      x: r.x,
+      z: r.z,
+      heading: r.heading,
+      cleared: this.stuntClearedIds.has(r.id),
+    }));
+  }
+
+  private getNextStuntTarget(): StuntRampTarget | null {
+    for (const t of this.stuntTargets) {
+      if (!t.cleared) return t;
+    }
+    return null;
+  }
+
   public getAllMissions(): MissionDefinition[] {
     return this.missions;
   }
@@ -561,20 +723,35 @@ export class MissionManager {
   /**
    * STRICT 1:1 PHYSICAL TARGET INVARIANT:
    * Only returns a target coordinate when there is a real, visible 3D
-   * Checkpoint Arch or Safehouse Gate currently standing at that exact spot!
-   * Returns null for drift/smash missions, post-gate touge drift, and getaway while wanted.
+   * Checkpoint Arch, Stunt Ramp Target, or unlocked Safehouse Gate currently
+   * standing at that exact spot!
    */
   public getActiveTarget(): { x: number; z: number; label?: string } | null {
     const m = this.activeMission;
     if (!m) return null;
 
     if (
-      (m.type === 'courier' || m.type === 'touge' || m.type === 'turf') &&
+      (m.type === 'courier' || m.type === 'touge' || m.type === 'turf' || m.type === 'race') &&
       m.checkpoints &&
       this.checkpointIndex < m.checkpoints.length
     ) {
       const cp = m.checkpoints[this.checkpointIndex];
       return { x: cp.x, z: cp.z, label: cp.label };
+    }
+
+    if (m.type === 'chain' && this.chainStage === 2) {
+      const cps = m.chainConfig?.stage2Checkpoints ?? [];
+      if (this.checkpointIndex < cps.length) {
+        const cp = cps[this.checkpointIndex];
+        return { x: cp.x, z: cp.z, label: cp.label };
+      }
+    }
+
+    if (m.type === 'stunt') {
+      const nextRamp = this.getNextStuntTarget();
+      if (nextRamp) {
+        return { x: nextRamp.x, z: nextRamp.z, label: nextRamp.name };
+      }
     }
 
     if (m.type === 'getaway' && m.safehousePoint && this.lastWantedStars === 0) {
@@ -590,8 +767,7 @@ export class MissionManager {
 
   /**
    * Returns a minimap highlight zone ring when an area/drift mission is active
-   * (e.g., Cherry Blossom Roundabout pink ring for Sakura Drift Showdown),
-   * replacing any phantom point waypoint!
+   * (e.g., Cherry Blossom Roundabout pink ring for Sakura Drift Showdown).
    */
   public getActiveZoneRing(): MissionZoneRing | null {
     if (!this.activeMission) return null;
@@ -607,8 +783,8 @@ export class MissionManager {
   }
 
   /**
-   * Exposes whether the physical 3D checkpoint/safehouse arch is currently visible
-   * and where it stands (useful for automated QA invariant checks).
+   * Exposes whether the physical 3D checkpoint/ramp/safehouse arch is currently visible
+   * and where it stands (used for automated 1:1 QA invariant checks).
    */
   public getVisible3DTargetPosition(): { x: number; z: number } | null {
     if (!this.checkpointGroup.visible) return null;
@@ -622,8 +798,11 @@ export class MissionManager {
     const mission = this.missions.find((m) => m.id === id) ?? getMissionById(id);
     if (!mission) return false;
 
+    this.rivals.stopRace();
+
     this.activeMission = mission;
     this.timeRemaining = mission.timeLimit;
+    this.missionElapsedSec = 0;
     this.driftEarned = 0;
     this.liveDriftPending = 0;
     this.propsSmashed = 0;
@@ -634,9 +813,40 @@ export class MissionManager {
     this.stickyBeaconTimer = 0;
     this.missionCooldowns.delete(mission.id);
 
+    // Reset V2 states
+    this.racePosition = 1;
+    this.raceTotal = 1 + (mission.rivals?.length ?? 0);
+    this.raceCountdownClock = 0;
+    this.raceCountdownStep = 0;
+
+    this.stuntTargets = [];
+    this.stuntClearedIds.clear();
+    this.stuntClearedCount = 0;
+    this.bestStuntMeters = 0;
+    this.lastStuntFeedback = '';
+    this.lastStuntFeedbackTimer = 0;
+
+    this.chainStage = 1;
+    this.chainStage2HeatEscalated = false;
+
     // Hide start beacons while mission is active
     for (const b of this.beacons) {
       b.group.visible = false;
+    }
+
+    if (mission.type === 'race' && mission.rivals && mission.checkpoints) {
+      this.rivals.startRace(
+        mission.rivals,
+        mission.checkpoints,
+        mission.startPoint,
+        this.colliders,
+        0.9
+      );
+      this.raceCountdownStep = 3;
+      this.raceCountdownClock = 0.3;
+      this.callbacks.onRaceCountdown?.(3, false);
+    } else if (mission.type === 'stunt') {
+      this.selectStuntTargets();
     }
 
     this.syncCheckpointVisuals(
@@ -667,7 +877,6 @@ export class MissionManager {
     if (best) {
       return this.startMissionById(best.id);
     }
-    // Also honor active sticky prompt grace window so pressing F / tapping never misses!
     if (this.stickyBeacon && this.stickyBeaconTimer > 0) {
       return this.startMissionById(this.stickyBeacon.id);
     }
@@ -685,7 +894,8 @@ export class MissionManager {
     if (!this.activeMission || amount <= 0) return;
     if (
       this.activeMission.type === 'drift' ||
-      this.activeMission.type === 'touge'
+      this.activeMission.type === 'touge' ||
+      (this.activeMission.type === 'chain' && this.chainStage === 3)
     ) {
       this.driftEarned += amount;
     }
@@ -693,9 +903,83 @@ export class MissionManager {
 
   public notifyPropsSmashed(count: number): void {
     if (!this.activeMission || count <= 0) return;
-    if (this.activeMission.type === 'smash') {
+    if (
+      this.activeMission.type === 'smash' ||
+      (this.activeMission.type === 'chain' && this.chainStage === 1)
+    ) {
       this.propsSmashed += count;
     }
+  }
+
+  /**
+   * Notifies MissionManager when the player lands a jump ramp for `stunt` missions.
+   */
+  public notifyJumpLanded(rampId: string | null, meters: number): void {
+    if (!this.activeMission || this.activeMission.type !== 'stunt') return;
+    const m = this.activeMission;
+    const minMeters = m.stuntMinMeters ?? 16;
+    const targetCount = m.stuntTargetCount ?? 3;
+    const roundedMeters = Math.round(meters);
+
+    if (meters < minMeters) {
+      if (roundedMeters >= 5) {
+        this.lastStuntFeedback = `Short jump (${roundedMeters}m) — need ${minMeters}m+!`;
+        this.lastStuntFeedbackTimer = 2.8;
+      }
+      return;
+    }
+
+    // Prevent double-counting the exact same ramp twice
+    if (rampId && this.stuntClearedIds.has(rampId)) {
+      this.lastStuntFeedback = `Already cleared! Hit another glowing ramp (${this.stuntClearedCount}/${targetCount})`;
+      this.lastStuntFeedbackTimer = 2.8;
+      return;
+    }
+
+    let matchedName: string | undefined;
+    let markedTarget = false;
+
+    if (rampId) {
+      this.stuntClearedIds.add(rampId);
+      const found = this.stuntTargets.find((t) => t.id === rampId && !t.cleared);
+      if (found) {
+        found.cleared = true;
+        matchedName = found.name;
+        markedTarget = true;
+      }
+    }
+
+    // If player landed a 16m+ jump on any other valid city ramp, still count it cleanly!
+    if (!markedTarget) {
+      const next = this.getNextStuntTarget();
+      if (next) {
+        next.cleared = true;
+        matchedName = next.name;
+      }
+    }
+
+    this.stuntClearedCount++;
+    if (roundedMeters > this.bestStuntMeters) {
+      this.bestStuntMeters = roundedMeters;
+    }
+
+    this.lastStuntFeedback = `LANDED ${roundedMeters}m JUMP! (${this.stuntClearedCount}/${targetCount})`;
+    this.lastStuntFeedbackTimer = 3.5;
+
+    this.callbacks.onStuntCleared?.(
+      m,
+      this.stuntClearedCount,
+      targetCount,
+      roundedMeters,
+      matchedName
+    );
+
+    if (this.stuntClearedCount >= targetCount) {
+      this.completeActiveMission();
+      return;
+    }
+
+    this.syncCheckpointVisuals(0, 0, this.lastWantedStars);
   }
 
   public notifyBusted(): void {
@@ -709,14 +993,28 @@ export class MissionManager {
     if (endedMissionId) {
       this.missionCooldowns.set(endedMissionId, PER_MISSION_COOLDOWN_SEC);
     }
+    this.rivals.stopRace();
     this.activeMission = null;
     this.timeRemaining = 0;
+    this.missionElapsedSec = 0;
     this.driftEarned = 0;
     this.liveDriftPending = 0;
     this.propsSmashed = 0;
     this.checkpointIndex = 0;
     this.getawayEscaped = false;
     this.lastWantedStars = 0;
+    this.racePosition = 1;
+    this.raceTotal = 1;
+    this.raceCountdownClock = 0;
+    this.raceCountdownStep = 0;
+    this.stuntTargets = [];
+    this.stuntClearedIds.clear();
+    this.stuntClearedCount = 0;
+    this.bestStuntMeters = 0;
+    this.lastStuntFeedback = '';
+    this.lastStuntFeedbackTimer = 0;
+    this.chainStage = 1;
+    this.chainStage2HeatEscalated = false;
     this.stickyBeacon = null;
     this.stickyBeaconTimer = 0;
 
@@ -753,8 +1051,9 @@ export class MissionManager {
       return;
     }
 
+    // Standard checkpoint / race missions
     if (
-      (m.type === 'courier' || m.type === 'touge' || m.type === 'turf') &&
+      (m.type === 'courier' || m.type === 'touge' || m.type === 'turf' || m.type === 'race') &&
       m.checkpoints &&
       this.checkpointIndex < m.checkpoints.length
     ) {
@@ -762,35 +1061,76 @@ export class MissionManager {
       this.checkpointGroup.visible = true;
       this.checkpointGroup.position.set(cp.x, 0, cp.z);
 
-      // Face arch perpendicular to approach vector so player drives cleanly through the pylons
       const dx = cp.x - fromX;
       const dz = cp.z - fromZ;
       if (dx * dx + dz * dz > 1) {
         this.checkpointGroup.rotation.y = Math.atan2(dx, dz);
       }
-      this.setCheckpointTint(m.color);
+      this.setCheckpointTint(m.type === 'race' ? '#ffd23f' : m.color);
 
-      // Show upcoming checkpoint preview ring
       if (this.checkpointIndex + 1 < m.checkpoints.length) {
         const nextCp = m.checkpoints[this.checkpointIndex + 1];
         this.nextCheckpointGroup.visible = true;
         this.nextCheckpointGroup.position.set(nextCp.x, 0, nextCp.z);
-        this.nextCheckpointMat.color.set(m.color);
+        this.nextCheckpointMat.color.set(m.type === 'race' ? '#ffd23f' : m.color);
       } else {
         this.nextCheckpointGroup.visible = false;
       }
-    } else if (m.type === 'getaway' && m.safehousePoint && wantedStars === 0) {
+      return;
+    }
+
+    // Chain Stage 2 checkpoints
+    if (m.type === 'chain' && this.chainStage === 2) {
+      const cps = m.chainConfig?.stage2Checkpoints ?? [];
+      if (this.checkpointIndex < cps.length) {
+        const cp = cps[this.checkpointIndex];
+        this.checkpointGroup.visible = true;
+        this.checkpointGroup.position.set(cp.x, 0, cp.z);
+        const dx = cp.x - fromX;
+        const dz = cp.z - fromZ;
+        if (dx * dx + dz * dz > 1) {
+          this.checkpointGroup.rotation.y = Math.atan2(dx, dz);
+        }
+        this.setCheckpointTint(m.color);
+        if (this.checkpointIndex + 1 < cps.length) {
+          const nextCp = cps[this.checkpointIndex + 1];
+          this.nextCheckpointGroup.visible = true;
+          this.nextCheckpointGroup.position.set(nextCp.x, 0, nextCp.z);
+          this.nextCheckpointMat.color.set(m.color);
+        } else {
+          this.nextCheckpointGroup.visible = false;
+        }
+        return;
+      }
+    }
+
+    // Stunt mission: place glowing gold arch right over the next uncompleted jump ramp!
+    if (m.type === 'stunt') {
+      const nextRamp = this.getNextStuntTarget();
+      if (nextRamp) {
+        this.checkpointGroup.visible = true;
+        this.checkpointGroup.position.set(nextRamp.x, 0, nextRamp.z);
+        this.checkpointGroup.rotation.y = nextRamp.heading;
+        this.setCheckpointTint('#facc15');
+        this.nextCheckpointGroup.visible = false;
+        return;
+      }
+    }
+
+    // Getaway safehouse (ONLY when wantedStars === 0!)
+    if (m.type === 'getaway' && m.safehousePoint && wantedStars === 0) {
       const sp = m.safehousePoint;
       this.checkpointGroup.visible = true;
       this.checkpointGroup.position.set(sp.x, 0, sp.z);
       this.checkpointGroup.rotation.y = 0;
       this.setCheckpointTint('#10b981');
       this.nextCheckpointGroup.visible = false;
-    } else {
-      // Drift, Smash, post-gate Touge, or Getaway while still wanted -> NO 3D arch
-      this.checkpointGroup.visible = false;
-      this.nextCheckpointGroup.visible = false;
+      return;
     }
+
+    // Drift, Smash, Chain Stage 1 & 3, post-gate Touge, or Getaway while wanted -> NO 3D arch
+    this.checkpointGroup.visible = false;
+    this.nextCheckpointGroup.visible = false;
   }
 
   public update(dt: number, input: MissionUpdateInput): MissionHudState {
@@ -816,6 +1156,9 @@ export class MissionManager {
     this.liveDriftPending = Math.max(0, Math.round(input.liveDriftPending ?? 0));
     if (input.smashedCount && input.smashedCount > 0) {
       this.notifyPropsSmashed(input.smashedCount);
+    }
+    if (input.jumpLanded) {
+      this.notifyJumpLanded(input.jumpLanded.rampId, input.jumpLanded.meters);
     }
     if (input.busted && this.activeMission) {
       this.notifyBusted();
@@ -968,7 +1311,15 @@ export class MissionManager {
       this.checkpointOuterRing.scale.set(ringPulse, ringPulse, 1);
     }
 
-    // Decrement countdown timer, but ALWAYS evaluate win conditions BEFORE checking timeout!
+    if (this.lastStuntFeedbackTimer > 0) {
+      this.lastStuntFeedbackTimer = Math.max(0, this.lastStuntFeedbackTimer - dt);
+      if (this.lastStuntFeedbackTimer <= 0) {
+        this.lastStuntFeedback = '';
+      }
+    }
+
+    // Track elapsed time & decrement countdown (ALWAYS check win BEFORE timeout!)
+    this.missionElapsedSec += dt;
     this.timeRemaining = Math.max(0, this.timeRemaining - dt);
     const effectiveDrift = this.driftEarned + this.liveDriftPending;
 
@@ -1051,7 +1402,6 @@ export class MissionManager {
         if (heatClear) {
           this.getawayEscaped = true;
         }
-        // Only reveal the physical 3D Safehouse arch once cops are escaped!
         if (heatClear !== this.checkpointGroup.visible) {
           this.syncCheckpointVisuals(
             input.playerX,
@@ -1070,6 +1420,157 @@ export class MissionManager {
         }
         break;
       }
+
+      case 'race': {
+        // Snappy 3-2-1-GO countdown audio cues during the 0.9s launch hold
+        if (this.raceCountdownStep > 0) {
+          this.raceCountdownClock -= dt;
+          if (this.raceCountdownClock <= 0) {
+            this.raceCountdownStep--;
+            if (this.raceCountdownStep > 0) {
+              this.raceCountdownClock = 0.3;
+              this.callbacks.onRaceCountdown?.(this.raceCountdownStep, false);
+            } else {
+              this.callbacks.onRaceCountdown?.(0, true);
+            }
+          }
+        }
+
+        const cps = m.checkpoints ?? [];
+        // Step AI rivals & compute live player position
+        const rivalRes = this.rivals.update(
+          dt,
+          {
+            x: input.playerX,
+            z: input.playerZ,
+            vx: input.playerVx ?? 0,
+            vz: input.playerVz ?? 0,
+            checkpointIndex: this.checkpointIndex,
+            finished: false,
+            finishOrder: 0,
+          },
+          this.colliders
+        );
+        this.racePosition = rivalRes.playerPosition;
+        this.raceTotal = rivalRes.totalRacers;
+
+        // Check player checkpoint arrival
+        if (this.checkpointIndex < cps.length) {
+          const cp = cps[this.checkpointIndex];
+          const radius = cp.radius ?? 16;
+          const dist = Math.hypot(input.playerX - cp.x, input.playerZ - cp.z);
+          if (dist <= radius) {
+            const hitIdx = this.checkpointIndex;
+            this.checkpointIndex++;
+            this.callbacks.onCheckpointHit?.(m, hitIdx, cps.length, cp);
+
+            if (this.checkpointIndex >= cps.length) {
+              const finalPos = this.rivals.claimPlayerFinishOrder();
+              this.racePosition = finalPos;
+              const podium = m.podiumRewards ?? [m.reward];
+              if (finalPos <= podium.length) {
+                this.completeActiveMission(podium[finalPos - 1], finalPos);
+              } else {
+                const failed = m;
+                const failReason =
+                  this.raceTotal === 2
+                    ? `Finished 2nd — ${m.rivals?.[0]?.name ?? 'Rival'} beat you to the finish!`
+                    : `Finished ${formatOrdinal(finalPos)} — Top ${podium.length} required!`;
+                this.clearActiveMissionState(failed.id);
+                this.callbacks.onMissionFail?.(failed, failReason, false);
+              }
+              return;
+            }
+
+            this.syncCheckpointVisuals(
+              input.playerX,
+              input.playerZ,
+              input.wantedStars
+            );
+          }
+        }
+        break;
+      }
+
+      case 'stunt': {
+        const targetCount = m.stuntTargetCount ?? 3;
+        if (this.stuntClearedCount >= targetCount) {
+          this.completeActiveMission();
+          return;
+        }
+        break;
+      }
+
+      case 'chain': {
+        const cfg = m.chainConfig;
+        if (!cfg) break;
+
+        if (this.chainStage === 1) {
+          if (this.propsSmashed >= cfg.stage1SmashTarget) {
+            this.chainStage = 2;
+            this.checkpointIndex = 0;
+            this.callbacks.onRequestHeat?.(cfg.stage1HeatStars, 0);
+            this.syncCheckpointVisuals(
+              input.playerX,
+              input.playerZ,
+              cfg.stage1HeatStars
+            );
+            this.callbacks.onStageAdvance?.(
+              m,
+              2,
+              3,
+              'STAGE 2/3 — HIT 3 GOLD GATES!'
+            );
+          }
+        } else if (this.chainStage === 2) {
+          const cps = cfg.stage2Checkpoints;
+          if (this.checkpointIndex < cps.length) {
+            const cp = cps[this.checkpointIndex];
+            const radius = cp.radius ?? 16;
+            const dist = Math.hypot(input.playerX - cp.x, input.playerZ - cp.z);
+            if (dist <= radius) {
+              const hitIdx = this.checkpointIndex;
+              this.checkpointIndex++;
+              this.callbacks.onCheckpointHit?.(m, hitIdx, cps.length, cp);
+
+              // Escalate to 3-star pursuit on Gate 1!
+              if (!this.chainStage2HeatEscalated && cfg.stage2HeatStars > cfg.stage1HeatStars) {
+                this.chainStage2HeatEscalated = true;
+                this.callbacks.onRequestHeat?.(cfg.stage2HeatStars, 0);
+              }
+
+              if (this.checkpointIndex >= cps.length) {
+                this.chainStage = 3;
+                this.driftEarned = 0;
+                this.syncCheckpointVisuals(
+                  input.playerX,
+                  input.playerZ,
+                  input.wantedStars
+                );
+                this.callbacks.onStageAdvance?.(
+                  m,
+                  3,
+                  3,
+                  `STAGE 3/3 — LOSE COPS & DRIFT $${cfg.stage3DriftTarget}!`
+                );
+              } else {
+                this.syncCheckpointVisuals(
+                  input.playerX,
+                  input.playerZ,
+                  input.wantedStars
+                );
+              }
+            }
+          }
+        } else if (this.chainStage === 3) {
+          const heatClear = input.wantedStars === 0;
+          if (heatClear && effectiveDrift >= cfg.stage3DriftTarget) {
+            this.completeActiveMission();
+            return;
+          }
+        }
+        break;
+      }
     }
 
     // Only fail on timeout if the objective wasn't completed on this frame!
@@ -1080,13 +1581,32 @@ export class MissionManager {
     }
   }
 
-  private completeActiveMission(): void {
+  private completeActiveMission(rewardOverride?: number, racePosOverride?: number): void {
     const m = this.activeMission;
     if (!m) return;
-    const reward = m.reward;
+    const reward = rewardOverride ?? m.reward;
     const remaining = this.timeRemaining;
+    const elapsedSec = Number(this.missionElapsedSec.toFixed(2));
+    const effectiveDrift = Math.round(this.driftEarned + this.liveDriftPending);
+
+    let scoreMetric: number | undefined;
+    if (m.type === 'drift' || m.type === 'touge') {
+      scoreMetric = effectiveDrift;
+    } else if (m.type === 'smash') {
+      scoreMetric = this.propsSmashed;
+    } else if (m.type === 'stunt') {
+      scoreMetric = this.bestStuntMeters;
+    }
+
+    const meta: MissionCompleteMeta = {
+      elapsedSec,
+      scoreMetric,
+      racePosition: m.type === 'race' ? (racePosOverride ?? this.racePosition) : undefined,
+      raceTotal: m.type === 'race' ? this.raceTotal : undefined,
+    };
+
     this.clearActiveMissionState(m.id);
-    this.callbacks.onMissionComplete?.(m, reward, remaining);
+    this.callbacks.onMissionComplete?.(m, reward, remaining, meta);
   }
 
   private buildHudState(wantedStars: number): MissionHudState {
@@ -1101,10 +1621,14 @@ export class MissionManager {
 
     const m = this.activeMission;
     const effectiveDrift = this.driftEarned + this.liveDriftPending;
+    let subtitle = m.subtitle;
     let progressText = '';
     let progressRatio = 0;
     let targetPoint: { x: number; z: number } | null = null;
     let targetKind: MissionHudState['targetKind'] = null;
+    let racePosition: number | undefined;
+    let raceTotal: number | undefined;
+    let stageText: string | undefined;
 
     switch (m.type) {
       case 'drift': {
@@ -1182,14 +1706,96 @@ export class MissionManager {
           targetPoint = null;
           targetKind = null;
         } else {
-          progressText = this.getawayEscaped
-            ? 'GO TO DOWNTOWN SAFEHOUSE!'
-            : 'GO TO DOWNTOWN SAFEHOUSE!';
+          progressText = 'GO TO DOWNTOWN SAFEHOUSE!';
           progressRatio = 0.72;
           if (sp) {
             targetPoint = { x: sp.x, z: sp.z };
             targetKind = 'safehouse';
           }
+        }
+        break;
+      }
+
+      case 'race': {
+        const cps = m.checkpoints ?? [];
+        const total = Math.max(1, cps.length);
+        const cp = cps[this.checkpointIndex];
+        const label = cp?.label ? ` · ${cp.label}` : '';
+        racePosition = this.racePosition;
+        raceTotal = this.raceTotal;
+        progressText = `Gate ${this.checkpointIndex} / ${total} · ${formatOrdinal(this.racePosition)} / ${this.raceTotal}${label}`;
+        progressRatio = Math.min(1, this.checkpointIndex / total);
+        if (cp) {
+          targetPoint = { x: cp.x, z: cp.z };
+          targetKind = 'checkpoint';
+        }
+        break;
+      }
+
+      case 'stunt': {
+        const targetCount = m.stuntTargetCount ?? 3;
+        const minMeters = m.stuntMinMeters ?? 16;
+        const nextRamp = this.getNextStuntTarget();
+        progressRatio = Math.min(1, this.stuntClearedCount / Math.max(1, targetCount));
+        if (this.lastStuntFeedback) {
+          progressText = this.lastStuntFeedback;
+        } else {
+          const rampTag = nextRamp ? ` · Next: ${nextRamp.name}` : '';
+          progressText = `Stunt Jumps: ${this.stuntClearedCount} / ${targetCount} (${minMeters}m+ each)${rampTag}`;
+        }
+        if (nextRamp) {
+          targetPoint = { x: nextRamp.x, z: nextRamp.z };
+          targetKind = 'checkpoint';
+        }
+        break;
+      }
+
+      case 'chain': {
+        const cfg = m.chainConfig;
+        stageText = `STAGE ${this.chainStage}/3`;
+        if (!cfg) break;
+
+        if (this.chainStage === 1) {
+          const cur = Math.min(cfg.stage1SmashTarget, this.propsSmashed);
+          subtitle = `Smash ${cfg.stage1SmashTarget} cones, crates & hydrants!`;
+          progressText = `Props Smashed: ${cur} / ${cfg.stage1SmashTarget}`;
+          progressRatio = (cur / Math.max(1, cfg.stage1SmashTarget)) * 0.33;
+          targetPoint = null;
+          targetKind = null;
+        } else if (this.chainStage === 2) {
+          const cps = cfg.stage2Checkpoints;
+          const total = Math.max(1, cps.length);
+          const cp = cps[this.checkpointIndex];
+          const label = cp?.label ? ` · ${cp.label}` : '';
+          subtitle = `Blaze through ${total} gold gates under police pursuit!`;
+          progressText = `Gates: ${this.checkpointIndex} / ${total}${label}`;
+          progressRatio = 0.33 + (this.checkpointIndex / total) * 0.34;
+          if (cp) {
+            targetPoint = { x: cp.x, z: cp.z };
+            targetKind = 'checkpoint';
+          }
+        } else {
+          const goal = cfg.stage3DriftTarget;
+          const cur = Math.min(goal, Math.round(effectiveDrift));
+          const slideTag =
+            this.liveDriftPending > 0
+              ? ` (+$${this.liveDriftPending.toLocaleString()}!)`
+              : '';
+          if (wantedStars > 0 && effectiveDrift < goal) {
+            subtitle = `Lose the cops & drift $${goal} to seal the job!`;
+            progressText = `Lose cops (${wantedStars}★) · Drift $${cur}/$${goal}${slideTag}`;
+          } else if (wantedStars === 0) {
+            subtitle = `Heat clear! Drift $${goal} to finish the job!`;
+            progressText = `Drift: $${cur} / $${goal}${slideTag}`;
+          } else {
+            subtitle = 'Drift done! Lose the cops to finish!';
+            progressText = `Drift $${goal} ✓ · Outrun Police (${wantedStars}★)!`;
+          }
+          const driftFrac = Math.min(1, effectiveDrift / Math.max(1, goal));
+          const heatFrac = wantedStars === 0 ? 1 : 0;
+          progressRatio = 0.67 + (driftFrac * 0.5 + heatFrac * 0.5) * 0.33;
+          targetPoint = null;
+          targetKind = wantedStars === 0 ? 'drift-zone' : null;
         }
         break;
       }
@@ -1199,7 +1805,7 @@ export class MissionManager {
       active: true,
       id: m.id,
       title: m.title,
-      subtitle: m.subtitle,
+      subtitle,
       fixerQuote: m.fixerQuote,
       type: m.type,
       progressText,
@@ -1208,6 +1814,9 @@ export class MissionManager {
       reward: m.reward,
       targetPoint,
       targetKind,
+      racePosition,
+      raceTotal,
+      stageText,
       nearestBeacon: null,
     };
   }
@@ -1228,11 +1837,13 @@ export class MissionManager {
 
     if (this.activeMission) {
       if (physicalTarget) {
-        // Real, visible 3D Checkpoint Arch or unlocked Safehouse Gate
+        // Real, visible 3D Checkpoint Arch, Stunt Ramp Target, or unlocked Safehouse Gate
         targetX = physicalTarget.x;
         targetZ = physicalTarget.z;
         if (this.activeMission.type === 'getaway' && wantedStars === 0) {
           arrowColor = '#10b981';
+        } else if (this.activeMission.type === 'race' || this.activeMission.type === 'stunt') {
+          arrowColor = '#ffd23f';
         }
       } else if (this.activeMission.type === 'drift') {
         // Guide player back toward the pink roundabout ring ONLY if far away (>95u)
@@ -1240,13 +1851,12 @@ export class MissionManager {
         const dzC = playerZ - ROUNDABOUT_CENTER.z;
         const distC = Math.hypot(dxC, dzC);
         if (distC > DRIFT_ARROW_HIDE_RADIUS) {
-          // Point to the near edge of the roundabout ring (never into center island!)
           targetX = ROUNDABOUT_CENTER.x + (dxC / distC) * 48;
           targetZ = ROUNDABOUT_CENTER.z + (dzC / distC) * 48;
           arrowColor = DRIFT_ZONE_COLOR;
         }
       }
-      // Smash, Getaway while wanted, and Drift inside Sakura Plaza -> arrow stays hidden!
+      // Smash, Getaway while wanted, Chain Stage 1 & 3, and Drift inside Sakura Plaza -> arrow hidden!
     } else if (globalNearest && globalNearestDist > 22) {
       targetX = globalNearest.startPoint.x;
       targetZ = globalNearest.startPoint.z;
@@ -1297,6 +1907,7 @@ export class MissionManager {
   }
 
   public dispose(): void {
+    this.rivals.dispose();
     disposeSubtree(this.rootGroup);
     this.scene.remove(this.rootGroup);
   }

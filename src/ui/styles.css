@@ -3909,6 +3909,12 @@
   color: #141824;
 }
 
+.ds-hud-btn.active:hover,
+.ds-hud-btn-cam.chase-active:hover {
+  background: #38e5ff;
+  color: #141824;
+}
+
 .ds-hud-btn-cam.chase-active .ds-cam-pill {
   background: rgba(20, 24, 36, 0.22);
   color: #141824;
@@ -4216,8 +4222,9 @@
   background: #2a3350;
 }
 
-.ds-mod-chip.active {
-  background: var(--ds-cyan);
+.ds-mod-chip.active,
+.ds-mod-chip.active:hover:not(:disabled) {
+  background: #38e5ff;
   color: #141824;
 }
 

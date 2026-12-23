@@ -1,6 +1,6 @@
 # Drift Syndicate — Native Mobile Build Guide (iOS & Android)
 
-Drift Syndicate ships as a single codebase targeting **Web (GitHub Pages)**, **iOS**, and **Android** using **Capacitor 8**.
+Drift Syndicate ships as a single codebase targeting **Web**, **iOS**, and **Android** (including **foldables, dual-screen devices, and punch-hole Android flagships**) using **Capacitor 8**.
 
 - **App Name:** `Drift Syndicate`
 - **App ID (Bundle ID / Application ID):** `com.driftsyndicate.game`
@@ -8,8 +8,8 @@ Drift Syndicate ships as a single codebase targeting **Web (GitHub Pages)**, **i
 - **Native Plugins:**
   - `@capacitor/haptics` — iOS Taptic Engine & Android vibration feedback
   - `@capacitor/status-bar` — dark style & full-screen status bar hiding
-  - `@capacitor/app` — foreground/background lifecycle pause & audio suspend hooks
-- **Web Safety:** `src/native/CapacitorBridge.ts` guards all native calls with `isNativeApp()`, falling back cleanly on web browsers (`navigator.vibrate` for haptics, no-op for native shell hooks) so the GitHub Pages web build runs with zero errors.
+  - `@capacitor/app` — foreground/background lifecycle pause, audio suspend, and Android hardware back-button handling
+- **Web Safety:** `src/native/CapacitorBridge.ts` guards all native calls with `isNativeApp()`, falling back cleanly on web browsers (`navigator.vibrate` for haptics, no-op for native shell hooks) so browser builds run with zero errors.
 
 ---
 
@@ -92,7 +92,7 @@ The native Android Gradle project is scaffolded at `android/` with `applicationI
 3. **Update Version Code & Name**:
    - Open `android/app/build.gradle` and increment `versionCode` (integer, must increase on every Play upload) and `versionName` (e.g., `"2.0.0"`).
 4. **Test on a Device or Emulator**:
-   - Select a connected Android device (USB debugging enabled) or emulator and click **Run (`▶`)** to verify edge-to-edge display, haptics, and background pause.
+   - Select a connected Android device (USB debugging enabled) or emulator and click **Run (`▶`)** to verify edge-to-edge display, haptics, hardware back-button handling, and background pause.
 5. **Generate a Signed Android App Bundle (`.aab`)**:
    - In Android Studio, select **Build → Generate Signed App Bundle / APK...**
    - Choose **Android App Bundle** → **Next**.
@@ -109,10 +109,28 @@ The native Android Gradle project is scaffolded at `android/` with `applicationI
 
 ---
 
-## 5. App Icons & Splash Screens
+## 5. Foldable, Dual-Screen & Android Flagship Testing
 
-Capacitor's default placeholder icons and splash assets are currently included in `ios/App/App/Assets.xcassets/` and `android/app/src/main/res/`. Before public store submission, replace them with production artwork (1024×1024 icon + 2732×2732 splash on `#141824` background) or generate all sizes automatically with `@capacitor/assets`:
+Drift Syndicate's native Android configuration and `CapacitorBridge` are tuned for modern foldables and edge-to-edge Android devices:
+
+- **Fold / Unfold Continuity (Galaxy Z Fold, Pixel Fold, Surface Duo):**
+  - `android/app/src/main/AndroidManifest.xml` declares `android:resizeableActivity="true"` and handles `orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode|navigation` in `android:configChanges` so folding/unfolding or rotating never restarts `MainActivity` or destroys the active Three.js WebGL context.
+  - `getDeviceViewportClass()` in `src/native/CapacitorBridge.ts` classifies `'phone-portrait'`, `'phone-landscape'`, `'foldable-square'` (inner square-ish screens & multi-segment viewports via `visualViewport.segments` / CSS `horizontal-viewport-segments`), `'tablet'`, and `'desktop'`.
+  - **How to test:** In Android Studio's **Device Manager**, create a **Resizable (Experimental)** or **7.6" Fold-in with outer display** AVD. Start a drift mission, toggle Folded ↔ Unfolded and Portrait ↔ Landscape mid-run, and confirm WebGL rendering continues smoothly with zero HUD clipping across the hinge.
+- **Punch-Hole & Edge-to-Edge Cutouts (Galaxy S24/S25, Pixel 8/9):**
+  - `android/app/src/main/res/values/styles.xml` sets `android:windowLayoutInDisplayCutoutMode="shortEdges"` (API 28+) and transparent system bars on both `AppTheme.NoActionBar` and `AppTheme.NoActionBarLaunch`.
+  - **How to test:** Enable **Developer Options → Display cutout → Punch hole cutout** (or test on a Pixel 9 / Galaxy S24 AVD in landscape) and confirm the top HUD bar, radio pill, and right-hand touch controls stay clear of the camera cutout via `env(safe-area-inset-*)`.
+- **Android Hardware / Gesture Back Button:**
+  - `initNativeShell(onAppStateChange, onBackButton)` subscribes to `@capacitor/app`'s `backButton` event on native platforms.
+  - **How to test:** Open **Garage**, **Jobs/Records**, or **Settings** on Android and swipe back (or press the system Back button) — confirm it closes the open overlay/drawer or toggles pause instead of exiting the app mid-race; pressing Back again when unhandled cleanly exits.
+
+---
+
+## 6. App Icons & Splash Screens
+
+- **iOS Home Screen / PWA Icon:** A `180×180` full-bleed PNG is provided at `public/apple-touch-icon.png` alongside the scalable vector `public/icon.svg` so iOS Safari "Add to Home Screen" renders cleanly without black corners.
+- **Native Store Assets:** Capacitor's default placeholder icons and splash assets are currently included in `ios/App/App/Assets.xcassets/` and `android/app/src/main/res/`. Before public store submission, replace them with production artwork (1024×1024 icon + 2732×2732 splash) or generate all sizes automatically with `@capacitor/assets`:
 
 ```bash
-npx @capacitor/assets generate --iconBackgroundColor '#141824' --splashBackgroundColor '#141824'
+npx @capacitor/assets generate --iconBackgroundColor '#f7eedc' --splashBackgroundColor '#2463a8'
 ```

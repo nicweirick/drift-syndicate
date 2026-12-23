@@ -63,6 +63,34 @@ export class MinimapRenderer {
     ctx.closePath();
   }
 
+  private drawHouseIcon(
+    ctx: CanvasRenderingContext2D,
+    cx: number,
+    cy: number,
+    s: number,
+    fillColor: string,
+    doorColor: string
+  ): void {
+    // Pitched roof + solid house walls silhouette
+    ctx.beginPath();
+    ctx.moveTo(cx, cy - s * 1.05); // roof peak
+    ctx.lineTo(cx + s * 1.12, cy - s * 0.06); // right eave
+    ctx.lineTo(cx + s * 0.78, cy - s * 0.06);
+    ctx.lineTo(cx + s * 0.78, cy + s * 0.88); // bottom right
+    ctx.lineTo(cx - s * 0.78, cy + s * 0.88); // bottom left
+    ctx.lineTo(cx - s * 0.78, cy - s * 0.06);
+    ctx.lineTo(cx - s * 1.12, cy - s * 0.06); // left eave
+    ctx.closePath();
+    ctx.fillStyle = fillColor;
+    ctx.fill();
+
+    // Small centered doorway cutout for unmistakable house readability
+    const dw = s * 0.44;
+    const dh = s * 0.56;
+    ctx.fillStyle = doorColor;
+    ctx.fillRect(cx - dw * 0.5, cy + s * 0.88 - dh, dw, dh);
+  }
+
   private buildStaticLayer(data: MinimapData): void {
     const ctx = this.staticCtx;
     const size = MAP_CSS_SIZE;
@@ -415,8 +443,19 @@ export class MinimapRenderer {
       ctx.restore();
     }
 
-    // 5. Active Physical Checkpoint / Ramp / Safehouse Waypoint + warm cream-and-gold dashed route
-    if (data.activeTarget) {
+    // 5. Active Physical Checkpoint / Ramp Waypoint + warm cream-and-gold dashed route
+    //    (If an unlocked safehouse occupies the exact same coordinate, render the dedicated Safehouse badge instead!)
+    const safehouseOwnsTarget = Boolean(
+      data.safehouse &&
+        data.safehouse.unlocked &&
+        data.activeTarget &&
+        Math.hypot(
+          data.activeTarget.x - data.safehouse.x,
+          data.activeTarget.z - data.safehouse.z
+        ) < 2.5
+    );
+
+    if (data.activeTarget && !safehouseOwnsTarget) {
       const tx = this.worldToMap(data.activeTarget.x);
       const ty = this.worldToMap(data.activeTarget.z);
 
@@ -456,6 +495,87 @@ export class MinimapRenderer {
       ctx.arc(tx, ty, 2, 0, Math.PI * 2);
       ctx.fillStyle = '#fffaf0';
       ctx.fill();
+    }
+
+    // 5b. Heist Safehouse Badge (⌂) — locked slate-parchment while Polizia chase, pulsing turquoise when unlocked!
+    if (data.safehouse) {
+      const sh = data.safehouse;
+      const sx = this.worldToMap(sh.x);
+      const sy = this.worldToMap(sh.z);
+
+      if (sh.unlocked) {
+        // Dashed route line from player to unlocked Safehouse
+        ctx.save();
+        ctx.strokeStyle = '#4a3525';
+        ctx.lineWidth = 3.4;
+        ctx.setLineDash([4, 3.5]);
+        ctx.beginPath();
+        ctx.moveTo(px, py);
+        ctx.lineTo(sx, sy);
+        ctx.stroke();
+
+        ctx.strokeStyle = '#9ef2f6';
+        ctx.lineWidth = 1.9;
+        ctx.beginPath();
+        ctx.moveTo(px, py);
+        ctx.lineTo(sx, sy);
+        ctx.stroke();
+        ctx.restore();
+
+        // Expanding glowing turquoise pulse ring
+        const ringPhase = (timeMs * 0.0016) % 1;
+        ctx.beginPath();
+        ctx.arc(sx, sy, 8.5 + ringPhase * 11, 0, Math.PI * 2);
+        ctx.strokeStyle = `rgba(46, 163, 178, ${(1 - ringPhase) * 0.92})`;
+        ctx.lineWidth = 2.4;
+        ctx.stroke();
+
+        // Bright pulsing Mediterranean Turquoise badge
+        const r = 8.8 + pulse * 0.7;
+        ctx.beginPath();
+        ctx.arc(sx, sy, r + 2.4, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(46, 163, 178, 0.32)';
+        ctx.fill();
+
+        ctx.beginPath();
+        ctx.arc(sx, sy, r, 0, Math.PI * 2);
+        ctx.fillStyle = '#2ea3b2';
+        ctx.fill();
+        ctx.strokeStyle = '#4a3525';
+        ctx.lineWidth = 1.9;
+        ctx.stroke();
+
+        this.drawHouseIcon(ctx, sx, sy, 5.2, '#fffaf0', '#1d6c78');
+      } else {
+        // Locked Safehouse: subtle dashed outline + warm slate-parchment badge + espresso house + amber lock dot
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(sx, sy, 10.6, 0, Math.PI * 2);
+        ctx.strokeStyle = 'rgba(74, 53, 37, 0.65)';
+        ctx.lineWidth = 1.4;
+        ctx.setLineDash([2.5, 2.5]);
+        ctx.stroke();
+        ctx.restore();
+
+        ctx.beginPath();
+        ctx.arc(sx, sy, 8.2, 0, Math.PI * 2);
+        ctx.fillStyle = '#dcd4c5';
+        ctx.fill();
+        ctx.strokeStyle = '#4a3525';
+        ctx.lineWidth = 1.7;
+        ctx.stroke();
+
+        this.drawHouseIcon(ctx, sx, sy, 4.7, '#4a3525', '#dcd4c5');
+
+        // Tiny amber lock indicator dot at bottom-right edge
+        ctx.beginPath();
+        ctx.arc(sx + 6.0, sy + 5.6, 3.0, 0, Math.PI * 2);
+        ctx.fillStyle = '#e09f24';
+        ctx.fill();
+        ctx.strokeStyle = '#4a3525';
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+      }
     }
 
     // 6. Active AI Rival Racers (vivid terracotta/cobalt directional arrows)

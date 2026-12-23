@@ -2752,6 +2752,7 @@
 .ds-legend-icon.leg-police { background: linear-gradient(135deg, #d4533b 50%, #2463a8 50%); }
 .ds-legend-icon.leg-ramp { background: #f5c249; color: #3a2718; font-size: 9.5px; }
 .ds-legend-icon.leg-rival { background: #d4533b; color: #fffaf0; font-size: 9.5px; }
+.ds-legend-icon.leg-safehouse { background: #2ea3b2; color: #fffaf0; font-size: 12px; }
 
 .ds-keybind-grid {
   display: grid;
@@ -4458,5 +4459,899 @@
     min-height: 38px;
     padding: 8px 14px;
     font-size: 13px;
+  }
+}
+
+/* ==========================================================================
+   V3 EXPANSION: 3D SHOWROOM, TEST DRIVE, DAILY POSTCARDS, CHAPTERS, MEDALS
+   & FOLDABLE / ANDROID MULTI-DEVICE POLISH
+   ========================================================================== */
+
+/* Ghost Split Delta Pill inside Mission Card */
+.ds-mission-split {
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1.5px solid #4a3525;
+  font-family: var(--ds-font-num);
+  font-size: 9.5px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.ds-mission-split.ahead {
+  background: var(--ds-olive);
+  color: var(--ds-ivory);
+}
+
+.ds-mission-split.behind {
+  background: var(--ds-coral);
+  color: var(--ds-ivory);
+}
+
+/* Active 60s Free Test Drive Floating Pill */
+.ds-testdrive-bar {
+  pointer-events: auto;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 999px;
+  background: var(--ds-cream);
+  border: var(--ds-border);
+  box-shadow: var(--ds-shadow);
+}
+
+.ds-testdrive-badge {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--ds-turq);
+  color: var(--ds-ivory);
+  border: 1.5px solid #4a3525;
+  font-family: var(--ds-font-display);
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.ds-testdrive-label {
+  font-family: var(--ds-font-display);
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--ds-ink);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ds-testdrive-buy {
+  padding: 5px 11px;
+  min-height: 30px;
+  border-radius: 999px;
+  border: 1.5px solid #4a3525;
+  box-shadow: 0 2px 0 #4a3525;
+  background: var(--ds-gold-bright);
+  color: var(--ds-ink);
+  font-family: var(--ds-font-display);
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  touch-action: manipulation;
+}
+
+/* Top-Right Daily Postcard Button */
+.ds-hud-btn-daily.daily-complete {
+  background: var(--ds-gold-bright);
+  color: var(--ds-ink);
+}
+
+.ds-hud-btn-daily.daily-complete:hover {
+  background: #f9cf63;
+  color: var(--ds-ink);
+}
+
+.ds-hud-btn-daily.active .ds-daily-pill {
+  background: rgba(255, 250, 240, 0.22);
+  color: var(--ds-ivory);
+}
+
+/* Title Screen Dual CTA Row (DRIFT NOW! + CONTINUE STORY) */
+.ds-title-cta-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+}
+
+.ds-continue-btn {
+  padding: 13px 24px;
+  min-height: 48px;
+  border-radius: 999px;
+  border: 2.5px solid #4a3525;
+  background: var(--ds-cream);
+  box-shadow: 0 4px 0 #4a3525, 0 10px 22px rgba(42, 26, 14, 0.35);
+  color: var(--ds-ink);
+  font-family: var(--ds-font-display);
+  font-size: 13.5px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  cursor: pointer;
+  touch-action: manipulation;
+  max-width: min(360px, calc(100vw - 32px));
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: transform 0.12s ease, background 0.12s ease;
+}
+
+.ds-continue-btn:hover {
+  background: var(--ds-ivory);
+  transform: translateY(-2px);
+}
+
+/* Live 3D Spinning Showroom Stage inside Garage */
+.ds-showroom-stage {
+  position: relative;
+  width: 100%;
+  height: 162px;
+  flex-shrink: 0;
+  border-bottom: 2px solid #4a3525;
+  background: linear-gradient(180deg, #cbe4ec 0%, #e9dec8 100%);
+  overflow: hidden;
+}
+
+.ds-showroom-canvas-wrap {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  cursor: grab;
+  touch-action: pan-y;
+}
+
+.ds-showroom-canvas-wrap:active {
+  cursor: grabbing;
+}
+
+.ds-showroom-overlay {
+  position: absolute;
+  top: 8px;
+  left: 12px;
+  right: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.ds-showroom-info {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 11px;
+  border-radius: 999px;
+  background: rgba(247, 238, 220, 0.92);
+  border: 1.5px solid #4a3525;
+  box-shadow: 0 2px 0 #4a3525;
+}
+
+.ds-showroom-car-name {
+  font-family: var(--ds-font-display);
+  font-size: 11.5px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: var(--ds-ink);
+}
+
+.ds-showroom-hint {
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: var(--ds-muted);
+}
+
+.ds-showroom-light-btn {
+  pointer-events: auto;
+  min-height: 34px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  border: 2px solid #4a3525;
+  box-shadow: 0 2px 0 #4a3525;
+  background: var(--ds-cream);
+  color: var(--ds-ink);
+  font-family: var(--ds-font-display);
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.ds-showroom-light-btn.night-on {
+  background: #1d2d44;
+  color: var(--ds-gold-bright);
+  border-color: var(--ds-gold-bright);
+}
+
+.ds-car-card {
+  cursor: pointer;
+}
+
+.ds-car-card.previewing:not(.equipped) {
+  border-color: var(--ds-gold);
+  box-shadow: 0 3px 0 var(--ds-gold), 0 0 0 1px var(--ds-gold);
+}
+
+/* Free 60s Test Drive Button on Locked Cars */
+.ds-car-test-btn {
+  padding: 7px 10px;
+  border-radius: 999px;
+  border: 2px solid #4a3525;
+  box-shadow: 0 2.5px 0 #4a3525;
+  background: var(--ds-turq);
+  color: var(--ds-ivory);
+  font-family: var(--ds-font-display);
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  touch-action: manipulation;
+  transition: transform 0.1s ease, filter 0.12s ease;
+}
+
+.ds-car-test-btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+  filter: brightness(1.08);
+}
+
+.ds-car-test-btn.active {
+  background: var(--ds-cobalt);
+  color: var(--ds-ivory);
+  cursor: default;
+}
+
+.ds-car-test-btn.used {
+  background: var(--ds-cream-deep);
+  color: var(--ds-muted);
+  cursor: not-allowed;
+  box-shadow: 0 1.5px 0 #4a3525;
+}
+
+/* 4-Chapter Story Arc Headers & Medal Pills inside Jobs / Records */
+.ds-chapter-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ds-chapter-group + .ds-chapter-group {
+  margin-top: 6px;
+}
+
+.ds-chapter-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: var(--ds-cream-alt);
+  border: 1.5px solid #4a3525;
+}
+
+.ds-chapter-head.cleared {
+  background: #e5f1e2;
+  border-color: var(--ds-olive);
+}
+
+.ds-chapter-left {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.ds-chapter-title {
+  font-family: var(--ds-font-display);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--ds-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ds-chapter-sub {
+  font-size: 9.5px;
+  font-weight: 700;
+  color: var(--ds-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.ds-chapter-bonus {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--ds-gold-bright);
+  color: var(--ds-ink);
+  border: 1.5px solid #4a3525;
+  font-family: var(--ds-font-num);
+  font-size: 10px;
+  font-weight: 800;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.ds-chapter-bonus.claimed {
+  background: var(--ds-olive);
+  color: var(--ds-ivory);
+}
+
+.ds-job-diff {
+  font-size: 10px;
+  letter-spacing: 1px;
+  color: #b8730e;
+}
+
+.ds-job-diff.diff-3 {
+  color: var(--ds-coral);
+}
+
+.ds-medal-pill {
+  padding: 1.5px 6px;
+  border-radius: 999px;
+  border: 1.5px solid #4a3525;
+  font-family: var(--ds-font-display);
+  font-size: 8.5px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+
+.ds-medal-pill.medal-bronze { background: #dfab74; color: #3a2718; }
+.ds-medal-pill.medal-silver { background: #e2e8f0; color: #3a2718; }
+.ds-medal-pill.medal-gold { background: #f5c249; color: #3a2718; }
+.ds-medal-pill.medal-ace {
+  background: linear-gradient(135deg, #2463a8, #2ea3b2);
+  color: #fffaf0;
+}
+
+.ds-lb-mission-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.ds-career-strip {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+/* Vintage Solar Riviera Daily Postcard Tab */
+.ds-daily-wrap {
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
+}
+
+.ds-daily-wrap::-webkit-scrollbar {
+  width: 7px;
+}
+
+.ds-daily-wrap::-webkit-scrollbar-thumb {
+  background: rgba(74, 53, 37, 0.42);
+  border-radius: 999px;
+}
+
+.ds-postcard-card {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  border-radius: 14px;
+  background: var(--ds-ivory);
+  border: 2px solid #4a3525;
+  box-shadow: 0 3px 0 #4a3525;
+  overflow: hidden;
+  padding-bottom: 10px;
+}
+
+.ds-postcard-card.stamped {
+  border-color: var(--ds-olive);
+}
+
+.ds-postcard-airmail {
+  height: 8px;
+  width: 100%;
+  background: repeating-linear-gradient(
+    -45deg,
+    #d4533b 0px,
+    #d4533b 10px,
+    #f7eedc 10px,
+    #f7eedc 18px,
+    #2463a8 18px,
+    #2463a8 28px,
+    #f7eedc 28px,
+    #f7eedc 36px
+  );
+  border-bottom: 1.5px solid #4a3525;
+}
+
+.ds-postcard-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 2px 11px 0;
+}
+
+.ds-postcard-title-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.ds-postcard-district {
+  font-family: var(--ds-font-display);
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: var(--ds-coral);
+}
+
+.ds-postcard-title {
+  font-family: var(--ds-font-display);
+  font-size: 14px;
+  font-weight: 800;
+  font-style: italic;
+  color: var(--ds-ink);
+  line-height: 1.15;
+}
+
+.ds-streak-stamp {
+  padding: 5px 9px;
+  border-radius: 10px;
+  background: var(--ds-gold-bright);
+  border: 2px dashed #4a3525;
+  text-align: center;
+  flex-shrink: 0;
+  transform: rotate(3deg);
+}
+
+.ds-streak-num {
+  font-family: var(--ds-font-display);
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--ds-ink);
+  line-height: 1;
+}
+
+.ds-streak-lbl {
+  font-size: 8px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: var(--ds-espresso);
+  margin-top: 2px;
+}
+
+.ds-daily-goals {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 0 11px;
+}
+
+.ds-daily-goal {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 7px 9px;
+  border-radius: 10px;
+  background: var(--ds-cream);
+  border: 1.5px solid rgba(74, 53, 37, 0.45);
+}
+
+.ds-daily-goal.done {
+  background: #eaf4e7;
+  border-color: var(--ds-olive);
+}
+
+.ds-daily-goal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.ds-daily-goal-title {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--ds-ink);
+}
+
+.ds-daily-goal-reward {
+  font-family: var(--ds-font-num);
+  font-size: 10.5px;
+  font-weight: 800;
+  color: #b8730e;
+  white-space: nowrap;
+}
+
+.ds-daily-goal-reward.done {
+  color: var(--ds-olive);
+}
+
+.ds-daily-bar-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ds-daily-track {
+  flex: 1;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--ds-cream-deep);
+  border: 1.5px solid #4a3525;
+  overflow: hidden;
+}
+
+.ds-daily-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--ds-gold), var(--ds-coral));
+  transition: width 0.18s ease-out;
+}
+
+.ds-daily-goal.done .ds-daily-fill {
+  background: var(--ds-olive);
+}
+
+.ds-daily-prog-num {
+  font-family: var(--ds-font-num);
+  font-size: 10px;
+  font-weight: 800;
+  color: var(--ds-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.ds-aperitivo-bar {
+  margin: 0 11px;
+  padding: 6px 10px;
+  border-radius: 9px;
+  background: var(--ds-espresso);
+  color: var(--ds-gold-bright);
+  font-family: var(--ds-font-display);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-align: center;
+}
+
+.ds-aperitivo-bar.claimed {
+  background: var(--ds-olive);
+  color: var(--ds-ivory);
+}
+
+.ds-postcard-gallery {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.ds-postcard-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 7px 8px;
+  border-radius: 10px;
+  background: var(--ds-cream-alt);
+  border: 1.5px dashed rgba(74, 53, 37, 0.45);
+  opacity: 0.62;
+}
+
+.ds-postcard-tile.owned {
+  background: var(--ds-ivory);
+  border: 2px solid var(--ds-gold);
+  box-shadow: 0 2px 0 #4a3525;
+  opacity: 1;
+}
+
+.ds-postcard-tile-ico {
+  font-size: 15px;
+  line-height: 1;
+}
+
+.ds-postcard-tile-name {
+  font-family: var(--ds-font-display);
+  font-size: 10.5px;
+  font-weight: 800;
+  color: var(--ds-ink);
+  line-height: 1.15;
+}
+
+.ds-postcard-tile-state {
+  font-size: 8.5px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: var(--ds-muted);
+}
+
+.ds-postcard-tile.owned .ds-postcard-tile-state {
+  color: var(--ds-olive);
+}
+
+/* PRO 1.5x Settings Pill */
+.ds-setting-block-sep {
+  padding-top: 8px;
+  border-top: 1px solid rgba(74, 53, 37, 0.16);
+}
+
+.ds-pill-pro.active {
+  background: var(--ds-coral);
+  color: var(--ds-ivory);
+}
+
+/* ==========================================================================
+   V3 MULTI-DEVICE BREAKPOINTS: FOLDABLE / DUAL-SCREEN & POPULAR ANDROID
+   ========================================================================== */
+
+/* Dual-Screen / Fold Hinge Safety (Surface Duo / Galaxy Z Fold / iPhone Duo) */
+@media (horizontal-viewport-segments: 2) {
+  .ds-top-center {
+    max-width: min(370px, calc(env(viewport-segment-width 0 0) - 24px));
+  }
+
+  .ds-modal-backdrop {
+    justify-content: flex-start;
+    padding-left: max(12px, var(--ds-sal));
+    padding-right: calc(100vw - env(viewport-segment-width 0 0) + 12px);
+  }
+
+  .ds-garage-panel,
+  .ds-pause-panel,
+  .ds-outcome-panel {
+    max-width: calc(env(viewport-segment-width 0 0) - 24px);
+  }
+}
+
+/* Square-ish Foldable Inner Displays (e.g. 768x720, 820x720) */
+@media (min-width: 641px) and (max-width: 860px) and (min-height: 600px) {
+  .ds-top-bar {
+    padding: max(10px, var(--ds-sat)) max(12px, var(--ds-sar)) 0 max(12px, var(--ds-sal));
+    gap: 8px;
+  }
+
+  .ds-minimap-frame {
+    width: 128px;
+    height: 128px;
+    border-radius: 13px;
+  }
+
+  .ds-minimap-canvas {
+    width: 124px;
+    height: 124px;
+  }
+
+  .ds-top-center {
+    max-width: 280px;
+  }
+
+  .ds-radio-info {
+    min-width: 78px;
+    max-width: 108px;
+  }
+
+  .ds-radio-eq {
+    display: none;
+  }
+
+  .ds-hud-actions {
+    gap: 4px;
+  }
+
+  .ds-hud-btn {
+    padding: 5px 8px;
+    font-size: 10.5px;
+    min-height: 36px;
+  }
+
+  .ds-showroom-stage {
+    height: 146px;
+  }
+
+  .ds-touch-stick-ring {
+    width: 122px;
+    height: 122px;
+  }
+}
+
+/* Update <= 640px portrait action grid for 5 compact 36px buttons (GARAGE, 🏆, ☀ 0/3, ISO, ⚙) */
+@media (max-width: 640px) {
+  .ds-hud-actions {
+    grid-template-columns: 1fr 36px auto auto 36px;
+    gap: 4px;
+  }
+
+  .ds-hide-360 {
+    display: none !important;
+  }
+
+  .ds-showroom-stage {
+    height: 126px;
+  }
+
+  .ds-showroom-hint {
+    display: none;
+  }
+
+  .ds-continue-btn {
+    font-size: 12px;
+    padding: 11px 18px;
+  }
+}
+
+/* Ultra-Narrow Android Portrait (e.g. Galaxy S24 / S25 360x800) */
+@media (max-width: 375px) {
+  .ds-top-bar {
+    padding: max(8px, var(--ds-sat)) max(8px, var(--ds-sar)) 0 max(8px, var(--ds-sal));
+    column-gap: 6px;
+    row-gap: 5px;
+  }
+
+  .ds-top-left {
+    flex: 0 0 98px;
+    max-width: 98px;
+  }
+
+  .ds-minimap-frame {
+    width: 98px;
+    height: 98px;
+    border-radius: 11px;
+  }
+
+  .ds-minimap-canvas {
+    width: 94px;
+    height: 94px;
+  }
+
+  .ds-hide-360 {
+    display: none !important;
+  }
+
+  .ds-radio-nav-btn,
+  .ds-radio-mute-btn {
+    width: 34px;
+    height: 34px;
+  }
+
+  .ds-hud-actions {
+    gap: 3px;
+  }
+
+  .ds-hud-btn {
+    padding: 4px 5px;
+    font-size: 10px;
+    min-height: 36px;
+  }
+
+  .ds-hud-btn-icon {
+    min-width: 34px;
+    min-height: 36px;
+  }
+
+  .ds-missions-drawer {
+    top: calc(134px + var(--ds-sat));
+    max-height: calc(100dvh - 146px - var(--ds-sat) - var(--ds-sab));
+  }
+
+  .ds-touch-stick-ring {
+    width: 116px;
+    height: 116px;
+  }
+
+  .ds-touch-stick-knob {
+    width: 48px;
+    height: 48px;
+  }
+
+  .ds-touch-drift {
+    width: 72px;
+    height: 76px;
+  }
+
+  .ds-touch-nitro {
+    width: 64px;
+    height: 76px;
+  }
+
+  .ds-ui-root.ds-touch-active .ds-cash-block,
+  .ds-ui-root.ds-touch-active .ds-speed-block {
+    bottom: calc(184px + var(--ds-sab));
+  }
+}
+
+/* Medium-short landscape showroom sizing (e.g. 900x520) */
+@media (max-height: 580px) {
+  .ds-showroom-stage {
+    height: 120px;
+  }
+}
+
+/* Ultra-Wide Short Android Landscape (e.g. Galaxy 800x360, Pixel 915x412) */
+@media (max-height: 420px) {
+  .ds-minimap-frame {
+    width: 96px;
+    height: 96px;
+    border-radius: 11px;
+  }
+
+  .ds-minimap-canvas {
+    width: 92px;
+    height: 92px;
+  }
+
+  .ds-top-center {
+    max-width: 320px;
+  }
+
+  .ds-showroom-stage {
+    height: 96px;
+  }
+
+  .ds-touch-stick-ring {
+    width: 104px;
+    height: 104px;
+  }
+
+  .ds-touch-stick-knob {
+    width: 42px;
+    height: 42px;
+  }
+
+  .ds-touch-drift {
+    width: 70px;
+    height: 60px;
+  }
+
+  .ds-touch-nitro {
+    width: 60px;
+    height: 60px;
+  }
+
+  .ds-ui-root.ds-touch-active .ds-cash-block,
+  .ds-ui-root.ds-touch-active .ds-speed-block {
+    bottom: calc(118px + var(--ds-sab));
+  }
+
+  .ds-ui-root.ds-touch-active:has(.ds-touch-layer.manual-gas) .ds-speed-block {
+    bottom: calc(144px + var(--ds-sab));
+  }
+
+  .ds-continue-btn {
+    padding: 9px 18px;
+    min-height: 40px;
+    font-size: 11.5px;
   }
 }

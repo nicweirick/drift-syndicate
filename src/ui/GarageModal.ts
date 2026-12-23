@@ -4,8 +4,15 @@ import {
   getEffectiveCarSpec,
 } from '../data/cars';
 import {
+  getMissionDifficulty,
+  getMissionMedalsConfig,
+  getNextStoryMission,
+  STORY_CHAPTERS,
+} from '../data/chapters';
+import {
   DEFAULT_SETTINGS,
   NPC_LEADERBOARD_BENCHMARKS,
+  RIVIERA_POSTCARDS,
   type NpcBenchmarkEntry,
 } from '../storage';
 import {
@@ -18,15 +25,20 @@ import {
   type CameraMode,
   type CarSpec,
   type CarUpgradeKey,
+  type DailyPostcardState,
+  type DistrictId,
   type DriftStyle,
   type GameSettings,
+  type MedalTier,
   type OutcomeModalState,
   type SaveData,
   type SmokeStyle,
   type SpoilerStyle,
+  type TestDriveState,
   type TimeOfDay,
   type UnderglowColor,
 } from '../types';
+import { ShowroomPreview } from '../vehicles/ShowroomPreview';
 import type { TouchSteeringMode } from './TouchControls';
 
 export interface AvailableMissionItem {
@@ -38,10 +50,14 @@ export interface AvailableMissionItem {
   completed: boolean;
 }
 
+export type DrawerTab = 'jobs' | 'records' | 'daily';
+
 export interface ModalCallbacks {
   onStartGame: () => void;
+  onContinueStory: () => void;
   onSelectCar: (carId: string) => void;
   onBuyCar: (carId: string) => void;
+  onStartTestDrive: (carId: string) => void;
   onSelectColor: (carId: string, hex: string) => void;
   onBuyUpgrade: (carId: string, key: CarUpgradeKey) => void;
   onSelectSpoiler: (carId: string, style: SpoilerStyle) => void;
@@ -135,6 +151,7 @@ const DRIFT_STYLE_OPTIONS: Array<{ value: DriftStyle; label: string }> = [
   { value: 'tight', label: 'TIGHT' },
   { value: 'balanced', label: 'BALANCED' },
   { value: 'loose', label: 'LOOSE' },
+  { value: 'pro', label: 'PRO 1.5×' },
 ];
 
 const CAMERA_OPTIONS: Array<{ value: CameraMode; label: string }> = [
@@ -142,37 +159,67 @@ const CAMERA_OPTIONS: Array<{ value: CameraMode; label: string }> = [
   { value: 'chase', label: 'FOLLOW-BEHIND' },
 ];
 
+const DISTRICT_DISPLAY: Record<DistrictId, { label: string; emblem: string }> = {
+  sakura: { label: 'PIAZZA TREVI', emblem: '⛲' },
+  downtown: { label: 'VILLA QUARTER', emblem: '🏛' },
+  coastal: { label: 'AMALFI CORNICHE', emblem: '🌊' },
+  docks: { label: 'PORTO VECCHIO', emblem: '⚓' },
+};
+
+const MEDAL_DISPLAY: Record<
+  Exclude<MedalTier, 'none'>,
+  { label: string; cls: string }
+> = {
+  bronze: { label: '🥉 BRONZE', cls: 'medal-bronze' },
+  silver: { label: '🥈 SILVER', cls: 'medal-silver' },
+  gold: { label: '🥇 GOLD', cls: 'medal-gold' },
+  ace: { label: '★ ACE', cls: 'medal-ace' },
+};
+
 export class GarageModal {
   private readonly callbacks: ModalCallbacks;
 
   // Title overlay
   private readonly titleOverlay: HTMLDivElement;
+  private readonly titleContinueBtn: HTMLButtonElement;
 
-  // 2-Tab Garage & Custom Shop modal
+  // 2-Tab Garage & 3D Spinning Showroom modal
   private readonly garageBackdrop: HTMLDivElement;
   private readonly garageBankPill: HTMLSpanElement;
   private readonly garageTabCarsBtn: HTMLButtonElement;
   private readonly garageTabTuneBtn: HTMLButtonElement;
+  private readonly showroomCanvasHost: HTMLDivElement;
+  private readonly showroomCarNameEl: HTMLSpanElement;
+  private readonly showroomNightBtn: HTMLButtonElement;
   private readonly garageGrid: HTMLDivElement;
   private readonly garageTuneWrap: HTMLDivElement;
+  private showroom: ShowroomPreview | null = null;
+  private showroomNight = false;
+  private previewCarId: string | null = null;
   private garageTab: 'cars' | 'tune' = 'cars';
   private garageOpen = false;
   private lastGarageSig = '';
   private lastSaveRef: SaveData | null = null;
   private lastCarsRef: CarSpec[] = [];
+  private lastTestDriveRef: TestDriveState | undefined = undefined;
+  private readonly onWindowResizeBound: () => void;
 
-  // 2-Tab Missions & Syndicate Records drawer
+  // 3-Tab Missions, Records & Daily Postcard drawer
   private readonly missionsDrawer: HTMLDivElement;
   private readonly drawerTabJobsBtn: HTMLButtonElement;
   private readonly drawerTabRecordsBtn: HTMLButtonElement;
+  private readonly drawerTabDailyBtn: HTMLButtonElement;
   private readonly missionsList: HTMLDivElement;
   private readonly recordsWrap: HTMLDivElement;
-  private drawerTab: 'jobs' | 'records' = 'jobs';
+  private readonly dailyWrap: HTMLDivElement;
+  private drawerTab: DrawerTab = 'jobs';
   private missionsOpen = false;
   private lastMissionsSig = '';
   private lastRecordsSig = '';
+  private lastDailySig = '';
   private lastMissionsRef: AvailableMissionItem[] = [];
   private lastActiveMissionId: string | undefined = undefined;
+  private lastDailyRef: DailyPostcardState | undefined = undefined;
 
   // Settings / Pause modal
   private readonly pauseBackdrop: HTMLDivElement;
@@ -184,6 +231,7 @@ export class GarageModal {
   private timeBtns: Array<{ btn: HTMLButtonElement; value: TimeOfDay }> = [];
   private cameraBtns: Array<{ btn: HTMLButtonElement; value: CameraMode }> = [];
   private driftStyleBtns: Array<{ btn: HTMLButtonElement; value: DriftStyle }> = [];
+  private driftStyleDescEl!: HTMLSpanElement;
   private autoGasSlider!: HTMLInputElement;
   private autoGasValBadge!: HTMLSpanElement;
   private autoGasPresetBtns: Array<{ btn: HTMLButtonElement; value: number }> = [];
@@ -207,26 +255,33 @@ export class GarageModal {
     this.callbacks = callbacks;
 
     // 1. Title Overlay
-    this.titleOverlay = this.buildTitleOverlay();
+    const title = this.buildTitleOverlay();
+    this.titleOverlay = title.overlay;
+    this.titleContinueBtn = title.continueBtn;
     parent.appendChild(this.titleOverlay);
 
-    // 2. Garage & Custom Shop Modal
+    // 2. Garage & 3D Spinning Showroom Modal
     const garage = this.buildGarageModal();
     this.garageBackdrop = garage.backdrop;
     this.garageBankPill = garage.bankPill;
     this.garageTabCarsBtn = garage.tabCarsBtn;
     this.garageTabTuneBtn = garage.tabTuneBtn;
+    this.showroomCanvasHost = garage.showroomCanvasHost;
+    this.showroomCarNameEl = garage.showroomCarNameEl;
+    this.showroomNightBtn = garage.showroomNightBtn;
     this.garageGrid = garage.grid;
     this.garageTuneWrap = garage.tuneWrap;
     parent.appendChild(this.garageBackdrop);
 
-    // 3. Missions & Records Drawer
+    // 3. 3-Tab Jobs / Records / Daily Drawer
     const drawer = this.buildMissionsDrawer();
     this.missionsDrawer = drawer.drawer;
     this.drawerTabJobsBtn = drawer.tabJobsBtn;
     this.drawerTabRecordsBtn = drawer.tabRecordsBtn;
+    this.drawerTabDailyBtn = drawer.tabDailyBtn;
     this.missionsList = drawer.list;
     this.recordsWrap = drawer.recordsWrap;
+    this.dailyWrap = drawer.dailyWrap;
     parent.appendChild(this.missionsDrawer);
 
     // 4. Settings / Pause Modal
@@ -244,10 +299,20 @@ export class GarageModal {
     this.outcomeActionsEl = outcome.actionsEl;
     parent.appendChild(this.outcomeBackdrop);
 
+    this.onWindowResizeBound = () => {
+      if (this.garageOpen && this.showroom) {
+        this.showroom.resize();
+      }
+    };
+    window.addEventListener('resize', this.onWindowResizeBound);
+
     this.syncSettingsUI();
   }
 
-  private buildTitleOverlay(): HTMLDivElement {
+  private buildTitleOverlay(): {
+    overlay: HTMLDivElement;
+    continueBtn: HTMLButtonElement;
+  } {
     const overlay = document.createElement('div');
     overlay.className = 'ds-title-overlay ds-hidden';
 
@@ -277,6 +342,9 @@ export class GarageModal {
     const footer = document.createElement('div');
     footer.className = 'ds-title-footer';
 
+    const ctaRow = document.createElement('div');
+    ctaRow.className = 'ds-title-cta-row';
+
     const playBtn = document.createElement('button');
     playBtn.type = 'button';
     playBtn.className = 'ds-play-btn';
@@ -286,6 +354,18 @@ export class GarageModal {
       playBtn.blur();
       this.callbacks.onStartGame();
     });
+
+    const continueBtn = document.createElement('button');
+    continueBtn.type = 'button';
+    continueBtn.className = 'ds-continue-btn';
+    continueBtn.textContent = 'START CH. I · TREVI SHOWDOWN';
+    continueBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      continueBtn.blur();
+      this.callbacks.onContinueStory();
+    });
+
+    ctaRow.append(playBtn, continueBtn);
 
     const desktopControls = document.createElement('div');
     desktopControls.className = 'ds-controls-strip ds-desktop-only';
@@ -330,9 +410,35 @@ export class GarageModal {
       touchControlsStrip.appendChild(item);
     }
 
-    footer.append(playBtn, desktopControls, touchControlsStrip);
+    footer.append(ctaRow, desktopControls, touchControlsStrip);
     overlay.append(header, footer);
-    return overlay;
+    return { overlay, continueBtn };
+  }
+
+  public syncTitleStory(
+    save: SaveData | null,
+    nextStory?: { id: string; title: string; chapterLabel: string } | null
+  ): void {
+    const hasCompleted = Boolean(save && save.completedMissions.length > 0);
+    if (nextStory) {
+      const prefix = hasCompleted ? 'CONTINUE' : 'START';
+      const label = `${prefix}: ${nextStory.chapterLabel} · ${nextStory.title}`;
+      if (this.titleContinueBtn.textContent !== label) {
+        this.titleContinueBtn.textContent = label;
+      }
+      return;
+    }
+
+    if (save) {
+      const next = getNextStoryMission(save.completedMissions);
+      if (next) {
+        const prefix = hasCompleted ? 'CONTINUE' : 'START';
+        const label = `${prefix} CH. ${next.chapter.roman} · ${next.chapter.title.toUpperCase()}`;
+        if (this.titleContinueBtn.textContent !== label) {
+          this.titleContinueBtn.textContent = label;
+        }
+      }
+    }
   }
 
   private buildGarageModal(): {
@@ -340,6 +446,9 @@ export class GarageModal {
     bankPill: HTMLSpanElement;
     tabCarsBtn: HTMLButtonElement;
     tabTuneBtn: HTMLButtonElement;
+    showroomCanvasHost: HTMLDivElement;
+    showroomCarNameEl: HTMLSpanElement;
+    showroomNightBtn: HTMLButtonElement;
     grid: HTMLDivElement;
     tuneWrap: HTMLDivElement;
   } {
@@ -407,15 +516,96 @@ export class GarageModal {
 
     header.append(titleWrap, tabs, closeBtn);
 
+    // Live 3D Spinning Showroom Stage (shared across CARS & TUNE tabs)
+    const showroomStage = document.createElement('div');
+    showroomStage.className = 'ds-showroom-stage';
+
+    const showroomCanvasHost = document.createElement('div');
+    showroomCanvasHost.className = 'ds-showroom-canvas-wrap';
+
+    const showroomOverlay = document.createElement('div');
+    showroomOverlay.className = 'ds-showroom-overlay';
+
+    const showroomLeft = document.createElement('div');
+    showroomLeft.className = 'ds-showroom-info';
+    const showroomCarNameEl = document.createElement('span');
+    showroomCarNameEl.className = 'ds-showroom-car-name';
+    showroomCarNameEl.textContent = 'Kitsune S15';
+    const showroomHint = document.createElement('span');
+    showroomHint.className = 'ds-showroom-hint';
+    showroomHint.textContent = '↔ DRAG TO SPIN';
+    showroomLeft.append(showroomCarNameEl, showroomHint);
+
+    const showroomNightBtn = document.createElement('button');
+    showroomNightBtn.type = 'button';
+    showroomNightBtn.className = 'ds-showroom-light-btn';
+    showroomNightBtn.textContent = '🌙 NIGHT';
+    showroomNightBtn.title = 'Preview car & Neon Underglow at Night';
+    showroomNightBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      showroomNightBtn.blur();
+      this.showroomNight = !this.showroomNight;
+      this.syncShowroomLightingBtn();
+      this.showroom?.setNightPreview(this.showroomNight);
+    });
+
+    showroomOverlay.append(showroomLeft, showroomNightBtn);
+    showroomStage.append(showroomCanvasHost, showroomOverlay);
+
     const grid = document.createElement('div');
     grid.className = 'ds-garage-grid';
 
     const tuneWrap = document.createElement('div');
     tuneWrap.className = 'ds-tune-wrap ds-hidden';
 
-    panel.append(header, grid, tuneWrap);
+    panel.append(header, showroomStage, grid, tuneWrap);
     backdrop.appendChild(panel);
-    return { backdrop, bankPill, tabCarsBtn, tabTuneBtn, grid, tuneWrap };
+    return {
+      backdrop,
+      bankPill,
+      tabCarsBtn,
+      tabTuneBtn,
+      showroomCanvasHost,
+      showroomCarNameEl,
+      showroomNightBtn,
+      grid,
+      tuneWrap,
+    };
+  }
+
+  private syncShowroomLightingBtn(): void {
+    this.showroomNightBtn.textContent = this.showroomNight ? '☀ DAY' : '🌙 NIGHT';
+    this.showroomNightBtn.classList.toggle('night-on', this.showroomNight);
+  }
+
+  private ensureShowroom(): ShowroomPreview | null {
+    if (!this.showroom) {
+      try {
+        this.showroom = new ShowroomPreview(this.showroomCanvasHost);
+        this.showroom.setNightPreview(this.showroomNight);
+      } catch {
+        this.showroom = null;
+      }
+    }
+    return this.showroom;
+  }
+
+  private syncShowroomCar(save: SaveData, cars: CarSpec[]): void {
+    const targetId =
+      this.garageTab === 'tune'
+        ? save.selectedCarId
+        : this.previewCarId ?? save.selectedCarId;
+    const car = cars.find((c) => c.id === targetId) ?? cars[0];
+    if (!car) return;
+
+    const colorHex = save.carColors[car.id] ?? car.defaultColor;
+    const custom = save.carCustom?.[car.id] ?? getDefaultCarCustomization(car);
+    this.showroomCarNameEl.textContent = `${car.name} · ${car.bodyStyle.toUpperCase()}`;
+
+    const sr = this.ensureShowroom();
+    if (sr) {
+      sr.setCar(car, colorHex, custom);
+    }
   }
 
   private setGarageTab(tab: 'cars' | 'tune'): void {
@@ -441,8 +631,10 @@ export class GarageModal {
     drawer: HTMLDivElement;
     tabJobsBtn: HTMLButtonElement;
     tabRecordsBtn: HTMLButtonElement;
+    tabDailyBtn: HTMLButtonElement;
     list: HTMLDivElement;
     recordsWrap: HTMLDivElement;
+    dailyWrap: HTMLDivElement;
   } {
     const drawer = document.createElement('div');
     drawer.className = 'ds-missions-drawer ds-hidden';
@@ -473,7 +665,17 @@ export class GarageModal {
       this.setDrawerTab('records');
     });
 
-    tabs.append(tabJobsBtn, tabRecordsBtn);
+    const tabDailyBtn = document.createElement('button');
+    tabDailyBtn.type = 'button';
+    tabDailyBtn.className = 'ds-drawer-tab';
+    tabDailyBtn.textContent = '☀ DAILY';
+    tabDailyBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      tabDailyBtn.blur();
+      this.setDrawerTab('daily');
+    });
+
+    tabs.append(tabJobsBtn, tabRecordsBtn, tabDailyBtn);
 
     const closeBtn = document.createElement('button');
     closeBtn.type = 'button';
@@ -494,28 +696,44 @@ export class GarageModal {
     const recordsWrap = document.createElement('div');
     recordsWrap.className = 'ds-records-wrap ds-hidden';
 
-    drawer.append(header, list, recordsWrap);
-    return { drawer, tabJobsBtn, tabRecordsBtn, list, recordsWrap };
+    const dailyWrap = document.createElement('div');
+    dailyWrap.className = 'ds-daily-wrap ds-hidden';
+
+    drawer.append(header, list, recordsWrap, dailyWrap);
+    return {
+      drawer,
+      tabJobsBtn,
+      tabRecordsBtn,
+      tabDailyBtn,
+      list,
+      recordsWrap,
+      dailyWrap,
+    };
   }
 
-  private setDrawerTab(tab: 'jobs' | 'records'): void {
+  public setDrawerTab(tab: DrawerTab): void {
     this.drawerTab = tab;
     this.drawerTabJobsBtn.classList.toggle('active', tab === 'jobs');
     this.drawerTabRecordsBtn.classList.toggle('active', tab === 'records');
+    this.drawerTabDailyBtn.classList.toggle('active', tab === 'daily');
     this.missionsList.classList.toggle('ds-hidden', tab !== 'jobs');
     this.recordsWrap.classList.toggle('ds-hidden', tab !== 'records');
+    this.dailyWrap.classList.toggle('ds-hidden', tab !== 'daily');
     if (this.missionsOpen) {
-      if (tab === 'jobs') {
-        this.lastMissionsSig = '';
-      } else {
-        this.lastRecordsSig = '';
-      }
+      if (tab === 'jobs') this.lastMissionsSig = '';
+      else if (tab === 'records') this.lastRecordsSig = '';
+      else this.lastDailySig = '';
       this.syncMissions(
         this.lastMissionsRef,
         this.lastActiveMissionId,
-        this.lastSaveRef ?? undefined
+        this.lastSaveRef ?? undefined,
+        this.lastDailyRef
       );
     }
+  }
+
+  public getDrawerTab(): DrawerTab {
+    return this.drawerTab;
   }
 
   private buildPauseModal(): HTMLDivElement {
@@ -619,26 +837,26 @@ export class GarageModal {
     camRow.append(camCopy, camSeg);
     worldCard.appendChild(camRow);
 
-    // Drift Angle Style (Tight / Balanced / Loose)
-    const driftRow = document.createElement('div');
-    driftRow.className = 'ds-setting-inline';
-    const driftCopy = document.createElement('div');
-    driftCopy.className = 'ds-setting-inline-copy';
+    // Drift Angle Style (Tight / Balanced / Loose / PRO 1.5x)
+    const driftBlock = document.createElement('div');
+    driftBlock.className = 'ds-setting-block ds-setting-block-sep';
+    const driftHead = document.createElement('div');
+    driftHead.className = 'ds-setting-inline-copy';
     const driftTitle = document.createElement('span');
     driftTitle.className = 'ds-setting-name';
     driftTitle.textContent = 'Drift Angle Style';
-    const driftSub = document.createElement('span');
-    driftSub.className = 'ds-setting-desc';
-    driftSub.textContent = 'Tight grip vs wide smoky slides';
-    driftCopy.append(driftTitle, driftSub);
+    this.driftStyleDescEl = document.createElement('span');
+    this.driftStyleDescEl.className = 'ds-setting-desc';
+    this.driftStyleDescEl.textContent = 'Reduced assist in PRO 1.5× · +50% drift cash';
+    driftHead.append(driftTitle, this.driftStyleDescEl);
 
-    const driftSeg = document.createElement('div');
-    driftSeg.className = 'ds-segmented';
+    const driftGrid = document.createElement('div');
+    driftGrid.className = 'ds-preset-row';
     this.driftStyleBtns = [];
     for (const opt of DRIFT_STYLE_OPTIONS) {
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = 'ds-seg-btn';
+      btn.className = `ds-preset-pill${opt.value === 'pro' ? ' ds-pill-pro' : ''}`;
       btn.textContent = opt.label;
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -648,10 +866,10 @@ export class GarageModal {
         this.callbacks.onUpdateSettings({ driftStyle: opt.value });
       });
       this.driftStyleBtns.push({ btn, value: opt.value });
-      driftSeg.appendChild(btn);
+      driftGrid.appendChild(btn);
     }
-    driftRow.append(driftCopy, driftSeg);
-    worldCard.appendChild(driftRow);
+    driftBlock.append(driftHead, driftGrid);
+    worldCard.appendChild(driftBlock);
 
     // ==================== DRIVING & MOBILE SETTINGS ====================
     const settingsCard = document.createElement('div');
@@ -827,7 +1045,7 @@ export class GarageModal {
     sensBlock.append(sensHead, this.sensitivitySlider);
     settingsCard.appendChild(sensBlock);
 
-    // 6-Item Map Legend (including Ramp ▲ & Rival Racers!)
+    // 7-Item Map Legend
     const legendCard = document.createElement('div');
     legendCard.className = 'ds-legend-section';
     const legendTitle = document.createElement('div');
@@ -843,6 +1061,7 @@ export class GarageModal {
       { iconCls: 'leg-police', iconText: '', label: 'Police Pursuit' },
       { iconCls: 'leg-ramp', iconText: '▲', label: 'Stunt Jump Ramp' },
       { iconCls: 'leg-rival', iconText: '➤', label: 'Rival Racer' },
+      { iconCls: 'leg-safehouse', iconText: '⌂', label: 'Safehouse (Heist)' },
     ];
     for (const item of legendItems) {
       const row = document.createElement('div');
@@ -980,6 +1199,12 @@ export class GarageModal {
     }
     for (const item of this.driftStyleBtns) {
       item.btn.classList.toggle('active', item.value === this.currentSettings.driftStyle);
+    }
+    if (this.driftStyleDescEl) {
+      this.driftStyleDescEl.textContent =
+        this.currentSettings.driftStyle === 'pro'
+          ? 'PRO active: reduced assist · countersteer for +50% drift cash!'
+          : 'Reduced assist in PRO 1.5× · +50% drift cash';
     }
 
     const speedPct = Math.round(this.currentSettings.autoGasSpeed * 100);
@@ -1130,43 +1355,71 @@ export class GarageModal {
     this.titleOverlay.classList.add('ds-hidden');
   }
 
-  // ==================== 2-TAB GARAGE & CUSTOM SHOP ====================
+  // ==================== 2-TAB GARAGE + 3D SPINNING SHOWROOM ====================
 
-  public openGarage(save: SaveData, cars: CarSpec[]): void {
+  public openGarage(
+    save: SaveData,
+    cars: CarSpec[],
+    focusCarId?: string,
+    testDrive?: TestDriveState
+  ): void {
     this.garageOpen = true;
     this.lastSaveRef = save;
     this.lastCarsRef = cars;
+    this.lastTestDriveRef = testDrive;
+    this.previewCarId = focusCarId ?? save.selectedCarId;
+    if (focusCarId) {
+      this.garageTab = 'cars';
+    }
     this.hideOutcomeModal();
     this.closeMissionsDrawer();
     this.setPaused(false);
     this.lastGarageSig = '';
-    this.renderGarage(save, cars);
     this.garageBackdrop.classList.remove('ds-hidden');
+    this.renderGarage(save, cars, testDrive);
+
+    const sr = this.ensureShowroom();
+    if (sr) {
+      sr.resize();
+      sr.setActive(true);
+    }
   }
 
   public closeGarage(): void {
     this.garageOpen = false;
     this.garageBackdrop.classList.add('ds-hidden');
+    this.showroom?.setActive(false);
   }
 
   public isGarageOpen(): boolean {
     return this.garageOpen;
   }
 
-  public syncGarage(save: SaveData, cars: CarSpec[]): void {
+  public syncGarage(
+    save: SaveData,
+    cars: CarSpec[],
+    testDrive?: TestDriveState
+  ): void {
     this.lastSaveRef = save;
     this.lastCarsRef = cars;
+    this.lastTestDriveRef = testDrive;
     if (!this.garageOpen) return;
-    this.renderGarage(save, cars);
+    this.renderGarage(save, cars, testDrive);
   }
 
-  private renderGarage(save: SaveData, cars: CarSpec[]): void {
+  private renderGarage(
+    save: SaveData,
+    cars: CarSpec[],
+    testDrive?: TestDriveState
+  ): void {
+    const td = testDrive ?? this.lastTestDriveRef;
     const unlockedCount = cars.filter(
       (c) => c.defaultUnlocked || save.unlockedCars.includes(c.id)
     ).length;
 
     const sig = [
       this.garageTab,
+      this.previewCarId ?? '',
       Math.floor(save.cash),
       save.selectedCarId,
       save.unlockedCars.join(','),
@@ -1176,6 +1429,8 @@ export class GarageModal {
       (save.unlockedSmokes ?? []).join(','),
       (save.unlockedSpoilers ?? []).join(','),
       (save.unlockedUnderglows ?? []).join(','),
+      td?.active ? `${td.carId}:${Math.ceil(td.timeRemaining)}` : 'no-td',
+      (td?.usedThisSession ?? []).join(','),
       cars.length,
     ].join('|');
 
@@ -1199,8 +1454,10 @@ export class GarageModal {
     this.garageGrid.classList.toggle('ds-hidden', this.garageTab !== 'cars');
     this.garageTuneWrap.classList.toggle('ds-hidden', this.garageTab !== 'tune');
 
+    this.syncShowroomCar(save, cars);
+
     if (this.garageTab === 'cars') {
-      this.renderCarsTab(save, cars);
+      this.renderCarsTab(save, cars, td);
     } else {
       this.renderTuneTab(save, cars);
     }
@@ -1232,13 +1489,19 @@ export class GarageModal {
     }
   }
 
-  private renderCarsTab(save: SaveData, cars: CarSpec[]): void {
+  private renderCarsTab(
+    save: SaveData,
+    cars: CarSpec[],
+    testDrive?: TestDriveState
+  ): void {
     this.garageGrid.innerHTML = '';
     const unlockedSet = new Set(save.unlockedCars);
+    const usedSet = new Set(testDrive?.usedThisSession ?? []);
 
     for (const car of cars) {
       const unlocked = unlockedSet.has(car.id) || car.defaultUnlocked;
       const equipped = save.selectedCarId === car.id;
+      const previewing = (this.previewCarId ?? save.selectedCarId) === car.id;
       const canAfford = save.cash >= car.price;
       const activeColor = save.carColors[car.id] ?? car.defaultColor;
       const upg = save.carUpgrades?.[car.id] ?? DEFAULT_CAR_UPGRADES;
@@ -1248,7 +1511,14 @@ export class GarageModal {
       const glowHex = UNDERGLOW_HEX[custom.underglow];
 
       const card = document.createElement('div');
-      card.className = `ds-car-card${equipped ? ' equipped' : ''}${unlocked ? '' : ' locked'}`;
+      card.className = `ds-car-card${equipped ? ' equipped' : ''}${previewing ? ' previewing' : ''}${unlocked ? '' : ' locked'}`;
+      card.addEventListener('click', () => {
+        if (this.previewCarId !== car.id) {
+          this.previewCarId = car.id;
+          this.lastGarageSig = '';
+          this.renderGarage(save, cars, testDrive);
+        }
+      });
 
       const banner = document.createElement('div');
       banner.className = 'ds-car-banner';
@@ -1306,6 +1576,7 @@ export class GarageModal {
         sw.addEventListener('click', (e) => {
           e.stopPropagation();
           sw.blur();
+          this.previewCarId = car.id;
           this.callbacks.onSelectColor(car.id, hex);
         });
         swatchesRow.appendChild(sw);
@@ -1328,6 +1599,7 @@ export class GarageModal {
         tuneBtn.addEventListener('click', (e) => {
           e.stopPropagation();
           tuneBtn.blur();
+          this.previewCarId = car.id;
           this.setGarageTab('tune');
         });
         actionRow.append(actionBtn, tuneBtn);
@@ -1337,24 +1609,54 @@ export class GarageModal {
         actionBtn.addEventListener('click', (e) => {
           e.stopPropagation();
           actionBtn.blur();
+          this.previewCarId = car.id;
           this.callbacks.onSelectCar(car.id);
         });
         actionRow.appendChild(actionBtn);
-      } else if (canAfford) {
-        actionBtn.className = 'ds-car-action-btn state-buy';
-        actionBtn.textContent = `BUY $${car.price.toLocaleString()}`;
-        actionBtn.addEventListener('click', (e) => {
-          e.stopPropagation();
-          actionBtn.blur();
-          this.callbacks.onBuyCar(car.id);
-        });
-        actionRow.appendChild(actionBtn);
       } else {
-        actionBtn.className = 'ds-car-action-btn state-locked';
-        actionBtn.textContent = `LOCKED · $${car.price.toLocaleString()}`;
-        actionBtn.title = `Need $${(car.price - Math.floor(save.cash)).toLocaleString()} more`;
-        actionBtn.disabled = true;
-        actionRow.appendChild(actionBtn);
+        if (canAfford) {
+          actionBtn.className = 'ds-car-action-btn state-buy';
+          actionBtn.textContent = `BUY $${car.price.toLocaleString()}`;
+          actionBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            actionBtn.blur();
+            this.previewCarId = car.id;
+            this.callbacks.onBuyCar(car.id);
+          });
+        } else {
+          actionBtn.className = 'ds-car-action-btn state-locked';
+          actionBtn.textContent = `$${car.price.toLocaleString()}`;
+          actionBtn.title = `Need $${(car.price - Math.floor(save.cash)).toLocaleString()} more`;
+          actionBtn.disabled = true;
+        }
+
+        // Free 60s Test Drive button on every locked car!
+        const testBtn = document.createElement('button');
+        testBtn.type = 'button';
+        const isDrivingThis = Boolean(testDrive?.active && testDrive.carId === car.id);
+        const alreadyUsed = usedSet.has(car.id);
+
+        if (isDrivingThis) {
+          testBtn.className = 'ds-car-test-btn active';
+          testBtn.textContent = `${Math.ceil(testDrive?.timeRemaining ?? 0)}s`;
+          testBtn.disabled = true;
+        } else if (alreadyUsed) {
+          testBtn.className = 'ds-car-test-btn used';
+          testBtn.textContent = 'TESTED';
+          testBtn.disabled = true;
+        } else {
+          testBtn.className = 'ds-car-test-btn';
+          testBtn.textContent = 'TEST 60s';
+          testBtn.title = 'Free 60-second street test drive (1x per session)';
+          testBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            testBtn.blur();
+            this.closeGarage();
+            this.callbacks.onStartTestDrive(car.id);
+          });
+        }
+
+        actionRow.append(actionBtn, testBtn);
       }
 
       card.append(banner, nameEl, subEl, statList, swatchesRow, actionRow);
@@ -1518,7 +1820,7 @@ export class GarageModal {
     glowGroup.className = 'ds-mod-group';
     const glowLbl = document.createElement('div');
     glowLbl.className = 'ds-mod-label';
-    glowLbl.textContent = 'NEON UNDERGLOW (GLOWS BRIGHTEST AT NIGHT!)';
+    glowLbl.textContent = 'NEON UNDERGLOW (TOGGLE 🌙 NIGHT ABOVE TO PREVIEW!)';
     const glowGrid = document.createElement('div');
     glowGrid.className = 'ds-mod-grid';
     for (const opt of UNDERGLOW_OPTIONS) {
@@ -1535,7 +1837,7 @@ export class GarageModal {
 
       const dot = document.createElement('span');
       dot.className = 'ds-mod-dot';
-      dot.style.background = hex ?? '#334155';
+      dot.style.background = hex ?? '#7a5e44';
       if (hex) dot.style.boxShadow = `0 0 8px ${hex}`;
 
       const txt = document.createElement('span');
@@ -1632,16 +1934,19 @@ export class GarageModal {
     this.garageTuneWrap.appendChild(cols);
   }
 
-  // ==================== 2-TAB MISSIONS & SYNDICATE RECORDS DRAWER ====================
+  // ==================== 3-TAB DRAWER: JOBS (4 CHAPTERS) / RECORDS / DAILY ====================
 
-  public toggleMissionsDrawer(): boolean {
-    if (this.missionsOpen) {
+  public openDrawerTab(tab: DrawerTab): void {
+    this.missionsOpen = true;
+    this.missionsDrawer.classList.remove('ds-hidden');
+    this.setDrawerTab(tab);
+  }
+
+  public toggleMissionsDrawer(preferredTab: DrawerTab = 'jobs'): boolean {
+    if (this.missionsOpen && this.drawerTab === preferredTab) {
       this.closeMissionsDrawer();
     } else {
-      this.missionsOpen = true;
-      this.missionsDrawer.classList.remove('ds-hidden');
-      this.lastMissionsSig = '';
-      this.lastRecordsSig = '';
+      this.openDrawerTab(preferredTab);
     }
     return this.missionsOpen;
   }
@@ -1658,13 +1963,13 @@ export class GarageModal {
   public syncMissions(
     missions: AvailableMissionItem[],
     activeMissionId: string | undefined,
-    save?: SaveData
+    save?: SaveData,
+    dailyPostcard?: DailyPostcardState
   ): void {
     this.lastMissionsRef = missions;
     this.lastActiveMissionId = activeMissionId;
-    if (save) {
-      this.lastSaveRef = save;
-    }
+    if (save) this.lastSaveRef = save;
+    if (dailyPostcard) this.lastDailyRef = dailyPostcard;
 
     if (!this.missionsOpen) return;
 
@@ -1675,10 +1980,21 @@ export class GarageModal {
     }
 
     const activeSave = save ?? this.lastSaveRef;
+    const dp = dailyPostcard ?? activeSave?.dailyPostcard ?? this.lastDailyRef;
+    if (dp) {
+      const dDone = dp.goals.reduce((a, g) => a + (g.completed ? 1 : 0), 0);
+      const dailyLabel = dp.bonusClaimed ? '☀ ✓' : `☀ ${dDone}/${dp.goals.length}`;
+      if (this.drawerTabDailyBtn.textContent !== dailyLabel) {
+        this.drawerTabDailyBtn.textContent = dailyLabel;
+      }
+    }
+
     if (this.drawerTab === 'jobs') {
       this.renderJobsList(missions, activeMissionId, activeSave);
-    } else if (activeSave) {
+    } else if (this.drawerTab === 'records' && activeSave) {
       this.renderRecordsTab(missions, activeSave);
+    } else if (this.drawerTab === 'daily' && dp) {
+      this.renderDailyTab(dp);
     }
   }
 
@@ -1687,16 +2003,25 @@ export class GarageModal {
     activeMissionId: string | undefined,
     save: SaveData | null
   ): void {
-    const recSig = save ? JSON.stringify(save.missionRecords ?? {}) : '';
+    const recSig = save
+      ? `${JSON.stringify(save.missionRecords ?? {})}|${(save.claimedChapters ?? []).join(',')}`
+      : '';
     const sig = `${activeMissionId ?? ''}|${missions.map((m) => `${m.id}:${m.completed ? 1 : 0}`).join(',')}|${recSig}`;
     if (sig === this.lastMissionsSig) return;
     this.lastMissionsSig = sig;
 
     this.missionsList.innerHTML = '';
+    const byId = new Map(missions.map((m) => [m.id, m]));
+    const claimedSet = new Set(save?.claimedChapters ?? []);
+    const renderedIds = new Set<string>();
 
-    for (const m of missions) {
+    const appendJobRow = (m: AvailableMissionItem, container: HTMLElement) => {
+      renderedIds.add(m.id);
       const isActive = Boolean(activeMissionId && activeMissionId === m.id);
       const rec = save?.missionRecords?.[m.id];
+      const diff = getMissionDifficulty(m.id);
+      const medal = rec?.medal && rec.medal !== 'none' ? MEDAL_DISPLAY[rec.medal] : null;
+      const medalCfg = getMissionMedalsConfig(m.id);
 
       const row = document.createElement('div');
       row.className = `ds-job-row${isActive ? ' active-job' : ''}`;
@@ -1711,13 +2036,19 @@ export class GarageModal {
       typePill.className = `ds-mission-type type-${m.type}`;
       typePill.textContent = m.type.toUpperCase();
 
-      const dist = document.createElement('span');
-      dist.className = 'ds-job-district';
-      dist.textContent = m.district;
+      const diffStars = document.createElement('span');
+      diffStars.className = `ds-job-diff diff-${diff}`;
+      diffStars.textContent = '★'.repeat(diff);
+      diffStars.title = diff === 1 ? 'Easy' : diff === 2 ? 'Medium' : 'Hard';
 
-      tags.append(typePill, dist);
+      tags.append(typePill, diffStars);
 
-      if (m.completed) {
+      if (medal) {
+        const medPill = document.createElement('span');
+        medPill.className = `ds-medal-pill ${medal.cls}`;
+        medPill.textContent = medal.label;
+        tags.appendChild(medPill);
+      } else if (m.completed) {
         const done = document.createElement('span');
         done.className = 'ds-job-done';
         done.textContent = '✓ DONE';
@@ -1732,19 +2063,14 @@ export class GarageModal {
       reward.className = 'ds-job-reward';
       const pbParts: string[] = [];
       if (rec?.bestTimeSec != null) pbParts.push(`PB ${rec.bestTimeSec.toFixed(1)}s`);
-      if (rec?.bestScore != null) {
-        const scoreFmt =
-          m.type === 'drift' || m.type === 'touge'
-            ? `$${rec.bestScore.toLocaleString()}`
-            : m.type === 'stunt'
-              ? `${rec.bestScore}m`
-              : String(rec.bestScore);
-        pbParts.push(scoreFmt);
+      if (!medal || rec?.medal !== 'ace') {
+        const target =
+          rec?.medal === 'gold'
+            ? `Ace ≤${medalCfg.ace}s`
+            : `Gold ≤${medalCfg.gold}s`;
+        pbParts.push(target);
       }
-      reward.textContent =
-        pbParts.length > 0
-          ? `$${Math.floor(m.reward).toLocaleString()} · ${pbParts.join(' / ')}`
-          : `REWARD $${Math.floor(m.reward).toLocaleString()}`;
+      reward.textContent = `$${Math.floor(m.reward).toLocaleString()} · ${pbParts.join(' · ')}`;
 
       info.append(tags, name, reward);
 
@@ -1770,8 +2096,191 @@ export class GarageModal {
       }
 
       row.append(info, btn);
-      this.missionsList.appendChild(row);
+      container.appendChild(row);
+    };
+
+    // Group all 10 missions cleanly under the 4 Italian Job Story Chapters
+    for (const ch of STORY_CHAPTERS) {
+      const chMissions = ch.missionIds
+        .map((id) => byId.get(id))
+        .filter((x): x is AvailableMissionItem => Boolean(x));
+      if (chMissions.length === 0) continue;
+
+      const doneInCh = chMissions.filter((m) => m.completed).length;
+      const chClaimed = claimedSet.has(ch.id) || doneInCh === chMissions.length;
+
+      const chBlock = document.createElement('div');
+      chBlock.className = 'ds-chapter-group';
+
+      const chHead = document.createElement('div');
+      chHead.className = `ds-chapter-head${chClaimed ? ' cleared' : ''}`;
+
+      const chLeft = document.createElement('div');
+      chLeft.className = 'ds-chapter-left';
+      const chTitle = document.createElement('div');
+      chTitle.className = 'ds-chapter-title';
+      chTitle.textContent = `CH. ${ch.roman} · ${ch.title}`;
+      const chSub = document.createElement('div');
+      chSub.className = 'ds-chapter-sub';
+      chSub.textContent = `${ch.fixer} · ${doneInCh}/${chMissions.length} jobs`;
+      chLeft.append(chTitle, chSub);
+
+      const chBonus = document.createElement('span');
+      chBonus.className = `ds-chapter-bonus${chClaimed ? ' claimed' : ''}`;
+      chBonus.textContent = chClaimed
+        ? '✓ CLEARED'
+        : `+$${ch.reward.toLocaleString()}`;
+
+      chHead.append(chLeft, chBonus);
+      chBlock.appendChild(chHead);
+
+      for (const m of chMissions) {
+        appendJobRow(m, chBlock);
+      }
+      this.missionsList.appendChild(chBlock);
     }
+
+    // Fallback for any non-chapter missions
+    for (const m of missions) {
+      if (!renderedIds.has(m.id)) {
+        appendJobRow(m, this.missionsList);
+      }
+    }
+  }
+
+  private renderDailyTab(dp: DailyPostcardState): void {
+    const sig = JSON.stringify(dp);
+    if (sig === this.lastDailySig) return;
+    this.lastDailySig = sig;
+
+    this.dailyWrap.innerHTML = '';
+
+    const dist = DISTRICT_DISPLAY[dp.postcardDistrict] ?? DISTRICT_DISPLAY.sakura;
+    const completedGoals = dp.goals.filter((g) => g.completed).length;
+
+    // 1. Today's Vintage Solar Riviera Postcard
+    const card = document.createElement('div');
+    card.className = `ds-postcard-card${dp.bonusClaimed ? ' stamped' : ''}`;
+
+    const stripe = document.createElement('div');
+    stripe.className = 'ds-postcard-airmail';
+
+    const top = document.createElement('div');
+    top.className = 'ds-postcard-top';
+
+    const left = document.createElement('div');
+    left.className = 'ds-postcard-title-wrap';
+    const distTag = document.createElement('div');
+    distTag.className = 'ds-postcard-district';
+    distTag.textContent = `${dist.emblem} ${dist.label}`;
+    const pTitle = document.createElement('div');
+    pTitle.className = 'ds-postcard-title';
+    pTitle.textContent = dp.postcardTitle;
+    left.append(distTag, pTitle);
+
+    const streakStamp = document.createElement('div');
+    streakStamp.className = 'ds-streak-stamp';
+    const streakDay = document.createElement('div');
+    streakDay.className = 'ds-streak-num';
+    streakDay.textContent = `DAY ${Math.max(1, dp.streak)} ☀`;
+    const streakLbl = document.createElement('div');
+    streakLbl.className = 'ds-streak-lbl';
+    streakLbl.textContent = 'STREAK';
+    streakStamp.append(streakDay, streakLbl);
+
+    top.append(left, streakStamp);
+
+    // 3 Bite-Sized Daily Goals
+    const goalsList = document.createElement('div');
+    goalsList.className = 'ds-daily-goals';
+
+    for (const goal of dp.goals) {
+      const gRow = document.createElement('div');
+      gRow.className = `ds-daily-goal${goal.completed ? ' done' : ''}`;
+
+      const gHead = document.createElement('div');
+      gHead.className = 'ds-daily-goal-head';
+      const gTitle = document.createElement('span');
+      gTitle.className = 'ds-daily-goal-title';
+      gTitle.textContent = goal.title;
+      const gReward = document.createElement('span');
+      gReward.className = `ds-daily-goal-reward${goal.completed ? ' done' : ''}`;
+      gReward.textContent = goal.completed
+        ? '✓ STAMPED'
+        : `+$${goal.reward.toLocaleString()}`;
+      gHead.append(gTitle, gReward);
+
+      const gBarRow = document.createElement('div');
+      gBarRow.className = 'ds-daily-bar-row';
+      const track = document.createElement('div');
+      track.className = 'ds-daily-track';
+      const fill = document.createElement('div');
+      fill.className = 'ds-daily-fill';
+      const pct = Math.max(
+        0,
+        Math.min(100, (goal.progress / Math.max(1, goal.target)) * 100)
+      );
+      fill.style.width = `${pct.toFixed(0)}%`;
+      track.appendChild(fill);
+
+      const progTxt = document.createElement('span');
+      progTxt.className = 'ds-daily-prog-num';
+      const valPrefix = goal.kind === 'drift_cash' ? '$' : '';
+      progTxt.textContent = `${valPrefix}${Math.min(goal.target, Math.floor(goal.progress))}/${valPrefix}${goal.target}`;
+      gBarRow.append(track, progTxt);
+
+      gRow.append(gHead, gBarRow);
+      goalsList.appendChild(gRow);
+    }
+
+    // Aperitivo Bonus Stamp Footer
+    const bonusRow = document.createElement('div');
+    bonusRow.className = `ds-aperitivo-bar${dp.bonusClaimed ? ' claimed' : ''}`;
+    bonusRow.textContent = dp.bonusClaimed
+      ? `✓ POSTCARD STAMPED · +$${dp.bonusReward.toLocaleString()} APERITIVO BONUS EARNED!`
+      : `CLEAR ALL 3 GOALS (${completedGoals}/${dp.goals.length}) → +$${dp.bonusReward.toLocaleString()} APERITIVO BONUS`;
+
+    card.append(stripe, top, goalsList, bonusRow);
+    this.dailyWrap.appendChild(card);
+
+    // 2. Collectible Stamped Postcards Gallery
+    const collected = new Set(dp.collectedPostcards ?? []);
+    const galleryCard = document.createElement('div');
+    galleryCard.className = 'ds-lb-card';
+
+    const gHeader = document.createElement('div');
+    gHeader.className = 'ds-setting-row-head';
+    const gHeading = document.createElement('span');
+    gHeading.className = 'ds-section-label';
+    gHeading.textContent = 'POSTCARD COLLECTION';
+    const gCount = document.createElement('span');
+    gCount.className = 'ds-setting-val-pill';
+    gCount.textContent = `${collected.size}/${RIVIERA_POSTCARDS.length}`;
+    gHeader.append(gHeading, gCount);
+
+    const galleryGrid = document.createElement('div');
+    galleryGrid.className = 'ds-postcard-gallery';
+
+    for (const tpl of RIVIERA_POSTCARDS) {
+      const isOwned = collected.has(tpl.id);
+      const dMeta = DISTRICT_DISPLAY[tpl.district] ?? DISTRICT_DISPLAY.sakura;
+      const tile = document.createElement('div');
+      tile.className = `ds-postcard-tile${isOwned ? ' owned' : ''}`;
+      const ico = document.createElement('span');
+      ico.className = 'ds-postcard-tile-ico';
+      ico.textContent = dMeta.emblem;
+      const name = document.createElement('span');
+      name.className = 'ds-postcard-tile-name';
+      name.textContent = tpl.title;
+      const badge = document.createElement('span');
+      badge.className = 'ds-postcard-tile-state';
+      badge.textContent = isOwned ? '✓ STAMPED' : dMeta.label;
+      tile.append(ico, name, badge);
+      galleryGrid.appendChild(tile);
+    }
+
+    galleryCard.append(gHeader, galleryGrid);
+    this.dailyWrap.appendChild(galleryCard);
   }
 
   private buildRankedBoard(
@@ -1831,6 +2340,9 @@ export class GarageModal {
       save.racesWon,
       save.copsEvaded,
       save.propsSmashed,
+      save.totalTakedowns ?? 0,
+      save.totalWallTaps ?? 0,
+      save.skyRingsCleared ?? 0,
       JSON.stringify(save.missionRecords ?? {}),
       missions.length,
     ].join('|');
@@ -1847,8 +2359,9 @@ export class GarageModal {
       ['BEST DRIFT', `$${Math.floor(save.bestDrift).toLocaleString()}`],
       ['BEST JUMP', `${Math.round(save.longestJumpMeters ?? 0)}m`],
       ['RACES WON', String(save.racesWon ?? 0)],
-      ['ESCAPES', String(save.copsEvaded ?? 0)],
-      ['SMASHED', String(save.propsSmashed ?? 0)],
+      ['TAKEDOWNS', String(save.totalTakedowns ?? 0)],
+      ['WALL TAPS', String(save.totalWallTaps ?? 0)],
+      ['SKY RINGS', String(save.skyRingsCleared ?? 0)],
     ];
     for (const [label, value] of statCards) {
       const tile = document.createElement('div');
@@ -1892,12 +2405,12 @@ export class GarageModal {
       )
     );
 
-    // 3. Per-Mission Personal Bests vs Syndicate Par Times
+    // 3. Per-Mission Personal Bests + Medals vs Syndicate Par Times
     const missionCard = document.createElement('div');
     missionCard.className = 'ds-lb-card';
     const mHead = document.createElement('div');
     mHead.className = 'ds-section-label';
-    mHead.textContent = '⏱ MISSION RECORDS VS RIVALS';
+    mHead.textContent = '⏱ MISSION RECORDS & MEDALS';
     missionCard.appendChild(mHead);
 
     const mRows = document.createElement('div');
@@ -1905,6 +2418,7 @@ export class GarageModal {
 
     for (const m of missions) {
       const rec = save.missionRecords?.[m.id];
+      const medal = rec?.medal && rec.medal !== 'none' ? MEDAL_DISPLAY[rec.medal] : null;
       const benchmarks = NPC_LEADERBOARD_BENCHMARKS.missions[m.id] ?? [];
       const topRival = benchmarks.reduce<typeof benchmarks[number] | null>(
         (best, cur) => {
@@ -1920,9 +2434,18 @@ export class GarageModal {
       const r = document.createElement('div');
       r.className = `ds-lb-mission-row${rec ? ' beaten' : ''}`;
 
+      const titleRow = document.createElement('div');
+      titleRow.className = 'ds-lb-mission-head';
       const title = document.createElement('div');
       title.className = 'ds-lb-mission-title';
       title.textContent = m.title;
+      titleRow.appendChild(title);
+      if (medal) {
+        const med = document.createElement('span');
+        med.className = `ds-medal-pill ${medal.cls}`;
+        med.textContent = medal.label;
+        titleRow.appendChild(med);
+      }
 
       const meta = document.createElement('div');
       meta.className = 'ds-lb-mission-meta';
@@ -1948,7 +2471,7 @@ export class GarageModal {
       }
 
       meta.append(youSpan, rivalSpan);
-      r.append(title, meta);
+      r.append(titleRow, meta);
       mRows.appendChild(r);
     }
 
@@ -1974,6 +2497,9 @@ export class GarageModal {
   }
 
   public dispose(): void {
+    window.removeEventListener('resize', this.onWindowResizeBound);
+    this.showroom?.dispose();
+    this.showroom = null;
     this.titleOverlay.remove();
     this.garageBackdrop.remove();
     this.missionsDrawer.remove();

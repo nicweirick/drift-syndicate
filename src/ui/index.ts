@@ -10,6 +10,7 @@ import type {
   SaveData,
   SmokeStyle,
   SpoilerStyle,
+  TestDriveState,
   UnderglowColor,
 } from '../types';
 import { FloatingOverlay } from './FloatingOverlay';
@@ -24,8 +25,10 @@ import './styles.css';
 
 export interface UICallbacks {
   onStartGame: () => void;
+  onContinueStory?: () => void;
   onSelectCar: (carId: string) => void;
   onBuyCar: (carId: string) => void;
+  onStartTestDrive?: (carId: string) => void;
   onSelectColor: (carId: string, hex: string) => void;
   onBuyUpgrade?: (carId: string, key: CarUpgradeKey) => void;
   onSelectSpoiler?: (carId: string, style: SpoilerStyle) => void;
@@ -63,6 +66,7 @@ export class UISystem {
 
   private lastSave: SaveData | null = null;
   private lastCars: CarSpec[] = [];
+  private lastTestDrive: TestDriveState | undefined = undefined;
   private lastSettings: GameSettings = { ...DEFAULT_SETTINGS };
   private titleVisible = false;
 
@@ -85,12 +89,27 @@ export class UISystem {
         }
       },
       onToggleMissions: () => {
-        const isOpen = this.modals.toggleMissionsDrawer();
-        this.hud.setMissionsButtonActive(isOpen);
+        const isOpen = this.modals.toggleMissionsDrawer('jobs');
+        this.syncDrawerButtons();
         if (isOpen) {
           this.hud.hideFixerToast();
+          this.touchControls.resetInputs();
         }
         this.syncTouchState();
+      },
+      onOpenDaily: () => {
+        const isOpen = this.modals.toggleMissionsDrawer('daily');
+        this.syncDrawerButtons();
+        if (isOpen) {
+          this.hud.hideFixerToast();
+          this.touchControls.resetInputs();
+        }
+        this.syncTouchState();
+      },
+      onBuyTestDriveCar: (carId) => {
+        if (this.lastSave && this.lastCars.length > 0) {
+          this.openGarage(this.lastSave, this.lastCars, carId);
+        }
       },
       onToggleCameraMode: () => {
         if (callbacks.onToggleCameraMode) {
@@ -125,8 +144,19 @@ export class UISystem {
 
     this.modals = new GarageModal(this.root, {
       onStartGame: callbacks.onStartGame,
+      onContinueStory: () => {
+        if (callbacks.onContinueStory) {
+          callbacks.onContinueStory();
+        } else {
+          callbacks.onStartGame();
+        }
+      },
       onSelectCar: callbacks.onSelectCar,
       onBuyCar: callbacks.onBuyCar,
+      onStartTestDrive: (carId) => {
+        this.syncTouchState();
+        callbacks.onStartTestDrive?.(carId);
+      },
       onSelectColor: callbacks.onSelectColor,
       onBuyUpgrade: (carId, key) => {
         callbacks.onBuyUpgrade?.(carId, key);
@@ -141,7 +171,7 @@ export class UISystem {
         callbacks.onSelectSmoke?.(carId, style);
       },
       onStartMission: (missionId) => {
-        this.hud.setMissionsButtonActive(false);
+        this.syncDrawerButtons();
         this.syncTouchState();
         callbacks.onStartMission(missionId);
       },
@@ -156,7 +186,7 @@ export class UISystem {
         callbacks.onResume();
       },
       onCloseMissionsDrawer: () => {
-        this.hud.setMissionsButtonActive(false);
+        this.syncDrawerButtons();
         this.syncTouchState();
       },
       onOpenGarageFromPause: () => {
@@ -197,6 +227,13 @@ export class UISystem {
 
     this.hud.setCameraMode(this.lastSettings.cameraMode);
     this.syncTouchState();
+  }
+
+  private syncDrawerButtons(): void {
+    const open = this.modals.isMissionsDrawerOpen();
+    const tab = this.modals.getDrawerTab();
+    this.hud.setMissionsButtonActive(open && tab !== 'daily');
+    this.hud.setDailyButtonActive(open && tab === 'daily');
   }
 
   private isTouchBlocked(): boolean {
@@ -278,11 +315,14 @@ export class UISystem {
   ): void {
     this.lastSave = save;
     this.lastCars = cars;
+    this.lastTestDrive = snapshot.testDrive;
     if (settings) {
       this.lastSettings = { ...settings };
       this.hud.setCameraMode(this.lastSettings.cameraMode);
     }
     this.syncTouchState();
+
+    this.modals.syncTitleStory(save, snapshot.nextStoryMission);
 
     if (!this.titleVisible) {
       this.floating.update(snapshot, camera, width, height);
@@ -297,7 +337,7 @@ export class UISystem {
         save,
         cars
       );
-      this.modals.syncGarage(save, cars);
+      this.modals.syncGarage(save, cars, snapshot.testDrive);
       this.modals.syncSettings(
         this.lastSettings,
         this.touchControls.getSteeringMode()
@@ -305,9 +345,10 @@ export class UISystem {
       this.modals.syncMissions(
         availableMissions,
         snapshot.mission.active ? snapshot.mission.id : undefined,
-        save
+        save,
+        snapshot.dailyPostcard ?? save.dailyPostcard
       );
-      this.hud.setMissionsButtonActive(this.modals.isMissionsDrawerOpen());
+      this.syncDrawerButtons();
     }
   }
 
@@ -332,13 +373,14 @@ export class UISystem {
     this.syncTouchState();
   }
 
-  public openGarage(save: SaveData, cars: CarSpec[]): void {
+  public openGarage(save: SaveData, cars: CarSpec[], focusCarId?: string): void {
     this.lastSave = save;
     this.lastCars = cars;
     this.hud.setMissionsButtonActive(false);
+    this.hud.setDailyButtonActive(false);
     this.hud.hideFixerToast();
     this.touchControls.resetInputs();
-    this.modals.openGarage(save, cars);
+    this.modals.openGarage(save, cars, focusCarId, this.lastTestDrive);
     this.syncTouchState();
   }
 
@@ -355,8 +397,15 @@ export class UISystem {
     return this.modals.isMissionsDrawerOpen();
   }
 
+  public closeMissionsDrawer(): void {
+    this.modals.closeMissionsDrawer();
+    this.syncDrawerButtons();
+    this.syncTouchState();
+  }
+
   public setPaused(paused: boolean): void {
     this.hud.setMissionsButtonActive(false);
+    this.hud.setDailyButtonActive(false);
     if (paused) {
       this.hud.hideFixerToast();
       this.touchControls.resetInputs();
@@ -371,6 +420,7 @@ export class UISystem {
 
   public showOutcomeModal(outcome: OutcomeModalState): void {
     this.hud.setMissionsButtonActive(false);
+    this.hud.setDailyButtonActive(false);
     this.hud.hideFixerToast();
     this.touchControls.resetInputs();
     this.modals.showOutcomeModal(outcome);
@@ -413,7 +463,11 @@ export class UISystem {
 }
 
 export { FloatingOverlay } from './FloatingOverlay';
-export { GarageModal, type AvailableMissionItem } from './GarageModal';
+export {
+  GarageModal,
+  type AvailableMissionItem,
+  type DrawerTab,
+} from './GarageModal';
 export { HudController } from './HudController';
 export { MinimapRenderer } from './MinimapRenderer';
 export {

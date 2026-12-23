@@ -15,6 +15,8 @@ export interface HudCallbacks {
   onCancelMission: () => void;
   onOpenGarage: () => void;
   onToggleMissions: () => void;
+  onOpenDaily: () => void;
+  onBuyTestDriveCar: (carId: string) => void;
   onToggleCameraMode: () => void;
   onToggleHelp: () => void;
 }
@@ -67,12 +69,17 @@ export class HudController {
   private readonly missionTypeEl: HTMLSpanElement;
   private readonly missionPosEl: HTMLSpanElement;
   private readonly missionStageEl: HTMLSpanElement;
+  private readonly missionSplitEl: HTMLSpanElement;
   private readonly missionTitleEl: HTMLSpanElement;
   private readonly missionSubtitleEl: HTMLDivElement;
   private readonly missionRewardEl: HTMLSpanElement;
   private readonly missionProgressTextEl: HTMLSpanElement;
   private readonly missionTimerEl: HTMLSpanElement;
   private readonly missionProgressFill: HTMLDivElement;
+  private readonly testDriveBar: HTMLDivElement;
+  private readonly testDriveLabel: HTMLSpanElement;
+  private readonly testDriveBuyBtn: HTMLButtonElement;
+  private testDriveCarId: string | null = null;
   private readonly nearbyPromptBtn: HTMLButtonElement;
   private readonly nearbyPromptKey: HTMLSpanElement;
   private readonly nearbyPromptText: HTMLSpanElement;
@@ -93,6 +100,8 @@ export class HudController {
   private readonly garageNotifyDot: HTMLSpanElement;
   private readonly missionsToggleBtn: HTMLButtonElement;
   private readonly missionsCountBadge: HTMLSpanElement;
+  private readonly dailyBtn: HTMLButtonElement;
+  private readonly dailyBadge: HTMLSpanElement;
   private readonly camToggleBtn: HTMLButtonElement;
   private readonly camModeLabel: HTMLSpanElement;
 
@@ -233,6 +242,8 @@ export class HudController {
     this.missionPosEl.className = 'ds-mission-pos ds-hidden';
     this.missionStageEl = document.createElement('span');
     this.missionStageEl.className = 'ds-mission-stage ds-hidden';
+    this.missionSplitEl = document.createElement('span');
+    this.missionSplitEl.className = 'ds-mission-split ds-hidden';
     this.missionTitleEl = document.createElement('span');
     this.missionTitleEl.className = 'ds-mission-title';
     this.missionRewardEl = document.createElement('span');
@@ -252,6 +263,7 @@ export class HudController {
       this.missionTypeEl,
       this.missionPosEl,
       this.missionStageEl,
+      this.missionSplitEl,
       this.missionTitleEl,
       this.missionRewardEl,
       cancelBtn
@@ -274,6 +286,27 @@ export class HudController {
     mTrack.appendChild(this.missionProgressFill);
 
     this.missionCard.append(mHead, this.missionSubtitleEl, mMeta, mTrack);
+
+    // Active 60s Free Test Drive Pill
+    this.testDriveBar = document.createElement('div');
+    this.testDriveBar.className = 'ds-testdrive-bar ds-hidden';
+    const tdBadge = document.createElement('span');
+    tdBadge.className = 'ds-testdrive-badge';
+    tdBadge.textContent = 'TEST DRIVE';
+    this.testDriveLabel = document.createElement('span');
+    this.testDriveLabel.className = 'ds-testdrive-label';
+    this.testDriveBuyBtn = document.createElement('button');
+    this.testDriveBuyBtn.type = 'button';
+    this.testDriveBuyBtn.className = 'ds-testdrive-buy';
+    this.testDriveBuyBtn.textContent = 'BUY NOW';
+    this.testDriveBuyBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.testDriveBuyBtn.blur();
+      if (this.testDriveCarId) {
+        this.callbacks.onBuyTestDriveCar(this.testDriveCarId);
+      }
+    });
+    this.testDriveBar.append(tdBadge, this.testDriveLabel, this.testDriveBuyBtn);
 
     // Nearby Mission Prompt
     this.nearbyPromptBtn = document.createElement('button');
@@ -340,6 +373,7 @@ export class HudController {
     buffsRow.append(this.buffMagnetEl, this.buffShieldEl, this.buffDoubleEl);
     topCenter.append(
       this.missionCard,
+      this.testDriveBar,
       this.nearbyPromptBtn,
       buffsRow,
       this.fixerToast
@@ -448,18 +482,35 @@ export class HudController {
     this.missionsToggleBtn.title = 'Street Jobs & Syndicate Records';
     const mTxtLong = document.createElement('span');
     mTxtLong.className = 'ds-label-long';
-    mTxtLong.textContent = 'JOBS · 🏆';
+    mTxtLong.textContent = 'JOBS';
     const mTxtShort = document.createElement('span');
     mTxtShort.className = 'ds-label-short';
     mTxtShort.textContent = '🏆';
     this.missionsCountBadge = document.createElement('span');
-    this.missionsCountBadge.className = 'ds-hud-btn-key';
+    this.missionsCountBadge.className = 'ds-hud-btn-key ds-hide-360';
     this.missionsCountBadge.textContent = '0/0';
     this.missionsToggleBtn.append(mTxtLong, mTxtShort, this.missionsCountBadge);
     this.missionsToggleBtn.addEventListener('click', (e) => {
       e.stopPropagation();
       this.missionsToggleBtn.blur();
       this.callbacks.onToggleMissions();
+    });
+
+    this.dailyBtn = document.createElement('button');
+    this.dailyBtn.type = 'button';
+    this.dailyBtn.className = 'ds-hud-btn ds-hud-btn-daily';
+    this.dailyBtn.title = 'Daily Riviera Postcard & Streak';
+    this.dailyBtn.setAttribute('aria-label', 'Daily Riviera Postcard');
+    const dailySun = document.createElement('span');
+    dailySun.textContent = '☀';
+    this.dailyBadge = document.createElement('span');
+    this.dailyBadge.className = 'ds-hud-btn-key ds-daily-pill';
+    this.dailyBadge.textContent = '0/3';
+    this.dailyBtn.append(dailySun, this.dailyBadge);
+    this.dailyBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.dailyBtn.blur();
+      this.callbacks.onOpenDaily();
     });
 
     this.camToggleBtn = document.createElement('button');
@@ -495,6 +546,7 @@ export class HudController {
     actionsRow.append(
       garageBtn,
       this.missionsToggleBtn,
+      this.dailyBtn,
       this.camToggleBtn,
       helpBtn
     );
@@ -629,6 +681,10 @@ export class HudController {
 
   public setMissionsButtonActive(active: boolean): void {
     this.missionsToggleBtn.classList.toggle('active', active);
+  }
+
+  public setDailyButtonActive(active: boolean): void {
+    this.dailyBtn.classList.toggle('active', active);
   }
 
   public setCameraMode(mode: CameraMode): void {
@@ -827,6 +883,19 @@ export class HudController {
         this.missionStageEl.classList.add('ds-hidden');
       }
 
+      // Live Ghost Split Delta pill (-0.42s emerald / +0.31s coral)
+      if (m.splitDeltaSec != null && Number.isFinite(m.splitDeltaSec)) {
+        const ahead = m.splitDeltaSec <= 0;
+        const sign = ahead ? '-' : '+';
+        const splitText = `${sign}${Math.abs(m.splitDeltaSec).toFixed(2)}s`;
+        if (this.missionSplitEl.textContent !== splitText) {
+          this.missionSplitEl.textContent = splitText;
+        }
+        this.missionSplitEl.className = `ds-mission-split ${ahead ? 'ahead' : 'behind'}`;
+      } else {
+        this.missionSplitEl.className = 'ds-mission-split ds-hidden';
+      }
+
       this.missionTitleEl.textContent = m.title ?? 'ACTIVE JOB';
       this.missionRewardEl.textContent =
         m.reward != null ? `+$${Math.floor(m.reward).toLocaleString()}` : '';
@@ -864,7 +933,6 @@ export class HudController {
         this.nearbyMissionId = nearBeacon?.id ?? beacon?.id ?? null;
         let label = snapshot.nearbyMissionPrompt;
         if (label) {
-          // Strip leading "PRESS [F]" if present since we render the comic [F] keycap
           label = label.replace(/^PRESS\s*\[?F\]?\s*[-—:]?\s*/i, '');
         } else if (nearBeacon) {
           label = `${nearBeacon.title.toUpperCase()} ($${Math.floor(nearBeacon.reward).toLocaleString()})`;
@@ -875,6 +943,21 @@ export class HudController {
         this.nearbyMissionId = null;
         this.nearbyPromptBtn.classList.add('ds-hidden');
       }
+    }
+
+    // Active 60s Free Test Drive Pill
+    const td = snapshot.testDrive;
+    if (td && td.active && td.carId) {
+      this.testDriveCarId = td.carId;
+      const secs = Math.max(0, Math.ceil(td.timeRemaining));
+      const label = `${td.carName ?? td.carId} · ${secs}s`;
+      if (this.testDriveLabel.textContent !== label) {
+        this.testDriveLabel.textContent = label;
+      }
+      this.testDriveBar.classList.remove('ds-hidden');
+    } else {
+      this.testDriveCarId = null;
+      this.testDriveBar.classList.add('ds-hidden');
     }
 
     // Power-Up Buffs
@@ -942,6 +1025,18 @@ export class HudController {
     const countText = `${missionsCompleted}/${missionsTotal}`;
     if (this.missionsCountBadge.textContent !== countText) {
       this.missionsCountBadge.textContent = countText;
+    }
+
+    // Daily Postcard progress pill
+    const dp = snapshot.dailyPostcard ?? save.dailyPostcard;
+    if (dp && Array.isArray(dp.goals)) {
+      const done = dp.goals.reduce((a, g) => a + (g.completed ? 1 : 0), 0);
+      const total = dp.goals.length || 3;
+      const badgeTxt = dp.bonusClaimed ? '✓' : `${done}/${total}`;
+      if (this.dailyBadge.textContent !== badgeTxt) {
+        this.dailyBadge.textContent = badgeTxt;
+      }
+      this.dailyBtn.classList.toggle('daily-complete', Boolean(dp.bonusClaimed));
     }
   }
 

@@ -399,6 +399,17 @@ export class AudioManager {
     this.sfx.playCountdown(go);
   }
 
+  public playSkillCombo(): void {
+    if (this.disposed) return;
+    this.sfx.playSkillCombo();
+  }
+
+  public playPostcardStamp(): void {
+    if (this.disposed) return;
+    this.duckRadio(0.3, 0.36);
+    this.sfx.playPostcardStamp();
+  }
+
   private duckRadio(duckGain: number, holdSec: number): void {
     if (!this.ctx || !this.radioBusGain || this.muted || this.ctx.state !== 'running') return;
     const now = this.ctx.currentTime;

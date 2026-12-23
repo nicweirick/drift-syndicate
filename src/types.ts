@@ -33,7 +33,7 @@ export type SmokeStyle =
   | 'cyber'
   | 'inferno';
 export type TimeOfDay = 'day' | 'sunset' | 'night' | 'auto';
-export type DriftStyle = 'tight' | 'balanced' | 'loose';
+export type DriftStyle = 'tight' | 'balanced' | 'loose' | 'pro';
 export type CameraMode = 'isometric' | 'chase';
 export type SpoilerStyle = 'stock' | 'ducktail' | 'gt' | 'twin';
 export type UnderglowColor =
@@ -45,6 +45,62 @@ export type UnderglowColor =
   | 'violet'
   | 'crimson';
 export type CarUpgradeKey = 'engine' | 'driftKit' | 'nitro' | 'armor';
+export type MedalTier = 'none' | 'bronze' | 'silver' | 'gold' | 'ace';
+export type DailyGoalKind =
+  | 'drift_cash'
+  | 'smash_props'
+  | 'jump_ramp'
+  | 'complete_mission'
+  | 'sky_rings'
+  | 'wall_tap'
+  | 'collect_bullion';
+
+export interface DailyGoal {
+  id: string;
+  title: string;
+  kind: DailyGoalKind;
+  target: number;
+  progress: number;
+  reward: number;
+  completed: boolean;
+}
+
+export interface DailyPostcardState {
+  dateKey: string;
+  streak: number;
+  postcardId: string;
+  postcardTitle: string;
+  postcardDistrict: DistrictId;
+  goals: DailyGoal[];
+  bonusClaimed: boolean;
+  bonusReward: number;
+  collectedPostcards: string[];
+}
+
+export interface GhostFrame {
+  t: number;
+  x: number;
+  z: number;
+  h: number;
+}
+
+export interface TestDriveState {
+  active: boolean;
+  carId: string | null;
+  carName: string | null;
+  timeRemaining: number;
+  usedThisSession: string[];
+}
+
+export interface StoryChapter {
+  id: number;
+  roman: string;
+  title: string;
+  subtitle: string;
+  fixer: string;
+  reward: number;
+  missionIds: string[];
+}
 
 export interface CarUpgrades {
   engine: number;
@@ -215,6 +271,10 @@ export interface MissionHudState {
   racePosition?: number;
   raceTotal?: number;
   stageText?: string;
+  splitDeltaSec?: number | null;
+  chapterNumber?: number;
+  difficulty?: 1 | 2 | 3;
+  ghostActive?: boolean;
   nearestBeacon?: {
     id: string;
     title: string;
@@ -255,6 +315,7 @@ export interface MissionRecord {
   bestTimeSec?: number;
   bestScore?: number;
   completions: number;
+  medal?: MedalTier;
 }
 
 export interface SaveData {
@@ -276,6 +337,12 @@ export interface SaveData {
   propsSmashed: number;
   racesWon: number;
   missionRecords: Record<string, MissionRecord>;
+  dailyPostcard: DailyPostcardState;
+  claimedChapters: number[];
+  totalTakedowns: number;
+  totalWallTaps: number;
+  totalTransitions: number;
+  skyRingsCleared: number;
 }
 
 export interface GameSettings {
@@ -325,6 +392,7 @@ export interface MinimapData {
   beacons: Array<{ x: number; z: number; color: string; completed: boolean }>;
   activeTarget: { x: number; z: number; label?: string } | null;
   zoneRing?: { x: number; z: number; radius: number; color: string } | null;
+  safehouse?: { x: number; z: number; unlocked: boolean } | null;
   cops: Array<{ x: number; z: number; heading: number }>;
   rivals?: RivalHudMarker[];
   ramps?: Array<{ x: number; z: number }>;
@@ -348,6 +416,9 @@ export interface HudSnapshot {
   speechBubbles: SpeechBubbleData[];
   popups: FloatingPopupData[];
   nearbyMissionPrompt: string | null;
+  testDrive?: TestDriveState;
+  dailyPostcard?: DailyPostcardState;
+  nextStoryMission?: { id: string; title: string; chapterLabel: string } | null;
 }
 
 export const PAINT_SWATCHES: string[] = [

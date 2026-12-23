@@ -4,10 +4,8 @@ import type { CameraMode, VehicleState } from '../types';
 
 const ISO_BASE_FOV = 30;
 const ISO_BOOST_FOV_ADD = 3.2;
-const ISO_PORTRAIT_MAX_FOV_ADD = 5.5;
-const ISO_PORTRAIT_MAX_DIST_ADD = 0.38; // smoothly reaches 1.38x at aspect = 0.46 (390x844 iPhone)
 
-// Angled isometric-style diagonal offset matching photo-1..3.jpg (~48.3 deg pitch, ~72.3u dist)
+// Angled isometric-style diagonal offset (~48.3 deg pitch, ~72.3u dist)
 const ISO_OFFSET_X = 34;
 const ISO_OFFSET_Y = 54;
 const ISO_OFFSET_Z = 34;
@@ -15,8 +13,6 @@ const ISO_OFFSET_Z = 34;
 // Follow-behind arcade chase camera parameters
 const CHASE_BASE_FOV = 52;
 const CHASE_BOOST_FOV_ADD = 6.0;
-const CHASE_PORTRAIT_MAX_FOV_ADD = 11.0;
-const CHASE_PORTRAIT_MAX_DIST_ADD = 0.18;
 
 function clamp(v: number, min: number, max: number): number {
   return v < min ? min : v > max ? max : v;
@@ -24,6 +20,11 @@ function clamp(v: number, min: number, max: number): number {
 
 function lerp(a: number, b: number, t: number): number {
   return a + (b - a) * t;
+}
+
+function smoothstep(edge0: number, edge1: number, x: number): number {
+  const t = clamp((x - edge0) / (edge1 - edge0), 0, 1);
+  return t * t * (3 - 2 * t);
 }
 
 function wrapAngle(a: number): number {
@@ -55,10 +56,12 @@ export class ChaseCamera {
 
   private zoomScale = 1.0;
   private currentFov = ISO_BASE_FOV;
-  private portraitDistMult = 1.0;
-  private portraitFovAdd = 0.0;
-  private chasePortraitDistMult = 1.0;
-  private chasePortraitFovAdd = 0.0;
+
+  // Aspect-adaptive framing multipliers (portrait 21:9, iPhone portrait, Foldable/Duo square, ultra-wide Android landscape)
+  private isoDistMult = 1.0;
+  private isoFovDelta = 0.0;
+  private chaseDistMult = 1.0;
+  private chaseFovDelta = 0.0;
   private lastComputedAspect = -1;
 
   private shakeIntensity = 0;
@@ -80,8 +83,8 @@ export class ChaseCamera {
             : 16 / 9;
       this.camera = new THREE.PerspectiveCamera(ISO_BASE_FOV, aspect, 1, 650);
     }
-    this.syncPortraitMetrics();
-    this.currentFov = ISO_BASE_FOV + this.portraitFovAdd;
+    this.syncViewportMetrics();
+    this.currentFov = ISO_BASE_FOV + this.isoFovDelta;
     this.camera.fov = this.currentFov;
     this.camera.updateProjectionMatrix();
   }
@@ -95,34 +98,65 @@ export class ChaseCamera {
   }
 
   /**
-   * Computes smooth pullback distance & FOV boost for narrow portrait phone viewports
-   * (aspect < 1.0) in both isometric and follow-behind chase modes while keeping desktop/landscape untouched.
+   * Computes smooth, continuous framing across ALL real mobile, foldable, and desktop aspect ratios:
+   * - Ultra-tall Android 21:9 portrait (~0.43, Pixel 9 / Galaxy S25): 1.44x Iso pullback & 66° Chase FOV
+   * - iPhone portrait (~0.46, 390x844): ~1.39x Iso pullback & ~64.5° Chase FOV
+   * - Square-ish Foldable / Duo inner displays (0.85..1.25, 768x720 / 820x720): ~1.12x Iso pullback & 56° Chase FOV
+   * - Desktop / iPad landscape (~1.55..1.90, 1280x720 / 900x520): classic 1.0x Iso (30°) & 52° Chase
+   * - Ultra-wide Android landscape (> 2.05, 915x412 / 800x360): tighter 28° Iso / 49° Chase FOV
    */
-  private syncPortraitMetrics(): void {
+  private syncViewportMetrics(): void {
     const aspect = this.camera.aspect;
     if (Math.abs(aspect - this.lastComputedAspect) < 1e-4) return;
     this.lastComputedAspect = aspect;
 
-    if (aspect < 1.0 && aspect > 0) {
-      const portraitT = clamp((1.0 - aspect) / (1.0 - 0.46), 0, 1.12);
-      this.portraitDistMult = 1.0 + portraitT * ISO_PORTRAIT_MAX_DIST_ADD;
-      this.portraitFovAdd = clamp(portraitT * ISO_PORTRAIT_MAX_FOV_ADD, 0, 6.0);
-      this.chasePortraitDistMult = 1.0 + portraitT * CHASE_PORTRAIT_MAX_DIST_ADD;
-      this.chasePortraitFovAdd = clamp(portraitT * CHASE_PORTRAIT_MAX_FOV_ADD, 0, 12.0);
+    if (!Number.isFinite(aspect) || aspect <= 0) {
+      this.isoDistMult = 1.0;
+      this.isoFovDelta = 0.0;
+      this.chaseDistMult = 1.0;
+      this.chaseFovDelta = 0.0;
+      return;
+    }
+
+    if (aspect < 1.0) {
+      // Blend smoothly from square foldable (aspect = 1.0: 1.12x Iso, +1.5° Iso, +4° Chase)
+      // down to ultra-tall 21:9 Android portrait (aspect = 0.43: 1.44x Iso, +6.5° Iso, +14° Chase = 66°)
+      const tallT = clamp((1.0 - aspect) / (1.0 - 0.43), 0, 1.05);
+      this.isoDistMult = lerp(1.12, 1.44, tallT);
+      this.isoFovDelta = lerp(1.5, 6.5, tallT);
+      this.chaseDistMult = lerp(1.06, 1.22, tallT);
+      this.chaseFovDelta = lerp(4.0, 14.0, tallT);
+    } else if (aspect <= 1.55) {
+      // Smooth fade from Square-ish Foldable / Duo inner screens (1.0..1.25 -> 1.12x Iso, 56° Chase)
+      // back to standard widescreen desktop/tablet (1.55 -> 1.0x Iso, 52° Chase)
+      const foldWeight = 1.0 - smoothstep(1.14, 1.52, aspect);
+      this.isoDistMult = 1.0 + foldWeight * 0.12;
+      this.isoFovDelta = foldWeight * 1.5;
+      this.chaseDistMult = 1.0 + foldWeight * 0.06;
+      this.chaseFovDelta = foldWeight * 4.0;
+    } else if (aspect > 2.0) {
+      // Ultra-wide Android 20:9 / 21:9 landscape (e.g. 915x412 = 2.22, 800x360 = 2.22):
+      // Gently tighten vertical FOV to 28° Iso (-2°) / 49° Chase (-3°) so roads look lush & bold!
+      const wideT = smoothstep(2.02, 2.26, aspect);
+      this.isoDistMult = 1.0;
+      this.isoFovDelta = -2.0 * wideT;
+      this.chaseDistMult = 1.0;
+      this.chaseFovDelta = -3.0 * wideT;
     } else {
-      this.portraitDistMult = 1.0;
-      this.portraitFovAdd = 0.0;
-      this.chasePortraitDistMult = 1.0;
-      this.chasePortraitFovAdd = 0.0;
+      // Classic 16:9 / 16:10 desktop & iPad landscape
+      this.isoDistMult = 1.0;
+      this.isoFovDelta = 0.0;
+      this.chaseDistMult = 1.0;
+      this.chaseFovDelta = 0.0;
     }
   }
 
   public resize(width: number, height: number): void {
     if (width <= 0 || height <= 0) return;
     this.camera.aspect = width / height;
-    this.syncPortraitMetrics();
-    const isoFov = ISO_BASE_FOV + this.portraitFovAdd;
-    const chaseFov = CHASE_BASE_FOV + this.chasePortraitFovAdd;
+    this.syncViewportMetrics();
+    const isoFov = ISO_BASE_FOV + this.isoFovDelta;
+    const chaseFov = CHASE_BASE_FOV + this.chaseFovDelta;
     this.currentFov = lerp(isoFov, chaseFov, this.modeBlend);
     this.camera.fov = this.currentFov;
     this.camera.updateProjectionMatrix();
@@ -134,7 +168,7 @@ export class ChaseCamera {
   }
 
   public snapTo(x: number, z: number, heading = 0): void {
-    this.syncPortraitMetrics();
+    this.syncViewportMetrics();
     this.targetPos.set(x, 0.7, z);
     this.targetVel.set(0, 0, 0);
     this.lookAhead.set(0, 0, 0);
@@ -144,21 +178,21 @@ export class ChaseCamera {
     this.modeBlend = this.mode === 'chase' ? 1 : 0;
 
     if (this.mode === 'chase') {
-      const dist = 17.5 * this.chasePortraitDistMult;
-      const height = 8.6 * (1 + (this.chasePortraitDistMult - 1) * 0.75);
+      const dist = 17.5 * this.chaseDistMult;
+      const height = 8.6 * (1 + (this.chaseDistMult - 1) * 0.75);
       const sinY = Math.sin(this.chaseYaw);
       const cosY = Math.cos(this.chaseYaw);
-      this.currentFov = CHASE_BASE_FOV + this.chasePortraitFovAdd;
+      this.currentFov = CHASE_BASE_FOV + this.chaseFovDelta;
       this.camera.fov = this.currentFov;
       this.camera.updateProjectionMatrix();
       this.camera.position.set(x - sinY * dist, height, z - cosY * dist);
       this.blendedLookPos.set(x + sinY * 10.5, 1.8, z + cosY * 10.5);
       this.camera.lookAt(this.blendedLookPos);
     } else {
-      this.currentFov = ISO_BASE_FOV + this.portraitFovAdd;
+      this.currentFov = ISO_BASE_FOV + this.isoFovDelta;
       this.camera.fov = this.currentFov;
       this.camera.updateProjectionMatrix();
-      const distScale = this.portraitDistMult;
+      const distScale = this.isoDistMult;
       this.camera.position.set(
         x + ISO_OFFSET_X * distScale,
         ISO_OFFSET_Y * distScale,
@@ -171,7 +205,7 @@ export class ChaseCamera {
 
   public update(state: VehicleState, rawDt: number): void {
     const dt = clamp(Number.isFinite(rawDt) ? rawDt : 0, 0, 0.05);
-    this.syncPortraitMetrics();
+    this.syncViewportMetrics();
     if (!this.initialized) {
       this.snapTo(state.x, state.z, state.heading);
     }
@@ -179,7 +213,6 @@ export class ChaseCamera {
 
     // Smooth mode blend (0 = isometric, 1 = chase)
     const targetBlend = this.mode === 'chase' ? 1 : 0;
-    // If transitioning fresh into chase from pure isometric, align chaseYaw immediately to car heading so it never whips 180°
     if (targetBlend === 1 && this.modeBlend < 0.02) {
       this.chaseYaw = state.heading;
       this.chaseYawInitialized = true;
@@ -241,7 +274,7 @@ export class ChaseCamera {
     const desiredZoom = 1.0 + speedRatio * 0.13 + driftZoom + boostZoom + airZoom;
     this.zoomScale = lerp(this.zoomScale, desiredZoom, 1 - Math.exp(-3.6 * dt));
 
-    const isoTotalScale = this.zoomScale * this.portraitDistMult;
+    const isoTotalScale = this.zoomScale * this.isoDistMult;
     this.isoCamPos.set(
       this.targetPos.x + ISO_OFFSET_X * isoTotalScale,
       ISO_OFFSET_Y * isoTotalScale + carY * 0.35,
@@ -250,7 +283,7 @@ export class ChaseCamera {
     this.isoLookPos.copy(this.targetPos);
     const isoFov =
       ISO_BASE_FOV +
-      this.portraitFovAdd +
+      this.isoFovDelta +
       (state.isBoosting ? ISO_BOOST_FOV_ADD : 0) +
       speedRatio * 0.9;
 
@@ -266,7 +299,6 @@ export class ChaseCamera {
       state.speed > 5.5 && state.forwardSpeed > 0.5
         ? Math.atan2(state.vx, state.vz)
         : state.heading;
-    // Blend 65% nose heading + 35% velocity direction for exciting arcade drift-swing framing
     const desiredChaseYaw =
       state.forwardSpeed < -1.5
         ? state.heading
@@ -281,9 +313,9 @@ export class ChaseCamera {
     const cCos = Math.cos(this.chaseYaw);
     const chaseDist =
       (17.5 + speedRatio * 3.2 + (state.isBoosting ? 2.6 : 0) + (state.isAirborne ? 2.0 : 0)) *
-      this.chasePortraitDistMult;
+      this.chaseDistMult;
     const chaseHeight =
-      (8.6 + speedRatio * 0.95 + carY * 0.58) * (1 + (this.chasePortraitDistMult - 1) * 0.72);
+      (8.6 + speedRatio * 0.95 + carY * 0.58) * (1 + (this.chaseDistMult - 1) * 0.72);
     const chaseLookAheadDist = 10.5 + speedRatio * 3.0;
 
     this.chaseCamPos.set(
@@ -298,7 +330,7 @@ export class ChaseCamera {
     );
     const chaseFov =
       CHASE_BASE_FOV +
-      this.chasePortraitFovAdd +
+      this.chaseFovDelta +
       (state.isBoosting ? CHASE_BOOST_FOV_ADD : 0) +
       speedRatio * 3.8;
 
@@ -322,7 +354,6 @@ export class ChaseCamera {
     let shakeZ = 0;
     if (this.shakeIntensity > 0.005) {
       this.shakeTime += dt;
-      // Scale shake amplitude nicely for closer chase camera so it feels punchy without disorienting
       const modeShakeScale = lerp(0.72, 0.36, b);
       const amp = this.shakeIntensity * modeShakeScale;
       shakeX =
@@ -347,7 +378,7 @@ export class ChaseCamera {
   }
 
   /**
-   * Sweeping cinematic title-screen vista orbiting the Cherry Blossom Roundabout!
+   * Sweeping cinematic title-screen vista orbiting Trevi Fountain!
    */
   public updateTitleOrbit(
     rawDt: number,
@@ -355,17 +386,17 @@ export class ChaseCamera {
     centerZ: number = ROUNDABOUT_CENTER.z
   ): void {
     const dt = clamp(Number.isFinite(rawDt) ? rawDt : 0, 0, 0.05);
-    this.syncPortraitMetrics();
+    this.syncViewportMetrics();
     this.titleAngle += dt * 0.14;
 
-    const portraitOrbitMult = 1.0 + (this.portraitDistMult - 1.0) * 0.9;
-    const orbitRadius = (66 + Math.sin(this.titleAngle * 1.4) * 5) * portraitOrbitMult;
-    const orbitHeight = (44 + Math.cos(this.titleAngle * 0.9) * 4) * portraitOrbitMult;
+    const orbitMult = 1.0 + (this.isoDistMult - 1.0) * 0.9;
+    const orbitRadius = (66 + Math.sin(this.titleAngle * 1.4) * 5) * orbitMult;
+    const orbitHeight = (44 + Math.cos(this.titleAngle * 0.9) * 4) * orbitMult;
 
     const camX = centerX + Math.cos(this.titleAngle) * orbitRadius;
     const camZ = centerZ + Math.sin(this.titleAngle) * orbitRadius;
 
-    const targetTitleFov = ISO_BASE_FOV + this.portraitFovAdd;
+    const targetTitleFov = ISO_BASE_FOV + this.isoFovDelta;
     if (Math.abs(this.currentFov - targetTitleFov) > 0.05) {
       this.currentFov = targetTitleFov;
       this.camera.fov = targetTitleFov;

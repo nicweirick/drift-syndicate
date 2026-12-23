@@ -2,11 +2,13 @@ import * as THREE from 'three';
 import {
   BoxCollider,
   JumpRamp,
+  MedalTier,
   MissionHudState,
   ROUNDABOUT_CENTER,
   RivalHudMarker,
   TrafficObstacle,
 } from '../types';
+import { computeMedalTier } from '../data/chapters';
 import {
   MISSIONS,
   MissionDefinition,
@@ -18,6 +20,7 @@ import {
   RivalManager,
   RivalMeshFactory,
 } from './RivalManager';
+import { GhostManager } from './GhostManager';
 import {
   createMissionToonMaterial,
   disposeSubtree,
@@ -34,11 +37,19 @@ export interface MissionZoneRing {
   color: string;
 }
 
+export interface MinimapSafehouse {
+  x: number;
+  z: number;
+  unlocked: boolean;
+}
+
 export interface MissionCompleteMeta {
   elapsedSec: number;
   scoreMetric?: number;
   racePosition?: number;
   raceTotal?: number;
+  medal?: MedalTier;
+  savedNewGhost?: boolean;
 }
 
 export interface MissionCallbacks {
@@ -103,6 +114,8 @@ export interface MissionListItem {
   reward: number;
   type: string;
   completed: boolean;
+  chapter: 1 | 2 | 3 | 4;
+  difficulty: 1 | 2 | 3;
 }
 
 interface BeaconVisual {
@@ -180,6 +193,7 @@ export class MissionManager {
   private readonly rootGroup = new THREE.Group();
   private callbacks: MissionCallbacks;
   private readonly rivals: RivalManager;
+  private readonly ghost: GhostManager;
   private colliders: BoxCollider[] = [];
   private worldRamps: JumpRamp[] = [];
 
@@ -216,6 +230,9 @@ export class MissionManager {
   private checkpointIndex = 0;
   private getawayEscaped = false;
   private lastWantedStars = 0;
+  private lastPlayerX = 0;
+  private lastPlayerZ = 0;
+  private lastPlayerHeading = 0;
 
   // V2 Race state
   private racePosition = 1;
@@ -259,6 +276,7 @@ export class MissionManager {
     this.scene = scene;
     this.callbacks = callbacks;
     this.rivals = new RivalManager(scene, buildRivalMesh);
+    this.ghost = new GhostManager(scene);
     this.missions = MISSIONS.map((m) => ({
       ...m,
       startPoint: { ...m.startPoint },
@@ -687,7 +705,13 @@ export class MissionManager {
       reward: m.reward,
       type: m.type,
       completed: doneSet.has(m.id),
+      chapter: m.chapter,
+      difficulty: m.difficulty,
     }));
+  }
+
+  public getGhostManager(): GhostManager {
+    return this.ghost;
   }
 
   public getActiveMission(): MissionDefinition | null {
@@ -770,7 +794,7 @@ export class MissionManager {
 
   /**
    * Returns a minimap highlight zone ring when an area/drift mission is active
-   * (e.g., Cherry Blossom Roundabout pink ring for Sakura Drift Showdown).
+   * (e.g., Piazza Trevi coral drift ring for Trevi Fountain Showdown).
    */
   public getActiveZoneRing(): MissionZoneRing | null {
     if (!this.activeMission) return null;
@@ -783,6 +807,21 @@ export class MissionManager {
       };
     }
     return null;
+  }
+
+  /**
+   * Always exposes the Safehouse location during getaway missions (e.g., The Riviera
+   * Bullion Job) so players see where the ⌂ Safehouse sits in NW Villa Quarter even
+   * while Polizia are still chasing (`unlocked: wantedStars === 0`).
+   */
+  public getMinimapSafehouse(): MinimapSafehouse | null {
+    const m = this.activeMission;
+    if (!m || m.type !== 'getaway' || !m.safehousePoint) return null;
+    return {
+      x: m.safehousePoint.x,
+      z: m.safehousePoint.z,
+      unlocked: this.lastWantedStars === 0,
+    };
   }
 
   /**
@@ -802,6 +841,7 @@ export class MissionManager {
     if (!mission) return false;
 
     this.rivals.stopRace();
+    this.ghost.stop();
 
     this.activeMission = mission;
     this.timeRemaining = mission.timeLimit;
@@ -851,6 +891,21 @@ export class MissionManager {
     } else if (mission.type === 'stunt') {
       this.selectStuntTargets();
     }
+
+    // Start 12Hz ghost recording & translucent sunlit-gold ghost car playback
+    const firstCp = mission.checkpoints?.[0];
+    const startHeading = firstCp
+      ? Math.atan2(
+          firstCp.x - mission.startPoint.x,
+          firstCp.z - mission.startPoint.z
+        )
+      : this.lastPlayerHeading;
+    this.ghost.startMission(
+      mission,
+      mission.startPoint.x,
+      mission.startPoint.z,
+      startHeading
+    );
 
     this.syncCheckpointVisuals(
       mission.startPoint.x,
@@ -1001,6 +1056,7 @@ export class MissionManager {
       this.missionCooldowns.set(endedMissionId, PER_MISSION_COOLDOWN_SEC);
     }
     this.rivals.stopRace();
+    this.ghost.stop();
     this.activeMission = null;
     this.timeRemaining = 0;
     this.missionElapsedSec = 0;
@@ -1329,9 +1385,22 @@ export class MissionManager {
     }
 
     // Track elapsed time & decrement countdown (ALWAYS check win BEFORE timeout!)
+    this.lastPlayerX = input.playerX;
+    this.lastPlayerZ = input.playerZ;
+    this.lastPlayerHeading = input.playerHeading;
     this.missionElapsedSec += dt;
     this.timeRemaining = Math.max(0, this.timeRemaining - dt);
     const effectiveDrift = this.driftEarned + this.liveDriftPending;
+
+    // Step 12Hz ghost recorder, translucent gold Ghost Car playback, and live split delta
+    this.ghost.update(
+      dt,
+      this.missionElapsedSec,
+      input.playerX,
+      input.playerZ,
+      input.playerHeading,
+      this.checkpointIndex
+    );
 
     switch (m.type) {
       case 'drift': {
@@ -1362,6 +1431,7 @@ export class MissionManager {
           if (dist <= radius) {
             const hitIdx = this.checkpointIndex;
             this.checkpointIndex++;
+            this.ghost.notifyCheckpoint(hitIdx, this.missionElapsedSec);
             this.callbacks.onCheckpointHit?.(m, hitIdx, cps.length, cp);
             if (this.checkpointIndex >= cps.length) {
               this.completeActiveMission();
@@ -1387,6 +1457,7 @@ export class MissionManager {
           if (dist <= radius) {
             const hitIdx = this.checkpointIndex;
             this.checkpointIndex++;
+            this.ghost.notifyCheckpoint(hitIdx, this.missionElapsedSec);
             this.callbacks.onCheckpointHit?.(m, hitIdx, cps.length, cp);
             this.syncCheckpointVisuals(
               input.playerX,
@@ -1472,6 +1543,7 @@ export class MissionManager {
           if (dist <= radius) {
             const hitIdx = this.checkpointIndex;
             this.checkpointIndex++;
+            this.ghost.notifyCheckpoint(hitIdx, this.missionElapsedSec);
             this.callbacks.onCheckpointHit?.(m, hitIdx, cps.length, cp);
 
             if (this.checkpointIndex >= cps.length) {
@@ -1608,11 +1680,21 @@ export class MissionManager {
       scoreMetric = this.bestStuntMeters;
     }
 
+    const { savedNewGhost } = this.ghost.finishMission(
+      elapsedSec,
+      this.lastPlayerX,
+      this.lastPlayerZ,
+      this.lastPlayerHeading
+    );
+    const medal = computeMedalTier(m.id, elapsedSec, scoreMetric);
+
     const meta: MissionCompleteMeta = {
       elapsedSec,
       scoreMetric,
       racePosition: m.type === 'race' ? (racePosOverride ?? this.racePosition) : undefined,
       raceTotal: m.type === 'race' ? this.raceTotal : undefined,
+      medal,
+      savedNewGhost,
     };
 
     this.clearActiveMissionState(m.id);
@@ -1711,12 +1793,12 @@ export class MissionManager {
       case 'getaway': {
         const sp = m.safehousePoint;
         if (wantedStars > 0) {
-          progressText = `OUTRUN THE POLIZIA FIRST! (${wantedStars}★)`;
+          progressText = `OUTRUN POLIZIA (${wantedStars}★) · Safehouse locked (⌂ on map)`;
           progressRatio = 0.25;
           targetPoint = null;
           targetKind = null;
         } else {
-          progressText = 'GO TO RIVIERA SAFEHOUSE!';
+          progressText = 'SAFEHOUSE UNLOCKED! Drive to ⌂ in Villa Quarter!';
           progressRatio = 0.72;
           if (sp) {
             targetPoint = { x: sp.x, z: sp.z };
@@ -1827,6 +1909,10 @@ export class MissionManager {
       racePosition,
       raceTotal,
       stageText,
+      splitDeltaSec: this.ghost.getSplitDeltaSec(),
+      chapterNumber: m.chapter,
+      difficulty: m.difficulty,
+      ghostActive: this.ghost.isGhostActive(),
       nearestBeacon: null,
     };
   }
@@ -1917,6 +2003,7 @@ export class MissionManager {
 
   public dispose(): void {
     this.rivals.dispose();
+    this.ghost.dispose();
     disposeSubtree(this.rootGroup);
     this.scene.remove(this.rootGroup);
   }

@@ -99,6 +99,7 @@ export class SfxEngine {
   private lastHornTime = -1;
   private lastJumpLaunchTime = -1;
   private lastJumpLandTime = -1;
+  private lastSkillComboTime = -1;
   private continuousStarted = false;
 
   public init(ctx: AudioContext, destination: AudioNode): void {
@@ -1333,6 +1334,156 @@ export class SfxEngine {
       g.connect(lp);
       osc.start(now);
       osc.stop(now + 0.44);
+    });
+  }
+
+  /**
+   * Crisp shimmering two-note sunlit marimba/synth accent (660Hz -> 990Hz, ~165ms)
+   * for WALL TAP, TRANSITION, SKY RING, and POLIZIA TAKEDOWN!
+   */
+  public playSkillCombo(): void {
+    if (!this.canPlayOneShot()) return;
+    const ctx = this.ctx!;
+    const dest = this.outputNode!;
+    const now = ctx.currentTime;
+
+    if (now - this.lastSkillComboTime < 0.065) return;
+    this.lastSkillComboTime = now;
+
+    const notes = [
+      { offset: 0.0, hz: 660, dur: 0.095, shimmer: false },
+      { offset: 0.055, hz: 990, dur: 0.11, shimmer: true },
+    ];
+
+    for (const n of notes) {
+      const t = now + n.offset;
+
+      // Sunlit woody marimba fundamental
+      const body = ctx.createOscillator();
+      const bGain = ctx.createGain();
+      body.type = 'sine';
+      body.frequency.setValueAtTime(n.hz, t);
+      bGain.gain.setValueAtTime(0.0001, t);
+      bGain.gain.linearRampToValueAtTime(0.145, t + 0.004);
+      bGain.gain.exponentialRampToValueAtTime(0.0001, t + n.dur);
+      body.connect(bGain);
+      bGain.connect(dest);
+      body.start(t);
+      body.stop(t + n.dur + 0.015);
+
+      // Characteristic marimba 4th-harmonic wooden mallet transient
+      const mallet = ctx.createOscillator();
+      const mGain = ctx.createGain();
+      mallet.type = 'sine';
+      mallet.frequency.setValueAtTime(n.hz * 4, t);
+      mGain.gain.setValueAtTime(0.0001, t);
+      mGain.gain.linearRampToValueAtTime(0.042, t + 0.002);
+      mGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.028);
+      mallet.connect(mGain);
+      mGain.connect(dest);
+      mallet.start(t);
+      mallet.stop(t + 0.032);
+
+      // Bright sunlit synth shimmer overtone on the upper 990Hz accent
+      if (n.shimmer) {
+        const over = ctx.createOscillator();
+        const oGain = ctx.createGain();
+        over.type = 'triangle';
+        over.frequency.setValueAtTime(n.hz * 2, t);
+        oGain.gain.setValueAtTime(0.0001, t);
+        oGain.gain.linearRampToValueAtTime(0.055, t + 0.006);
+        oGain.gain.exponentialRampToValueAtTime(0.0001, t + n.dur);
+        over.connect(oGain);
+        oGain.connect(dest);
+        over.start(t);
+        over.stop(t + n.dur + 0.015);
+      }
+    }
+  }
+
+  /**
+   * Tactile vintage rubber-stamp thump followed by a bright warm Mediterranean
+   * major-9th chime (~320ms) when completing a Daily Riviera Postcard goal or Chapter!
+   */
+  public playPostcardStamp(): void {
+    if (!this.canPlayOneShot()) return;
+    const ctx = this.ctx!;
+    const dest = this.outputNode!;
+    const now = ctx.currentTime;
+
+    // 1. Tactile vintage rubber-stamp thump on parchment (0..70ms)
+    const thump = ctx.createOscillator();
+    const tGain = ctx.createGain();
+    thump.type = 'sine';
+    thump.frequency.setValueAtTime(148, now);
+    thump.frequency.exponentialRampToValueAtTime(46, now + 0.058);
+    tGain.gain.setValueAtTime(0.0001, now);
+    tGain.gain.linearRampToValueAtTime(0.24, now + 0.004);
+    tGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.072);
+    thump.connect(tGain);
+    tGain.connect(dest);
+    thump.start(now);
+    thump.stop(now + 0.08);
+
+    if (this.pinkNoise) {
+      const src = ctx.createBufferSource();
+      src.buffer = this.pinkNoise;
+
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(980, now);
+      lp.frequency.exponentialRampToValueAtTime(240, now + 0.052);
+
+      const nGain = ctx.createGain();
+      nGain.gain.setValueAtTime(0.15, now);
+      nGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.058);
+
+      src.connect(lp);
+      lp.connect(nGain);
+      nGain.connect(dest);
+      src.start(now, Math.random() * 0.8);
+      src.stop(now + 0.068);
+    }
+
+    // 2. Warm rolled Mediterranean Cmaj9 chime (52ms..320ms)
+    const chord = [523.25, 659.25, 783.99, 987.77, 1174.66]; // C5, E5, G5, B5, D6
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(3400, now + 0.05);
+    lp.frequency.exponentialRampToValueAtTime(1650, now + 0.32);
+    lp.connect(dest);
+
+    chord.forEach((hz, idx) => {
+      const t = now + 0.052 + idx * 0.016;
+      const end = now + 0.325;
+      const dur = end - t;
+
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(hz, t);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(0.082, t + 0.008);
+      g.gain.exponentialRampToValueAtTime(0.0001, end);
+      osc.connect(g);
+      g.connect(lp);
+      osc.start(t);
+      osc.stop(end + 0.015);
+
+      // Delicate sunlit glass overtone on upper notes
+      if (idx >= 2) {
+        const bell = ctx.createOscillator();
+        const bG = ctx.createGain();
+        bell.type = 'sine';
+        bell.frequency.setValueAtTime(hz * 2, t);
+        bG.gain.setValueAtTime(0.0001, t);
+        bG.gain.linearRampToValueAtTime(0.028, t + 0.006);
+        bG.gain.exponentialRampToValueAtTime(0.0001, t + dur * 0.8);
+        bell.connect(bG);
+        bG.connect(lp);
+        bell.start(t);
+        bell.stop(end + 0.015);
+      }
     });
   }
 

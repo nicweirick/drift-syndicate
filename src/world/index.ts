@@ -33,6 +33,7 @@ import {
   PropsAndPedsManager,
   PropsAndPedsUpdateResult,
 } from './PropsAndPeds';
+import { SkyRingCheckResult, SkyRingsManager } from './SkyRings';
 import { TrafficSystem } from './TrafficSystem';
 import { WorldBuilder } from './WorldBuilder';
 
@@ -42,6 +43,7 @@ export class WorldSystem {
   private readonly propsAndPeds: PropsAndPedsManager;
   private readonly traffic: TrafficSystem;
   private readonly lighting: LightingSystem;
+  private readonly skyRings: SkyRingsManager;
   private readonly minimapStatic: {
     roads: MinimapRoad[];
     roundabouts: MinimapRoundabout[];
@@ -55,6 +57,7 @@ export class WorldSystem {
     this.propsAndPeds = new PropsAndPedsManager(scene, this.mapData);
     this.traffic = new TrafficSystem(scene);
     this.lighting = new LightingSystem();
+    this.skyRings = new SkyRingsManager(scene, this.mapData.jumpRamps);
     this.minimapStatic = buildMinimapStaticData(this.mapData);
     this.minimapRamps = this.mapData.jumpRamps.map((r) => ({ x: r.x, z: r.z }));
   }
@@ -96,7 +99,7 @@ export class WorldSystem {
   }
 
   // ---------------------------------------------------------------------------
-  // V2 PILLAR 1 APIs: Stunt Ramps, AI Street Traffic & Day/Sunset/Night Lighting
+  // V2 / V3 APIs: Stunt Ramps, Sky Stunt Rings, AI Traffic & Day/Sunset/Night
   // ---------------------------------------------------------------------------
 
   public getJumpRamps(): JumpRamp[] {
@@ -105,6 +108,15 @@ export class WorldSystem {
 
   public getMinimapRamps(): Array<{ x: number; z: number }> {
     return this.minimapRamps;
+  }
+
+  public checkSkyRings(
+    x: number,
+    y: number,
+    z: number,
+    isAirborne: boolean,
+  ): SkyRingCheckResult {
+    return this.skyRings.checkSkyRings(x, y, z, isAirborne);
   }
 
   public getTrafficObstacles(): TrafficObstacle[] {
@@ -137,6 +149,7 @@ export class WorldSystem {
     const res = this.lighting.updateLighting(dt, timeOfDay, sunLight, hemiLight, scene);
     this.builder.setNightMode(res.darkness);
     this.traffic.setNightMode(res.darkness);
+    this.skyRings.setNightMode(res.darkness);
     return res;
   }
 
@@ -150,6 +163,7 @@ export class WorldSystem {
     speechBubbles: SpeechBubbleData[];
   } {
     this.builder.update(dt);
+    this.skyRings.update(dt);
     const res = this.propsAndPeds.update(dt, player);
     this.traffic.update(dt, player.x, player.z, res.speechBubbles);
     return res;
@@ -179,6 +193,8 @@ export { LightingSystem } from './LightingSystem';
 export type { LightingUpdateResult } from './LightingSystem';
 export { PropsAndPedsManager } from './PropsAndPeds';
 export type { PlayerMotionSample, PropsAndPedsUpdateResult } from './PropsAndPeds';
+export { SkyRingsManager } from './SkyRings';
+export type { SkyRingCheckResult } from './SkyRings';
 export { TrafficSystem } from './TrafficSystem';
 export { WorldBuilder } from './WorldBuilder';
 export * from './ToonMaterials';

@@ -7,12 +7,15 @@ import {
   CarSpec,
   CarUpgradeKey,
   CarUpgrades,
+  DailyGoalKind,
+  DailyPostcardState,
   DriftStyle,
   FloatingPopupData,
   GameSettings,
   HudSnapshot,
   InputState,
   JumpRamp,
+  MedalTier,
   MissionHudState,
   MissionRecord,
   PoliceHudState,
@@ -24,6 +27,7 @@ import {
   SmokeStyle,
   SpeechBubbleData,
   SpoilerStyle,
+  TestDriveState,
   TimeOfDay,
   TrafficObstacle,
   UNDERGLOW_PRICES,
@@ -40,6 +44,13 @@ import {
   getEffectiveMaxNitro,
 } from '../data/cars';
 import {
+  computeMedalTier,
+  getChapterForMission,
+  getNextStoryMission,
+  maxMedalTier,
+} from '../data/chapters';
+import {
+  buildDailyPostcardState,
   loadSave,
   loadSettings,
   sanitizeSettings,
@@ -67,8 +78,10 @@ import {
 import { AudioManager, AudioStatus } from '../audio';
 import { TouchSteeringMode, UICallbacks, UISystem } from '../ui';
 import {
+  DeviceViewportClass,
   HapticKind,
   NativePlatform,
+  getDeviceViewportClass,
   getNativePlatform,
   initNativeShell,
   isNativeApp,
@@ -78,6 +91,7 @@ import {
 const MAX_DT = 0.05;
 const MAX_POPUPS = 24;
 const SHADOW_HALF_EXTENT = 68;
+const TEST_DRIVE_DURATION_SEC = 60;
 
 interface DriftDebugApi {
   getState: () => {
@@ -89,6 +103,7 @@ interface DriftDebugApi {
     isMobile: boolean;
     isNativeApp: boolean;
     nativePlatform: NativePlatform;
+    deviceViewportClass: DeviceViewportClass;
     touchControlsVisible: boolean;
     touchSteeringMode: TouchSteeringMode;
     cameraMode: CameraMode;
@@ -104,6 +119,13 @@ interface DriftDebugApi {
     racesWon: number;
     copsEvaded: number;
     propsSmashed: number;
+    totalTakedowns: number;
+    totalWallTaps: number;
+    totalTransitions: number;
+    skyRingsCleared: number;
+    claimedChapters: number[];
+    dailyPostcard: DailyPostcardState;
+    testDrive: TestDriveState;
     district: string;
     districtLabel: string;
     activeCarId: string;
@@ -117,6 +139,7 @@ interface DriftDebugApi {
     mission: MissionHudState;
     minimapActiveTarget: { x: number; z: number; label?: string } | null;
     minimapZoneRing: { x: number; z: number; radius: number; color: string } | null;
+    minimapSafehouse: { x: number; z: number; unlocked: boolean } | null;
     police: PoliceHudState;
     radio: RadioState;
     audioStatus: AudioStatus;
@@ -149,6 +172,11 @@ interface DriftDebugApi {
   setTimeOfDay: (mode: TimeOfDay) => void;
   setDriftStyle: (style: DriftStyle) => void;
   grantCash: (amount: number) => number;
+  clearHeat: () => void;
+  startTestDrive: (carId: string) => boolean;
+  endTestDrive: () => void;
+  advanceDailyGoal: (kind: DailyGoalKind, amount: number) => DailyPostcardState;
+  triggerBackButton: () => boolean;
   teleportToRamp: (index?: number) => boolean;
   triggerTestFail: () => void;
   triggerTestBusted: () => void;
@@ -176,6 +204,21 @@ function parseFixerQuote(rawQuote: string): { speaker: string; text: string } {
     }
   }
   return { speaker: 'DISPATCH', text: rawQuote };
+}
+
+function formatMedalLabel(medal: MedalTier): string {
+  switch (medal) {
+    case 'ace':
+      return '★ ACE MEDAL';
+    case 'gold':
+      return '🥇 GOLD MEDAL';
+    case 'silver':
+      return '🥈 SILVER MEDAL';
+    case 'bronze':
+      return '🥉 BRONZE MEDAL';
+    default:
+      return '';
+  }
 }
 
 function createIdleVehicleSnapshot(src: VehicleState): VehicleState {
@@ -241,6 +284,15 @@ export class GameEngine {
   private suppressNextFailBanner = false;
   private lastDarkness = 0;
   private lastTimePhase = 'DAY';
+
+  private testDrive: TestDriveState = {
+    active: false,
+    carId: null,
+    carName: null,
+    timeRemaining: 0,
+    usedThisSession: [],
+  };
+  private preTestDriveCarId: string | null = null;
 
   private readonly input: InputState = {
     throttle: false,
@@ -316,7 +368,7 @@ export class GameEngine {
       Math.round(container.clientHeight || vv?.height || window.innerHeight)
     );
 
-    // 1. Renderer — crisp cel colors, soft shadows, mobile-tuned DPR cap for locked 60fps
+    // 1. Renderer — crisp sunlit Riviera colors, soft shadows, mobile-tuned DPR cap
     this.renderer = new THREE.WebGLRenderer({
       antialias: true,
       alpha: false,
@@ -358,8 +410,9 @@ export class GameEngine {
     this.scene.add(this.sunLight);
     this.scene.add(this.sunLight.target);
 
-    // 3. Load Save, Settings & Build World
+    // 3. Load Save, Daily Postcard, Settings & Build World
     this.save = loadSave();
+    this.save.dailyPostcard = buildDailyPostcardState(this.save.dailyPostcard);
     this.settings = loadSettings();
     this.baseSpec = getCarById(this.save.selectedCarId);
     this.activeSpec = getEffectiveCarSpec(
@@ -388,7 +441,7 @@ export class GameEngine {
     this.chaseCamera.setMode(this.settings.cameraMode);
     this.chaseCamera.snapTo(spawn.x, spawn.z, spawn.heading);
 
-    // 5. Audio, Collectibles, Police & Missions (with Rival Racers & Stunt Ramps)
+    // 5. Audio, Collectibles, Police & Missions (with Ghost Replays, Rivals & Stunt Ramps)
     this.audio = new AudioManager();
     this.collectibles = new CollectiblesManager(this.scene, this.colliders);
     this.police = new PoliceManager(this.scene, () => {
@@ -428,11 +481,15 @@ export class GameEngine {
     // Sync initial Day/Sunset/Night lighting immediately before first render
     this.syncLighting(0, ROUNDABOUT_CENTER.x, ROUNDABOUT_CENTER.z);
 
-    // 6. Arcade HUD, Floating Overlay, Minimap, Title, Garage, Records & Outcome Modals
+    // 6. Arcade HUD, Floating Overlay, Minimap, Title, Garage Showroom, Daily Postcards & Modals
     const uiCallbacks: UICallbacks = {
       onStartGame: () => this.startGame(),
+      onContinueStory: () => this.continueStoryMode(),
       onSelectCar: (carId) => this.selectCar(carId),
       onBuyCar: (carId) => this.buyCar(carId),
+      onStartTestDrive: (carId) => {
+        this.startTestDrive(carId);
+      },
       onSelectColor: (carId, hex) => this.selectCarColor(carId, hex),
       onBuyUpgrade: (carId, key) => this.buyUpgrade(carId, key),
       onSelectSpoiler: (carId, style) => this.selectSpoiler(carId, style),
@@ -464,6 +521,9 @@ export class GameEngine {
         if (this.ui.isGarageOpen()) {
           this.ui.closeGarage();
         }
+        if (this.ui.isMissionsOpen()) {
+          this.ui.closeMissionsDrawer();
+        }
         if (this.ui.isPaused()) {
           this.ui.setPaused(false);
         }
@@ -480,10 +540,13 @@ export class GameEngine {
     this.ui.setSettings(this.settings);
     this.ui.showTitleScreen();
 
-    // 7. Native Capacitor Shell & Browser Listeners
-    void initNativeShell((isActive) => {
-      this.handleAppActiveChange(isActive);
-    });
+    // 7. Native Capacitor Shell (iOS/Android status bar, appStateChange & Android backButton)
+    void initNativeShell(
+      (isActive) => {
+        this.handleAppActiveChange(isActive);
+      },
+      () => this.handleHardwareBackButton()
+    );
 
     this.handleResizeBound = () => this.onResize();
     this.handleOrientationChangeBound = () => this.onOrientationChange();
@@ -589,7 +652,7 @@ export class GameEngine {
   }
 
   // ---------------------------------------------------------------------------
-  // Lifecycle, Garage Upgrades, Visual Customization & Settings
+  // Lifecycle, Test Drive, Garage Upgrades, Visual Mods & Settings
   // ---------------------------------------------------------------------------
 
   private startGame(): void {
@@ -609,6 +672,16 @@ export class GameEngine {
     const driftTip =
       'Welcome to Piazza Trevi! Pull an Italian Job drift around the fountain or hit any gold ★ heist!';
     this.ui.showFixerToast('SORA', driftTip, 5.5);
+  }
+
+  private continueStoryMode(): void {
+    if (this.mode !== 'playing') {
+      this.startGame();
+    }
+    const next = getNextStoryMission(this.save.completedMissions);
+    if (next) {
+      this.startMissionFromUI(next.id);
+    }
   }
 
   private getActiveUpgrades(carId = this.baseSpec.id): CarUpgrades {
@@ -651,8 +724,86 @@ export class GameEngine {
     this.playerCar.updateVisuals(this.carPhysics.getState(), 0.016);
   }
 
+  private clearActiveTestDriveState(): void {
+    this.testDrive = {
+      ...this.testDrive,
+      active: false,
+      carId: null,
+      carName: null,
+      timeRemaining: 0,
+    };
+    this.preTestDriveCarId = null;
+  }
+
+  private startTestDrive(carId: string): boolean {
+    const spec = getCarById(carId);
+    if (this.save.unlockedCars.includes(spec.id)) return false;
+    if (this.testDrive.usedThisSession.includes(spec.id)) return false;
+
+    if (!this.testDrive.active) {
+      this.preTestDriveCarId = this.save.selectedCarId;
+    }
+
+    this.testDrive = {
+      active: true,
+      carId: spec.id,
+      carName: spec.name,
+      timeRemaining: TEST_DRIVE_DURATION_SEC,
+      usedThisSession: [...this.testDrive.usedThisSession, spec.id],
+    };
+
+    if (this.ui.isGarageOpen()) {
+      this.ui.closeGarage();
+    }
+    if (this.ui.isPaused()) {
+      this.ui.setPaused(false);
+    }
+    if (this.ui.isMissionsOpen()) {
+      this.ui.closeMissionsDrawer();
+    }
+
+    this.swapPlayerCar(spec);
+    this.resetInput();
+    this.audio.unlock();
+    this.audio.playMissionStart();
+    this.triggerHaptic('medium');
+
+    const v = this.carPhysics.getState();
+    this.driftVfx.spawnBurst(v.x, 1.5, v.z, 0x38c6d4, 18);
+    this.ui.showBanner(
+      `TEST DRIVE · ${spec.name.toUpperCase()}`,
+      '60 SECONDS FREE — TAKE IT FOR A SPIN!',
+      '#38c6d4',
+      2.6
+    );
+    return true;
+  }
+
+  private endTestDrive(showBanner = true): void {
+    if (!this.testDrive.active) return;
+    const endedCarName = this.testDrive.carName ?? 'Car';
+    const restoreId = this.preTestDriveCarId ?? this.save.selectedCarId;
+    this.clearActiveTestDriveState();
+
+    const restoreSpec = getCarById(restoreId);
+    this.swapPlayerCar(restoreSpec);
+    this.audio.playUiClick();
+
+    if (showBanner) {
+      this.ui.showBanner(
+        'TEST DRIVE COMPLETE',
+        `LIKED ${endedCarName.toUpperCase()}? VISIT GARAGE TO OWN IT!`,
+        '#f5c249',
+        2.8
+      );
+    }
+  }
+
   private selectCar(carId: string): void {
     if (!this.save.unlockedCars.includes(carId)) return;
+    if (this.testDrive.active) {
+      this.clearActiveTestDriveState();
+    }
     const spec = getCarById(carId);
     this.save.selectedCarId = spec.id;
     saveProgress(this.save);
@@ -673,6 +824,10 @@ export class GameEngine {
     if (this.save.cash < spec.price) {
       this.audio.playUiClick();
       return;
+    }
+
+    if (this.testDrive.active) {
+      this.clearActiveTestDriveState();
     }
 
     this.save.cash -= spec.price;
@@ -885,6 +1040,9 @@ export class GameEngine {
     if (this.ui.isGarageOpen()) {
       this.ui.closeGarage();
     }
+    if (this.ui.isMissionsOpen()) {
+      this.ui.closeMissionsDrawer();
+    }
     if (this.ui.isPaused()) {
       this.ui.setPaused(false);
     }
@@ -926,6 +1084,7 @@ export class GameEngine {
 
     this.missions.startMissionById(missionId);
     this.lastMissionHud = this.missions.getHudState();
+    this.lastPoliceHud = this.police.getHudState();
   }
 
   private resetCarToNearestRoad(): void {
@@ -977,6 +1136,9 @@ export class GameEngine {
     if (this.ui.isGarageOpen()) {
       this.ui.closeGarage();
     }
+    if (this.ui.isMissionsOpen()) {
+      this.ui.closeMissionsDrawer();
+    }
 
     this.police.clearHeat();
     this.lastPoliceHud = this.police.getHudState();
@@ -1001,6 +1163,7 @@ export class GameEngine {
       this.syncLighting(0, startX, startZ);
       this.missions.startMissionById(targetMission.id);
       this.lastMissionHud = this.missions.getHudState();
+      this.lastPoliceHud = this.police.getHudState();
     }
   }
 
@@ -1021,6 +1184,9 @@ export class GameEngine {
     if (this.ui.isGarageOpen()) {
       this.ui.closeGarage();
     }
+    if (this.ui.isMissionsOpen()) {
+      this.ui.closeMissionsDrawer();
+    }
 
     this.police.clearHeat();
     this.lastPoliceHud = this.police.getHudState();
@@ -1034,6 +1200,72 @@ export class GameEngine {
     this.syncLighting(0, spawn.x, spawn.z);
     this.resetInput();
     this.spawnPopup('PIAZZA TREVI', spawn.x, 2.4, spawn.z, '#f5c249', 1.1);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Daily Riviera Postcards Progress & Stamp Engine
+  // ---------------------------------------------------------------------------
+
+  private advanceDailyGoal(kind: DailyGoalKind, amount: number): DailyPostcardState {
+    if (amount <= 0) return this.save.dailyPostcard;
+    const daily = buildDailyPostcardState(this.save.dailyPostcard);
+    this.save.dailyPostcard = daily;
+
+    let changed = false;
+    const v = this.carPhysics.getState();
+
+    for (let i = 0; i < daily.goals.length; i++) {
+      const g = daily.goals[i];
+      if (g.kind !== kind || g.completed) continue;
+      const nextProg = Math.min(g.target, g.progress + Math.round(amount));
+      if (nextProg !== g.progress) {
+        g.progress = nextProg;
+        changed = true;
+      }
+      if (g.progress >= g.target) {
+        g.completed = true;
+        changed = true;
+        this.addCash(g.reward);
+        this.audio.playPostcardStamp();
+        this.triggerHaptic('success');
+        this.spawnPopup(
+          `☀ DAILY GOAL +$${g.reward}!`,
+          v.x,
+          3.0,
+          v.z,
+          '#f5c249',
+          1.25
+        );
+      }
+    }
+
+    if (
+      !daily.bonusClaimed &&
+      daily.goals.length === 3 &&
+      daily.goals.every((g) => g.completed)
+    ) {
+      daily.bonusClaimed = true;
+      if (!daily.collectedPostcards.includes(daily.postcardId)) {
+        daily.collectedPostcards = [...daily.collectedPostcards, daily.postcardId];
+      }
+      changed = true;
+      this.addCash(daily.bonusReward);
+      this.audio.playPostcardStamp();
+      this.triggerHaptic('success');
+      this.driftVfx.spawnBurst(v.x, 1.8, v.z, 0xf5c249, 28);
+      this.ui.showBanner(
+        'POSTCARD STAMPED!',
+        `${daily.postcardTitle.toUpperCase()} · +$${daily.bonusReward.toLocaleString()} APERITIVO BONUS`,
+        '#f5c249',
+        3.8
+      );
+    }
+
+    if (changed) {
+      saveProgress(this.save);
+    }
+
+    return daily;
   }
 
   // ---------------------------------------------------------------------------
@@ -1069,6 +1301,7 @@ export class GameEngine {
       if (pendingBank > this.save.bestDrift) {
         this.save.bestDrift = pendingBank;
       }
+      this.advanceDailyGoal('drift_cash', pendingBank);
       v.driftCash = 0;
       v.driftMultiplier = 1;
       v.driftRingProgress = 0;
@@ -1095,11 +1328,14 @@ export class GameEngine {
       this.save.racesWon += 1;
     }
 
-    // Update persistent Leaderboard mission records
+    // Update persistent Leaderboard mission records & medal tier
+    const earnedMedal =
+      meta?.medal ?? computeMedalTier(mission.id, meta?.elapsedSec, meta?.scoreMetric);
     const prevRec: MissionRecord = this.save.missionRecords[mission.id] ?? { completions: 0 };
     const nextRec: MissionRecord = {
       ...prevRec,
       completions: prevRec.completions + 1,
+      medal: maxMedalTier(prevRec.medal, earnedMedal),
     };
     if (meta?.elapsedSec && meta.elapsedSec > 0) {
       const rounded = Number(meta.elapsedSec.toFixed(2));
@@ -1117,13 +1353,38 @@ export class GameEngine {
       ...this.save.missionRecords,
       [mission.id]: nextRec,
     };
+
+    // Check 4-Chapter Italian Job Story Arc completion bonus
+    let chapterClearedBonus: { roman: string; title: string; reward: number } | null = null;
+    const chapter = getChapterForMission(mission.id);
+    if (chapter && !this.save.claimedChapters.includes(chapter.id)) {
+      const allCleared = chapter.missionIds.every((id) =>
+        this.save.completedMissions.includes(id)
+      );
+      if (allCleared) {
+        this.save.claimedChapters = [...this.save.claimedChapters, chapter.id];
+        this.addCash(chapter.reward);
+        chapterClearedBonus = {
+          roman: chapter.roman,
+          title: chapter.title,
+          reward: chapter.reward,
+        };
+      }
+    }
+
     saveProgress(this.save);
+    this.advanceDailyGoal('complete_mission', 1);
 
     this.audio.playMissionComplete();
+    if (chapterClearedBonus) {
+      this.audio.playPostcardStamp();
+    }
     this.triggerHaptic('success');
     this.driftVfx.spawnBurst(v.x, 1.8, v.z, 0xf5c249, 26);
+
+    const medalStr = formatMedalLabel(earnedMedal);
     this.spawnPopup(
-      `+$${finalReward.toLocaleString()}`,
+      medalStr ? `${medalStr} · +$${finalReward.toLocaleString()}` : `+$${finalReward.toLocaleString()}`,
       v.x,
       3.1,
       v.z,
@@ -1131,18 +1392,33 @@ export class GameEngine {
       1.35
     );
 
-    const posNote =
-      mission.type === 'race' && meta?.racePosition
-        ? ` (${meta.racePosition}${meta.racePosition === 1 ? 'ST' : meta.racePosition === 2 ? 'ND' : 'RD'})`
-        : '';
-    this.ui.showBanner(
-      mission.type === 'race' && meta?.racePosition === 1
-        ? '1ST PLACE VICTORY!'
-        : 'MISSION COMPLETE!',
-      `${mission.title.toUpperCase()}${posNote} · +$${finalReward.toLocaleString()}`,
-      '#f5c249',
-      3.6
-    );
+    if (mission.winQuote) {
+      const { speaker, text } = parseFixerQuote(mission.winQuote);
+      this.ui.showFixerToast(speaker, text, 4.4);
+    }
+
+    if (chapterClearedBonus) {
+      this.ui.showBanner(
+        `CHAPTER ${chapterClearedBonus.roman} CLEARED!`,
+        `${chapterClearedBonus.title.toUpperCase()} · +$${chapterClearedBonus.reward.toLocaleString()} BONUS`,
+        '#f5c249',
+        4.0
+      );
+    } else {
+      const posNote =
+        mission.type === 'race' && meta?.racePosition
+          ? ` (${meta.racePosition}${meta.racePosition === 1 ? 'ST' : meta.racePosition === 2 ? 'ND' : 'RD'})`
+          : '';
+      const ghostNote = meta?.savedNewGhost ? ' · NEW PB GHOST' : '';
+      this.ui.showBanner(
+        mission.type === 'race' && meta?.racePosition === 1
+          ? '1ST PLACE VICTORY!'
+          : 'MISSION COMPLETE!',
+        `${mission.title.toUpperCase()}${posNote} · ${medalStr} · +$${finalReward.toLocaleString()}${ghostNote}`,
+        '#f5c249',
+        3.6
+      );
+    }
   }
 
   private handleMissionFail(
@@ -1158,10 +1434,11 @@ export class GameEngine {
     this.triggerHaptic('warning');
     this.resetInput();
 
+    const banter = mission.failQuote ? ` — ${mission.failQuote}` : '';
     this.ui.showOutcomeModal({
       kind: 'failed',
       title: 'MISSION FAILED',
-      subtitle: reason || 'Time ran out before finishing the job.',
+      subtitle: `${reason || 'Time ran out before finishing the job.'}${banter}`,
       canRetryMission: true,
       missionTitle: mission.title,
     });
@@ -1251,7 +1528,7 @@ export class GameEngine {
     }
 
     if (isUiBlocking) {
-      // Keep lighting, radio & visuals alive while paused / browsing Garage / Settings
+      // Keep lighting, radio & visuals alive while paused / browsing Garage / Jobs / Settings
       const v = this.carPhysics.getState();
       this.syncLighting(dt, v.x, v.z);
       const idleVehicle = createIdleVehicleSnapshot(v);
@@ -1259,6 +1536,14 @@ export class GameEngine {
       this.pushHudSnapshot();
       this.renderer.render(this.scene, this.chaseCamera.camera);
       return;
+    }
+
+    // 0. Free 60s Test Drive Countdown
+    if (this.testDrive.active) {
+      this.testDrive.timeRemaining = Math.max(0, this.testDrive.timeRemaining - dt);
+      if (this.testDrive.timeRemaining <= 0) {
+        this.endTestDrive(true);
+      }
     }
 
     // 1. Physics Step (merge keyboard + mobile touch inputs, traffic, rivals & jump ramps)
@@ -1330,7 +1615,7 @@ export class GameEngine {
     });
     const vState = phys.state;
 
-    // 2. Player Mesh, VFX, Jumps & Collisions
+    // 2. Player Mesh, VFX, Skill Combos, Sky Stunt Rings, Jumps & Collisions
     this.playerCar.updateVisuals(vState, dt);
     this.driftVfx.update(vState, this.activeSpec.tuning.smokeStyle, dt);
 
@@ -1338,6 +1623,69 @@ export class GameEngine {
       const burstCol =
         phys.multiplierUp >= 5 ? 0xf5c249 : phys.multiplierUp >= 4 ? 0xd9534f : 0x38c6d4;
       this.driftVfx.spawnBurst(vState.x, vState.y + 1.1, vState.z, burstCol, 10);
+    }
+
+    // Skill Combos: TRANSITION & WALL TAP
+    if (phys.skillCombo) {
+      const combo = phys.skillCombo;
+      const mult = this.collectibles.getCashMultiplier();
+      const bonus = Math.round(combo.cash * mult);
+      if (combo.kind === 'transition') {
+        this.save.totalTransitions += 1;
+      } else if (combo.kind === 'wallTap') {
+        this.save.totalWallTaps += 1;
+      }
+      this.addCash(bonus);
+      if (combo.kind === 'wallTap') {
+        this.advanceDailyGoal('wall_tap', 1);
+      }
+      this.audio.playSkillCombo();
+      this.triggerHaptic('medium');
+      this.driftVfx.spawnBurst(combo.x, 1.2, combo.z, 0xf5c249, 14);
+      const label =
+        mult > 1
+          ? `${combo.kind === 'wallTap' ? '2X WALL TAP!' : '2X TRANSITION!'} +$${bonus}`
+          : combo.label;
+      this.spawnPopup(label, combo.x, 2.75, combo.z, '#f5c249', 1.22);
+    }
+
+    // Floating Golden Sky Stunt Rings
+    const skyRes = this.world.checkSkyRings(vState.x, vState.y, vState.z, vState.isAirborne);
+    if (skyRes.ringsHit > 0) {
+      const skyCash = Math.round(skyRes.cash * this.collectibles.getCashMultiplier());
+      this.save.skyRingsCleared += skyRes.ringsHit;
+      this.addCash(skyCash);
+      this.advanceDailyGoal('sky_rings', skyRes.ringsHit);
+      this.audio.playSkillCombo();
+      this.triggerHaptic(skyRes.jackpot ? 'success' : 'medium');
+      for (const p of skyRes.hitPositions) {
+        this.driftVfx.spawnBurst(p.x, p.y, p.z, 0xf5c249, skyRes.jackpot ? 24 : 14);
+      }
+      if (skyRes.jackpot) {
+        this.ui.showBanner(
+          'SKY JACKPOT!',
+          `ALL 3 SKY RINGS CLEARED · +$${skyCash.toLocaleString()}`,
+          '#f5c249',
+          2.6
+        );
+        this.spawnPopup(
+          `SKY JACKPOT! +$${skyCash.toLocaleString()}`,
+          vState.x,
+          vState.y + 2.9,
+          vState.z,
+          '#f5c249',
+          1.36
+        );
+      } else {
+        this.spawnPopup(
+          `SKY RING! +$${skyCash.toLocaleString()}`,
+          vState.x,
+          vState.y + 2.4,
+          vState.z,
+          '#f5c249',
+          1.18
+        );
+      }
     }
 
     // Stunt Ramp Launch
@@ -1371,6 +1719,7 @@ export class GameEngine {
           metersRounded * 5 * this.collectibles.getCashMultiplier()
         );
         this.addCash(jumpCash);
+        this.advanceDailyGoal('jump_ramp', 1);
         this.driftVfx.spawnBurst(
           vState.x,
           1.1,
@@ -1452,6 +1801,7 @@ export class GameEngine {
         this.save.bestDrift = bankedDriftCash;
         saveProgress(this.save);
       }
+      this.advanceDailyGoal('drift_cash', bankedDriftCash);
 
       this.audio.playDriftBank(phys.bankedMultiplier);
       this.triggerHaptic(phys.bankedMultiplier >= 4 ? 'medium' : 'light');
@@ -1494,6 +1844,7 @@ export class GameEngine {
       } else {
         saveProgress(this.save);
       }
+      this.advanceDailyGoal('smash_props', worldRes.smashedCount);
       this.audio.playSmash();
       this.triggerHaptic('light');
       this.chaseCamera.addShake(Math.min(0.45, 0.16 * worldRes.smashedCount));
@@ -1514,6 +1865,9 @@ export class GameEngine {
     if (collRes.cashCollected > 0) {
       this.addCash(collRes.cashCollected);
       this.audio.playCash(collRes.cashCollected >= 150);
+      if (collRes.cashPickupCount > 0) {
+        this.advanceDailyGoal('collect_bullion', collRes.cashPickupCount);
+      }
       for (const pos of collRes.cashPickupPositions) {
         this.driftVfx.spawnBurst(pos.x, 1.2, pos.z, 0xf5c249, 10);
       }
@@ -1530,7 +1884,7 @@ export class GameEngine {
     for (const pu of collRes.powerUpsCollected) {
       this.audio.playPowerUp(pu.type);
       this.triggerHaptic('light');
-      this.driftVfx.spawnBurst(pu.x, 1.4, pu.z, parseHexNumber(pu.color, 0x00e5ff), 16);
+      this.driftVfx.spawnBurst(pu.x, 1.4, pu.z, parseHexNumber(pu.color, 0x38c6d4), 16);
     }
 
     if (collRes.popups.length > 0) {
@@ -1539,7 +1893,7 @@ export class GameEngine {
       }
     }
 
-    // 5. Police AI, Chases, Evasion & Busts
+    // 5. Police AI, Chases, Takedowns, Evasion & Busts
     const policeRes = this.police.update(
       dt,
       {
@@ -1550,11 +1904,33 @@ export class GameEngine {
         heading: vState.heading,
         speed: vState.speed,
         speedKmh: vState.speedKmh,
+        isBoosting: vState.isBoosting,
+        mass: this.activeSpec.tuning.mass,
       },
       this.colliders
     );
     this.lastPoliceHud = policeRes.hud;
     this.lastMinimapCops = policeRes.cops;
+
+    if (policeRes.takedowns && policeRes.takedowns.length > 0) {
+      for (const td of policeRes.takedowns) {
+        const bonus = Math.round(250 * this.collectibles.getCashMultiplier());
+        this.save.totalTakedowns += 1;
+        this.addCash(bonus);
+        this.audio.playSkillCombo();
+        this.triggerHaptic('heavy');
+        this.chaseCamera.addShake(0.65);
+        this.driftVfx.spawnBurst(td.x, 1.3, td.z, 0xd9534f, 22);
+        this.spawnPopup(
+          `POLIZIA TAKEDOWN! +$${bonus.toLocaleString()}`,
+          td.x,
+          2.9,
+          td.z,
+          '#f5c249',
+          1.3
+        );
+      }
+    }
 
     if (policeRes.copBumpIntensity > 0) {
       this.carPhysics.applyImpulse(policeRes.playerPushX, policeRes.playerPushZ);
@@ -1704,12 +2080,13 @@ export class GameEngine {
       bail > 0
         ? `Paid $${bail} bail · Wanted heat cleared`
         : 'Released with a warning · Wanted heat cleared';
+    const banter = failedMission?.bustedQuote ? ` — ${failedMission.bustedQuote}` : '';
 
     this.ui.showOutcomeModal({
       kind: 'busted',
       title: 'BUSTED!',
       subtitle: failedMission
-        ? `${failedMission.title} failed · ${bailText}`
+        ? `${failedMission.title} failed · ${bailText}${banter}`
         : bailText,
       canRetryMission: Boolean(failedMission),
       missionTitle: failedMission?.title,
@@ -1721,7 +2098,6 @@ export class GameEngine {
   // ---------------------------------------------------------------------------
 
   private syncLighting(dt: number, focusX: number, focusZ: number): void {
-    // Texel-snap shadow frustum target center to prevent shadow shimmer while driving
     const snap = 2.0;
     const sx = Math.round(focusX / snap) * snap;
     const sz = Math.round(focusZ / snap) * snap;
@@ -1754,6 +2130,7 @@ export class GameEngine {
     const beacons = this.missions.getMinimapBeacons(this.save.completedMissions);
     const activeTarget = this.missions.getActiveTarget();
     const zoneRing = this.missions.getActiveZoneRing();
+    const safehouse = this.missions.getMinimapSafehouse();
     const rivals = this.missions.getMinimapRivals();
     const ramps = this.world.getMinimapRamps();
     const traffic = this.world.getMinimapTraffic();
@@ -1767,6 +2144,19 @@ export class GameEngine {
     const nearbyMissionPrompt = nearBeacon
       ? `${promptPrefix} — ${nearBeacon.title.toUpperCase()} ($${nearBeacon.reward.toLocaleString()})`
       : null;
+
+    const nextStory = getNextStoryMission(this.save.completedMissions);
+    const nextStoryDef = nextStory
+      ? this.missions.getAllMissions().find((m) => m.id === nextStory.id)
+      : null;
+    const nextStoryMission =
+      nextStory && nextStoryDef
+        ? {
+            id: nextStory.id,
+            title: nextStoryDef.title,
+            chapterLabel: `CH. ${nextStory.chapter.roman}`,
+          }
+        : null;
 
     const snapshot: HudSnapshot = {
       vehicle: vState,
@@ -1792,6 +2182,7 @@ export class GameEngine {
         beacons,
         activeTarget,
         zoneRing,
+        safehouse,
         cops: this.lastMinimapCops,
         rivals,
         ramps,
@@ -1801,6 +2192,12 @@ export class GameEngine {
       speechBubbles: this.lastSpeechBubbles,
       popups: this.popups,
       nearbyMissionPrompt,
+      testDrive: {
+        ...this.testDrive,
+        usedThisSession: [...this.testDrive.usedThisSession],
+      },
+      dailyPostcard: this.save.dailyPostcard,
+      nextStoryMission,
     };
 
     const availableMissions = this.missions.getMissionListForUI(
@@ -1883,6 +2280,38 @@ export class GameEngine {
     this.ui.resetTouchInputs();
   }
 
+  private handleHardwareBackButton(): boolean {
+    if (this.mode === 'title') {
+      return false;
+    }
+    if (this.ui.isOutcomeModalOpen()) {
+      this.dismissOutcome();
+      return true;
+    }
+    if (this.ui.isGarageOpen()) {
+      this.ui.closeGarage();
+      this.audio.playUiClick();
+      this.resetInput();
+      return true;
+    }
+    if (this.ui.isMissionsOpen()) {
+      this.ui.closeMissionsDrawer();
+      this.audio.playUiClick();
+      this.resetInput();
+      return true;
+    }
+    if (this.ui.isPaused()) {
+      this.ui.setPaused(false);
+      this.audio.playUiClick();
+      this.resetInput();
+      return true;
+    }
+    this.ui.setPaused(true);
+    this.audio.playUiClick();
+    this.resetInput();
+    return true;
+  }
+
   private onKeyDown(e: KeyboardEvent): void {
     const code = e.code;
 
@@ -1923,6 +2352,10 @@ export class GameEngine {
           this.ui.closeGarage();
           this.audio.playUiClick();
           this.resetInput();
+        } else if (this.ui.isMissionsOpen()) {
+          this.ui.closeMissionsDrawer();
+          this.audio.playUiClick();
+          this.resetInput();
         } else {
           const nextPaused = !this.ui.isPaused();
           this.ui.setPaused(nextPaused);
@@ -1939,6 +2372,9 @@ export class GameEngine {
         } else {
           if (this.ui.isPaused()) {
             this.ui.setPaused(false);
+          }
+          if (this.ui.isMissionsOpen()) {
+            this.ui.closeMissionsDrawer();
           }
           this.resetInput();
           this.ui.openGarage(this.save, CARS);
@@ -2116,6 +2552,7 @@ export class GameEngine {
           isMobile: this.isMobile,
           isNativeApp: isNativeApp(),
           nativePlatform: getNativePlatform(),
+          deviceViewportClass: getDeviceViewportClass(),
           touchControlsVisible: this.ui.isTouchControlsVisible(),
           touchSteeringMode: this.ui.getSteeringMode(),
           cameraMode: this.chaseCamera.getMode(),
@@ -2131,6 +2568,20 @@ export class GameEngine {
           racesWon: this.save.racesWon,
           copsEvaded: this.save.copsEvaded,
           propsSmashed: this.save.propsSmashed,
+          totalTakedowns: this.save.totalTakedowns,
+          totalWallTaps: this.save.totalWallTaps,
+          totalTransitions: this.save.totalTransitions,
+          skyRingsCleared: this.save.skyRingsCleared,
+          claimedChapters: [...this.save.claimedChapters],
+          dailyPostcard: {
+            ...this.save.dailyPostcard,
+            goals: this.save.dailyPostcard.goals.map((g) => ({ ...g })),
+            collectedPostcards: [...this.save.dailyPostcard.collectedPostcards],
+          },
+          testDrive: {
+            ...this.testDrive,
+            usedThisSession: [...this.testDrive.usedThisSession],
+          },
           district: district.id,
           districtLabel: district.label,
           activeCarId: this.baseSpec.id,
@@ -2144,6 +2595,7 @@ export class GameEngine {
           mission: { ...this.lastMissionHud },
           minimapActiveTarget: this.missions.getActiveTarget(),
           minimapZoneRing: this.missions.getActiveZoneRing(),
+          minimapSafehouse: this.missions.getMinimapSafehouse(),
           police: { ...this.lastPoliceHud },
           radio: this.audio.getRadioState(),
           audioStatus: this.audio.getAudioStatus(),
@@ -2204,6 +2656,21 @@ export class GameEngine {
         }
         return this.save.cash;
       },
+      clearHeat: () => {
+        this.police.clearHeat();
+        this.lastPoliceHud = this.police.getHudState();
+        this.lastMinimapCops = [];
+      },
+      startTestDrive: (carId: string) => {
+        if (this.mode !== 'playing') {
+          this.startGame();
+        }
+        return this.startTestDrive(carId);
+      },
+      endTestDrive: () => this.endTestDrive(false),
+      advanceDailyGoal: (kind: DailyGoalKind, amount: number) =>
+        this.advanceDailyGoal(kind, amount),
+      triggerBackButton: () => this.handleHardwareBackButton(),
       teleportToRamp: (index = 0) => {
         if (this.mode !== 'playing') {
           this.startGame();

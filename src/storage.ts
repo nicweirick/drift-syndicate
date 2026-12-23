@@ -2,8 +2,14 @@ import type {
   CameraMode,
   CarCustomization,
   CarUpgrades,
+  DailyGoal,
+  DailyGoalKind,
+  DailyPostcardState,
+  DistrictId,
   DriftStyle,
   GameSettings,
+  GhostFrame,
+  MedalTier,
   MissionRecord,
   SaveData,
   SmokeStyle,
@@ -21,9 +27,11 @@ import {
 
 const STORAGE_KEY = 'drift_syndicate_save_v1';
 const SETTINGS_STORAGE_KEY = 'drift_syndicate_settings_v1';
+const GHOST_STORAGE_PREFIX = 'drift_syndicate_ghost_';
+const MAX_GHOST_FRAMES = 750;
 
 const VALID_TIME_OF_DAY = new Set<TimeOfDay>(['day', 'sunset', 'night', 'auto']);
-const VALID_DRIFT_STYLE = new Set<DriftStyle>(['tight', 'balanced', 'loose']);
+const VALID_DRIFT_STYLE = new Set<DriftStyle>(['tight', 'balanced', 'loose', 'pro']);
 const VALID_CAMERA_MODE = new Set<CameraMode>(['isometric', 'chase']);
 const VALID_SPOILERS = new Set<SpoilerStyle>(['stock', 'ducktail', 'gt', 'twin']);
 const VALID_UNDERGLOWS = new Set<UnderglowColor>([
@@ -43,6 +51,51 @@ const VALID_SMOKES = new Set<SmokeStyle>([
   'cyber',
   'inferno',
 ]);
+const VALID_MEDALS = new Set<MedalTier>(['none', 'bronze', 'silver', 'gold', 'ace']);
+const VALID_DISTRICTS = new Set<DistrictId>(['downtown', 'sakura', 'coastal', 'docks']);
+const VALID_DAILY_KINDS = new Set<DailyGoalKind>([
+  'drift_cash',
+  'smash_props',
+  'jump_ramp',
+  'complete_mission',
+  'sky_rings',
+  'wall_tap',
+  'collect_bullion',
+]);
+
+export interface PostcardTemplate {
+  id: string;
+  title: string;
+  district: DistrictId;
+}
+
+export const RIVIERA_POSTCARDS: PostcardTemplate[] = [
+  { id: 'trevi-sun', title: 'Greetings from Piazza Trevi', district: 'sakura' },
+  { id: 'amalfi-breeze', title: 'Sunset on Amalfi Corniche', district: 'coastal' },
+  { id: 'villa-aperitivo', title: 'Aperitivo in Villa Quarter', district: 'downtown' },
+  { id: 'porto-gold', title: 'Golden Hour at Porto Vecchio', district: 'docks' },
+  { id: 'dolce-derapata', title: 'La Dolce Derapata', district: 'sakura' },
+  { id: 'corniche-lighthouse', title: 'Lighthouse & Sea Spray', district: 'coastal' },
+  { id: 'campanile-espresso', title: 'Espresso & Tire Smoke', district: 'downtown' },
+  { id: 'turin-69', title: 'Bullion Run — Riviera ’69', district: 'docks' },
+];
+
+interface DailyGoalTemplate {
+  kind: DailyGoalKind;
+  title: string;
+  target: number;
+  reward: number;
+}
+
+const DAILY_GOAL_POOL: DailyGoalTemplate[] = [
+  { kind: 'drift_cash', title: 'Bank $800 in drift cash', target: 800, reward: 250 },
+  { kind: 'smash_props', title: 'Smash 10 hay bales or cones', target: 10, reward: 250 },
+  { kind: 'jump_ramp', title: 'Land 2 stunt ramp jumps', target: 2, reward: 250 },
+  { kind: 'collect_bullion', title: 'Grab 6 street bullion stacks', target: 6, reward: 250 },
+  { kind: 'sky_rings', title: 'Fly through 3 golden Sky Rings', target: 3, reward: 300 },
+  { kind: 'wall_tap', title: 'Nail 2 Wall Tap drifts', target: 2, reward: 300 },
+  { kind: 'complete_mission', title: 'Complete any street job', target: 1, reward: 300 },
+];
 
 export interface NpcBenchmarkEntry {
   name: string;
@@ -147,6 +200,201 @@ function clampInt(value: unknown, min: number, max: number, fallback = 0): numbe
   return Math.min(max, Math.max(min, Math.floor(value)));
 }
 
+function hashDateKey(dateKey: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < dateKey.length; i++) {
+    h ^= dateKey.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+function daysBetweenKeys(prevKey: string, nextKey: string): number {
+  const p = Date.parse(`${prevKey}T12:00:00Z`);
+  const n = Date.parse(`${nextKey}T12:00:00Z`);
+  if (!Number.isFinite(p) || !Number.isFinite(n)) return 999;
+  return Math.round((n - p) / 86_400_000);
+}
+
+export function getTodayDateKey(date = new Date()): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export function buildDailyPostcardState(
+  existing?: Partial<DailyPostcardState> | null,
+  todayKey = getTodayDateKey()
+): DailyPostcardState {
+  const collectedPostcards = Array.isArray(existing?.collectedPostcards)
+    ? Array.from(
+        new Set(existing.collectedPostcards.filter((id): id is string => typeof id === 'string'))
+      )
+    : [];
+
+  // Preserve today's active progress if dateKey matches and goals are valid
+  if (
+    existing &&
+    existing.dateKey === todayKey &&
+    Array.isArray(existing.goals) &&
+    existing.goals.length === 3
+  ) {
+    const validGoals: DailyGoal[] = [];
+    for (let i = 0; i < 3; i++) {
+      const g = existing.goals[i];
+      if (
+        g &&
+        typeof g.id === 'string' &&
+        typeof g.title === 'string' &&
+        VALID_DAILY_KINDS.has(g.kind) &&
+        typeof g.target === 'number' &&
+        g.target > 0
+      ) {
+        const progress = clampInt(g.progress, 0, g.target, 0);
+        validGoals.push({
+          id: g.id,
+          title: g.title,
+          kind: g.kind,
+          target: Math.round(g.target),
+          progress,
+          reward: clampInt(g.reward, 50, 5000, 250),
+          completed: Boolean(g.completed) || progress >= g.target,
+        });
+      }
+    }
+    if (validGoals.length === 3) {
+      const fallbackCard = RIVIERA_POSTCARDS[hashDateKey(todayKey) % RIVIERA_POSTCARDS.length];
+      return {
+        dateKey: todayKey,
+        streak: clampInt(existing.streak, 1, 9999, 1),
+        postcardId:
+          typeof existing.postcardId === 'string' && existing.postcardId.length > 0
+            ? existing.postcardId
+            : fallbackCard.id,
+        postcardTitle:
+          typeof existing.postcardTitle === 'string' && existing.postcardTitle.length > 0
+            ? existing.postcardTitle
+            : fallbackCard.title,
+        postcardDistrict:
+          existing.postcardDistrict && VALID_DISTRICTS.has(existing.postcardDistrict)
+            ? existing.postcardDistrict
+            : fallbackCard.district,
+        goals: validGoals,
+        bonusClaimed: Boolean(existing.bonusClaimed),
+        bonusReward: clampInt(existing.bonusReward, 250, 5000, 1000),
+        collectedPostcards,
+      };
+    }
+  }
+
+  // Generate deterministic daily postcard & 3 distinct bite-sized goals for today
+  const seed = hashDateKey(todayKey);
+  const card = RIVIERA_POSTCARDS[seed % RIVIERA_POSTCARDS.length];
+
+  let nextStreak = 1;
+  if (typeof existing?.dateKey === 'string') {
+    const diff = daysBetweenKeys(existing.dateKey, todayKey);
+    if (diff === 1) {
+      nextStreak = clampInt(existing.streak, 1, 9999, 1) + 1;
+    } else if (diff === 0) {
+      nextStreak = clampInt(existing.streak, 1, 9999, 1);
+    }
+  }
+
+  // Pick 3 distinct goals: 1 casual driving/collection goal + 1 stunt/skill goal + 1 action/job goal
+  const pool = [...DAILY_GOAL_POOL];
+  const picked: DailyGoal[] = [];
+  let cursor = seed;
+  for (let i = 0; i < 3 && pool.length > 0; i++) {
+    cursor = Math.imul(cursor ^ 0x9e3779b9, 1664525) + 1013904223;
+    const idx = (cursor >>> 0) % pool.length;
+    const tpl = pool.splice(idx, 1)[0];
+    picked.push({
+      id: `${todayKey}-${tpl.kind}`,
+      title: tpl.title,
+      kind: tpl.kind,
+      target: tpl.target,
+      progress: 0,
+      reward: tpl.reward,
+      completed: false,
+    });
+  }
+
+  return {
+    dateKey: todayKey,
+    streak: nextStreak,
+    postcardId: card.id,
+    postcardTitle: card.title,
+    postcardDistrict: card.district,
+    goals: picked,
+    bonusClaimed: false,
+    bonusReward: 1000,
+    collectedPostcards,
+  };
+}
+
+export function loadGhost(missionId: string): GhostFrame[] | null {
+  try {
+    const raw = window.localStorage.getItem(`${GHOST_STORAGE_PREFIX}${missionId}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed) || parsed.length < 2) return null;
+
+    const frames: GhostFrame[] = [];
+    for (let i = 0; i < parsed.length && frames.length < MAX_GHOST_FRAMES; i++) {
+      const f = parsed[i] as Partial<GhostFrame> | null;
+      if (
+        f &&
+        typeof f.t === 'number' &&
+        typeof f.x === 'number' &&
+        typeof f.z === 'number' &&
+        typeof f.h === 'number' &&
+        Number.isFinite(f.t) &&
+        Number.isFinite(f.x) &&
+        Number.isFinite(f.z) &&
+        Number.isFinite(f.h)
+      ) {
+        frames.push({ t: f.t, x: f.x, z: f.z, h: f.h });
+      }
+    }
+    return frames.length >= 2 ? frames : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveGhost(missionId: string, frames: GhostFrame[]): void {
+  if (!Array.isArray(frames) || frames.length < 2) return;
+  try {
+    // Downsample cleanly if longer than MAX_GHOST_FRAMES while keeping start & finish exact
+    const step = frames.length > MAX_GHOST_FRAMES ? frames.length / MAX_GHOST_FRAMES : 1;
+    const compact: GhostFrame[] = [];
+    for (let i = 0; i < frames.length && compact.length < MAX_GHOST_FRAMES; i += step) {
+      const f = frames[Math.min(frames.length - 1, Math.floor(i))];
+      compact.push({
+        t: Math.round(f.t * 100) / 100,
+        x: Math.round(f.x * 100) / 100,
+        z: Math.round(f.z * 100) / 100,
+        h: Math.round(f.h * 1000) / 1000,
+      });
+    }
+    const last = frames[frames.length - 1];
+    const tail = compact[compact.length - 1];
+    if (tail && Math.abs(tail.t - last.t) > 0.02) {
+      compact[compact.length - 1] = {
+        t: Math.round(last.t * 100) / 100,
+        x: Math.round(last.x * 100) / 100,
+        z: Math.round(last.z * 100) / 100,
+        h: Math.round(last.h * 1000) / 1000,
+      };
+    }
+    window.localStorage.setItem(`${GHOST_STORAGE_PREFIX}${missionId}`, JSON.stringify(compact));
+  } catch {
+    // Ignore storage quota errors gracefully
+  }
+}
+
 export function sanitizeSettings(raw: Partial<GameSettings> | null | undefined): GameSettings {
   const timeOfDay: TimeOfDay =
     raw?.timeOfDay && VALID_TIME_OF_DAY.has(raw.timeOfDay)
@@ -238,6 +486,12 @@ export function createDefaultSave(): SaveData {
     propsSmashed: 0,
     racesWon: 0,
     missionRecords: {},
+    dailyPostcard: buildDailyPostcardState(null),
+    claimedChapters: [],
+    totalTakedowns: 0,
+    totalWallTaps: 0,
+    totalTransitions: 0,
+    skyRingsCleared: 0,
   };
 }
 
@@ -357,10 +611,24 @@ export function loadSave(): SaveData {
           if (typeof rec.bestScore === 'number' && Number.isFinite(rec.bestScore) && rec.bestScore > 0) {
             cleanRec.bestScore = Math.round(rec.bestScore);
           }
+          if (rec.medal && VALID_MEDALS.has(rec.medal)) {
+            cleanRec.medal = rec.medal;
+          }
           missionRecords[missionId] = cleanRec;
         }
       }
     }
+
+    const claimedChapters = Array.isArray(parsed.claimedChapters)
+      ? Array.from(
+          new Set(
+            parsed.claimedChapters
+              .filter((c): c is number => typeof c === 'number' && Number.isFinite(c))
+              .map((c) => Math.floor(c))
+              .filter((c) => c >= 1 && c <= 4)
+          )
+        )
+      : [];
 
     return {
       cash: clampInt(parsed.cash, 0, 999_999_999, 0),
@@ -384,6 +652,12 @@ export function loadSave(): SaveData {
       propsSmashed: clampInt(parsed.propsSmashed, 0, 999_999, 0),
       racesWon: clampInt(parsed.racesWon, 0, 999_999, 0),
       missionRecords,
+      dailyPostcard: buildDailyPostcardState(parsed.dailyPostcard),
+      claimedChapters,
+      totalTakedowns: clampInt(parsed.totalTakedowns, 0, 999_999, 0),
+      totalWallTaps: clampInt(parsed.totalWallTaps, 0, 999_999, 0),
+      totalTransitions: clampInt(parsed.totalTransitions, 0, 999_999, 0),
+      skyRingsCleared: clampInt(parsed.skyRingsCleared, 0, 999_999, 0),
     };
   } catch {
     return defaults;

@@ -28,6 +28,7 @@ export type {
   MissionUpdateInput,
   MissionListItem,
   MissionZoneRing,
+  MinimapSafehouse,
 } from './MissionManager';
 
 export { RivalManager } from './RivalManager';
@@ -37,6 +38,8 @@ export type {
   RivalPlayerProgress,
   RivalUpdateResult,
 } from './RivalManager';
+
+export { GhostManager } from './GhostManager';
 
 export {
   CollectiblesManager,

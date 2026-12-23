@@ -43,6 +43,8 @@ export interface PolicePlayerSnapshot {
   heading: number;
   speed: number;
   speedKmh: number;
+  isBoosting?: boolean;
+  mass?: number;
 }
 
 export interface PoliceUpdateResult {
@@ -55,7 +57,9 @@ export interface PoliceUpdateResult {
   playerPushX: number;
   playerPushZ: number;
   bumpPoint: { x: number; z: number } | null;
-  /** True on the frame the player finishes evading police for 8 continuous seconds. */
+  /** World positions of any Polizia cruisers disabled via high-speed/Nitro/heavy-car Takedown this frame. */
+  takedowns: Array<{ x: number; z: number }>;
+  /** True on the frame the player finishes evading police for 6.5 continuous seconds. */
   escaped: boolean;
   escapedStars: number;
   escapeBonus: number;
@@ -78,15 +82,19 @@ interface ActivePoliceUnit {
   reverseTimer: number;
   reverseTurnDir: number;
   bumpCooldown: number;
+  disabledTimer: number;
+  spinVel: number;
+  wobblePhase: number;
 }
 
 const MAX_WANTED_STARS = 4;
 const EVADE_SAFE_DISTANCE = 65;
-const EVADE_REQUIRED_SEC = 8.0;
+const EVADE_REQUIRED_SEC = 6.5;
 const BUST_PIN_DISTANCE = 9.0;
 const BUST_MAX_SPEED_KMH = 14.0;
 const BUST_REQUIRED_SEC = 3.2;
 const CLEAN_GETAWAY_BONUS_PER_STAR = 250;
+const TAKEDOWN_DISABLE_SEC = 3.8;
 
 const COP_RADIUS = 1.95;
 const PLAYER_RADIUS = 1.95;
@@ -215,6 +223,9 @@ export class PoliceManager {
       reverseTimer: 0,
       reverseTurnDir: 1,
       bumpCooldown: 0,
+      disabledTimer: 0,
+      spinVel: 0,
+      wobblePhase: 0,
     };
     this.pool[slot] = unit;
     return unit;
@@ -350,9 +361,12 @@ export class PoliceManager {
       } else {
         u.active = false;
         u.handle.group.visible = false;
+        u.handle.group.rotation.z = 0;
         u.vx = 0;
         u.vz = 0;
         u.speed = 0;
+        u.disabledTimer = 0;
+        u.spinVel = 0;
       }
     }
   }
@@ -447,8 +461,11 @@ export class PoliceManager {
     unit.stuckTimer = 0;
     unit.reverseTimer = 0;
     unit.bumpCooldown = 0;
+    unit.disabledTimer = 0;
+    unit.spinVel = 0;
+    unit.wobblePhase = 0;
     unit.handle.group.position.set(unit.x, 0, unit.z);
-    unit.handle.group.rotation.y = unit.heading;
+    unit.handle.group.rotation.set(0, unit.heading, 0);
     unit.handle.group.visible = true;
     return true;
   }
@@ -618,6 +635,7 @@ export class PoliceManager {
         playerPushX: 0,
         playerPushZ: 0,
         bumpPoint: null,
+        takedowns: [],
         escaped: false,
         escapedStars: 0,
         escapeBonus: 0,
@@ -662,10 +680,12 @@ export class PoliceManager {
 
     // Update each active police cruiser
     let closestDist = 999;
+    let closestOperationalDist = 999;
     let copBumpIntensity = 0;
     let playerPushX = 0;
     let playerPushZ = 0;
     let bumpPoint: { x: number; z: number } | null = null;
+    const takedowns: Array<{ x: number; z: number }> = [];
 
     const baseTopSpeed = 41 + wantedStars * 3.2;
 
@@ -680,6 +700,38 @@ export class PoliceManager {
       const toPlayerX = player.x - u.x;
       const toPlayerZ = player.z - u.z;
       const dist = Math.hypot(toPlayerX, toPlayerZ);
+
+      // Handle spun-out / disabled cruiser from a Polizia Takedown (3.8s!)
+      if (u.disabledTimer > 0) {
+        u.disabledTimer = Math.max(0, u.disabledTimer - clampedDt);
+        u.wobblePhase += clampedDt * 24;
+        const drag = Math.exp(-2.6 * clampedDt);
+        u.vx *= drag;
+        u.vz *= drag;
+        u.heading = wrapAngle(u.heading + u.spinVel * clampedDt);
+        u.spinVel *= Math.exp(-1.9 * clampedDt);
+        u.speed = Math.hypot(u.vx, u.vz);
+
+        u.x += u.vx * clampedDt;
+        u.z += u.vz * clampedDt;
+        this.resolveWallCollisions(u, colliders);
+
+        const finalDistDisabled = Math.hypot(player.x - u.x, player.z - u.z);
+        if (finalDistDisabled < closestDist) {
+          closestDist = finalDistDisabled;
+        }
+
+        const wobbleFrac = u.disabledTimer / TAKEDOWN_DISABLE_SEC;
+        const flickerSiren = Math.floor(u.wobblePhase * 0.5) % 3 !== 0;
+        u.handle.group.position.set(u.x, 0, u.z);
+        u.handle.group.rotation.y = u.heading;
+        u.handle.group.rotation.z =
+          u.disabledTimer > 0 ? Math.sin(u.wobblePhase) * 0.13 * wobbleFrac : 0;
+        u.handle.updateVisuals?.(clampedDt, u.speed, u.steerAngle, flickerSiren);
+        continue;
+      }
+
+      u.handle.group.rotation.z = 0;
 
       // Reposition a hopelessly lost cruiser ONLY if another cop still has visual contact
       if (dist > 185 && preClosestDist < EVADE_SAFE_DISTANCE - 4) {
@@ -789,7 +841,7 @@ export class PoliceManager {
       u.z += u.vz * clampedDt;
       this.resolveWallCollisions(u, colliders);
 
-      // Check car-to-car ram/collision with player
+      // Check car-to-car ram/collision & Polizia Takedown with player
       const cdx = player.x - u.x;
       const cdz = player.z - u.z;
       const cDist = Math.hypot(cdx, cdz);
@@ -805,31 +857,62 @@ export class PoliceManager {
 
         const relVx = u.vx - player.vx;
         const relVz = u.vz - player.vz;
+        const relSpeed = Math.hypot(relVx, relVz);
         const approachSpeed = Math.max(0, relVx * nx + relVz * nz);
 
-        // Bounce cruiser back
-        u.vx -= nx * (approachSpeed * 0.65 + 4);
-        u.vz -= nz * (approachSpeed * 0.65 + 4);
-        u.speed = Math.hypot(u.vx, u.vz);
+        // Check high-speed / Nitro / heavy-car Polizia Takedown!
+        const isHeavyRam = (player.mass ?? 1.0) >= 1.35 && relSpeed >= 16 && player.speed >= 15;
+        const isNitroRam = Boolean(player.isBoosting) && relSpeed >= 15;
+        const isHighSpeedRam = relSpeed >= 24 && player.speed >= 18;
+        const triggeredTakedown = isHighSpeedRam || isNitroRam || isHeavyRam;
 
-        if (u.bumpCooldown <= 0) {
-          const intensity = clamp((approachSpeed + 4) / 36, 0.18, 1.0);
-          if (intensity > copBumpIntensity) {
-            copBumpIntensity = intensity;
-            bumpPoint = {
-              x: (player.x + u.x) * 0.5,
-              z: (player.z + u.z) * 0.5,
-            };
+        if (triggeredTakedown) {
+          u.disabledTimer = TAKEDOWN_DISABLE_SEC;
+          u.wobblePhase = 0;
+          u.spinVel = (u.slot % 2 === 0 ? 1 : -1) * 9.6;
+          const knockSpeed = Math.max(24, relSpeed * 0.92);
+          u.vx = -nx * knockSpeed + player.vx * 0.35;
+          u.vz = -nz * knockSpeed + player.vz * 0.35;
+          u.speed = Math.hypot(u.vx, u.vz);
+          takedowns.push({ x: u.x, z: u.z });
+
+          copBumpIntensity = Math.max(copBumpIntensity, 0.92);
+          bumpPoint = {
+            x: (player.x + u.x) * 0.5,
+            z: (player.z + u.z) * 0.5,
+          };
+          // Lighter recoil on player so Takedowns feel powerful!
+          playerPushX += nx * (overlap * 0.22 + 1.8);
+          playerPushZ += nz * (overlap * 0.22 + 1.8);
+          u.bumpCooldown = 0.45;
+        } else {
+          // Standard cruiser bump / pit attempt
+          u.vx -= nx * (approachSpeed * 0.65 + 4);
+          u.vz -= nz * (approachSpeed * 0.65 + 4);
+          u.speed = Math.hypot(u.vx, u.vz);
+
+          if (u.bumpCooldown <= 0) {
+            const intensity = clamp((approachSpeed + 4) / 36, 0.18, 1.0);
+            if (intensity > copBumpIntensity) {
+              copBumpIntensity = intensity;
+              bumpPoint = {
+                x: (player.x + u.x) * 0.5,
+                z: (player.z + u.z) * 0.5,
+              };
+            }
+            playerPushX += nx * (overlap * 0.38 + approachSpeed * 0.14);
+            playerPushZ += nz * (overlap * 0.38 + approachSpeed * 0.14);
+            u.bumpCooldown = 0.25;
           }
-          playerPushX += nx * (overlap * 0.38 + approachSpeed * 0.14);
-          playerPushZ += nz * (overlap * 0.38 + approachSpeed * 0.14);
-          u.bumpCooldown = 0.25;
         }
       }
 
       const finalDist = Math.hypot(player.x - u.x, player.z - u.z);
       if (finalDist < closestDist) {
         closestDist = finalDist;
+      }
+      if (u.disabledTimer <= 0 && finalDist < closestOperationalDist) {
+        closestOperationalDist = finalDist;
       }
 
       // Sync 3D cruiser transform & lightbar / wheel animation
@@ -840,13 +923,12 @@ export class PoliceManager {
 
     this.closestCopDist = closestDist;
 
-    // Evasion check: no cop within 65u for 8 continuous seconds -> Clean Getaway Bonus!
-    // Never tick evasion during the initial deployment grace window while multi-star squads arrive.
+    // Evasion check: no operational cop within 65u for 6.5 continuous seconds -> Clean Getaway Bonus!
     let escaped = false;
     let escapedStars = 0;
     let escapeBonus = 0;
     const isEvading =
-      this.heatGraceTimer <= 0 && closestDist > EVADE_SAFE_DISTANCE;
+      this.heatGraceTimer <= 0 && closestOperationalDist > EVADE_SAFE_DISTANCE;
 
     if (isEvading) {
       this.evadeTimer += clampedDt;
@@ -860,11 +942,11 @@ export class PoliceManager {
       this.evadeTimer = Math.max(0, this.evadeTimer - clampedDt * 2.5);
     }
 
-    // Bust check: cop within 9u while player speed < 14 km/h for 3.2 continuous seconds!
+    // Bust check: operational cop within 9u while player speed < 14 km/h for 3.2 continuous seconds!
     let busted = false;
     if (
       !escaped &&
-      closestDist < BUST_PIN_DISTANCE &&
+      closestOperationalDist < BUST_PIN_DISTANCE &&
       player.speedKmh < BUST_MAX_SPEED_KMH
     ) {
       this.bustedTimer += clampedDt;
@@ -900,6 +982,7 @@ export class PoliceManager {
       playerPushX,
       playerPushZ,
       bumpPoint,
+      takedowns,
       escaped,
       escapedStars,
       escapeBonus,

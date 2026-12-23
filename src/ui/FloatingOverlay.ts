@@ -24,6 +24,9 @@ export class FloatingOverlay {
   private lastDriftTier = -1;
   private lastInZone = false;
   private driftPillVisible = false;
+  private driftScreenVisible = false;
+  private driftScreenX = 0;
+  private driftScreenY = 0;
 
   // Pooled DOM maps for bubbles & popups
   private readonly activeBubbles = new Map<string, HTMLDivElement>();
@@ -131,6 +134,7 @@ export class FloatingOverlay {
         this.driftWrap.style.display = 'none';
         this.driftPillVisible = false;
       }
+      this.driftScreenVisible = false;
       return;
     }
 
@@ -140,6 +144,7 @@ export class FloatingOverlay {
         this.driftWrap.style.display = 'none';
         this.driftPillVisible = false;
       }
+      this.driftScreenVisible = false;
       return;
     }
 
@@ -182,6 +187,9 @@ export class FloatingOverlay {
     const scale = mult >= 5 ? 1.07 : mult >= 4 ? 1.03 : 1;
     const driftX = Math.max(66, Math.min(width - 66, proj.x));
     const driftY = Math.max(88, Math.min(height - 90, proj.y - 22));
+    this.driftScreenVisible = true;
+    this.driftScreenX = driftX;
+    this.driftScreenY = driftY;
     this.driftWrap.style.opacity = opacity.toFixed(2);
     this.driftWrap.style.transform = `translate3d(${driftX.toFixed(1)}px, ${driftY.toFixed(1)}px, 0) translate(-50%, -100%) scale(${scale})`;
   }
@@ -226,7 +234,15 @@ export class FloatingOverlay {
       const bx = Math.max(marginX, Math.min(width - marginX, proj.x));
       // Extra top clearance under top-left minimap + district pill zone
       const minY = bx < 215 ? Math.max(baseMinY, 158) : baseMinY;
-      const by = Math.max(minY, Math.min(maxY, proj.y - 10));
+      let by = Math.max(minY, Math.min(maxY, proj.y - 10));
+      // Nudge upward if overlapping the car's active floating drift pill
+      if (
+        this.driftScreenVisible &&
+        Math.abs(bx - this.driftScreenX) < 120 &&
+        Math.abs(by - this.driftScreenY) < 46
+      ) {
+        by = Math.max(minY, by - 46);
+      }
       node.style.opacity = clampedOpacity.toFixed(2);
       node.style.transform = `translate3d(${bx.toFixed(1)}px, ${by.toFixed(1)}px, 0) translate(-50%, -100%)`;
     }

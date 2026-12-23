@@ -26,6 +26,14 @@ export interface PhysicsStepOptions {
   armorLevel?: number;
 }
 
+export interface SkillComboEvent {
+  kind: 'transition' | 'wallTap';
+  cash: number;
+  label: string;
+  x: number;
+  z: number;
+}
+
 export interface PhysicsStepResult {
   state: VehicleState;
   bankedCash: number;
@@ -40,6 +48,7 @@ export interface PhysicsStepResult {
   jumpLandedMeters: number;
   jumpLandedRampId: string | null;
   trafficHit: { id: string; intensity: number; pushX: number; pushZ: number } | null;
+  skillCombo: SkillComboEvent | null;
 }
 
 const CAR_COLLISION_RADIUS = 1.52;
@@ -73,6 +82,9 @@ interface DriftStyleParams {
   handbrakeKickScale: number;
   carryBoost: number;
   handbrakeScrub: number;
+  stabilizerScale: number;
+  selfStraightenScale: number;
+  scoreMult: number;
 }
 
 function getDriftStyleParams(style?: DriftStyle): DriftStyleParams {
@@ -85,6 +97,9 @@ function getDriftStyleParams(style?: DriftStyle): DriftStyleParams {
         handbrakeKickScale: 0.72,
         carryBoost: 1.0,
         handbrakeScrub: 0.55,
+        stabilizerScale: 1.0,
+        selfStraightenScale: 1.0,
+        scoreMult: 1.0,
       };
     case 'loose':
       return {
@@ -94,6 +109,21 @@ function getDriftStyleParams(style?: DriftStyle): DriftStyleParams {
         handbrakeKickScale: 1.34,
         carryBoost: 3.3,
         handbrakeScrub: 0.08,
+        stabilizerScale: 1.0,
+        selfStraightenScale: 1.0,
+        scoreMult: 1.0,
+      };
+    case 'pro':
+      return {
+        comfortSlip: 1.12, // ~64.2 deg — wide skill-controlled arcs (55-75°)
+        maxSlip: 1.44, // ~82.5 deg
+        driftGripScale: 0.72,
+        handbrakeKickScale: 1.32,
+        carryBoost: 3.15,
+        handbrakeScrub: 0.09,
+        stabilizerScale: 0.38, // ~62% reduced auto-stabilizer -> active feathering & countersteer!
+        selfStraightenScale: 0.4, // ~60% reduced auto-straightening
+        scoreMult: 1.5, // +50% PRO drift cash bonus!
       };
     case 'balanced':
     default:
@@ -104,6 +134,9 @@ function getDriftStyleParams(style?: DriftStyle): DriftStyleParams {
         handbrakeKickScale: 1.0,
         carryBoost: 1.0,
         handbrakeScrub: 0.55,
+        stabilizerScale: 1.0,
+        selfStraightenScale: 1.0,
+        scoreMult: 1.0,
       };
   }
 }
@@ -126,6 +159,12 @@ export class CarPhysics {
   private jumpRampId: string | null = null;
   private rampCooldown = 0;
   private landingSquish = 0;
+
+  // Skill Combo (TRANSITION & WALL TAP) memory
+  private lastDriftSign = 0;
+  private lastDriftSignAge = 99;
+  private transitionCooldown = 0;
+  private wallTapCooldown = 0;
 
   constructor(spec: CarSpec, startX = 0, startZ = 0, startHeading = 0) {
     this.spec = spec;
@@ -219,6 +258,10 @@ export class CarPhysics {
     this.jumpRampId = null;
     this.rampCooldown = 0;
     this.landingSquish = 0;
+    this.lastDriftSign = 0;
+    this.lastDriftSignAge = 99;
+    this.transitionCooldown = 0;
+    this.wallTapCooldown = 0;
   }
 
   public addNitro(amount: number): void {
@@ -279,6 +322,7 @@ export class CarPhysics {
     let jumpLandedMeters = 0;
     let jumpLandedRampId: string | null = null;
     let trafficHit: { id: string; intensity: number; pushX: number; pushZ: number } | null = null;
+    let skillCombo: SkillComboEvent | null = null;
 
     if (dt <= 0) {
       return {
@@ -295,6 +339,7 @@ export class CarPhysics {
         jumpLandedMeters,
         jumpLandedRampId,
         trafficHit,
+        skillCombo,
       };
     }
 
@@ -304,6 +349,13 @@ export class CarPhysics {
     if (this.rampCooldown > 0) {
       this.rampCooldown = Math.max(0, this.rampCooldown - dt);
     }
+    if (this.transitionCooldown > 0) {
+      this.transitionCooldown = Math.max(0, this.transitionCooldown - dt);
+    }
+    if (this.wallTapCooldown > 0) {
+      this.wallTapCooldown = Math.max(0, this.wallTapCooldown - dt);
+    }
+    this.lastDriftSignAge = Math.min(99, this.lastDriftSignAge + dt);
     if (this.landingSquish > 0.001) {
       this.landingSquish *= Math.exp(-11 * dt);
       if (this.landingSquish < 0.001) this.landingSquish = 0;
@@ -531,7 +583,7 @@ export class CarPhysics {
       maxSafeAngularVel
     );
 
-    // Automatic drift-angle stabilizer tuned to active driftStyle ('tight' | 'balanced' | 'loose')
+    // Automatic drift-angle stabilizer tuned to active driftStyle ('tight' | 'balanced' | 'loose' | 'pro')
     if (!s.isAirborne && speedPre > 8 && forwardSpeed > 1 && absSlipPre > 0.14) {
       const slipSign = Math.sign(slipPre);
 
@@ -540,13 +592,13 @@ export class CarPhysics {
           (absSlipPre - driftParams.comfortSlip) /
           Math.max(0.15, driftParams.maxSlip - driftParams.comfortSlip);
         if (Math.sign(desiredAngularVel) === slipSign) {
-          desiredAngularVel *= clamp(1 - excess * 0.76, 0.12, 1);
+          desiredAngularVel *= clamp(1 - excess * 0.76 * driftParams.stabilizerScale, 0.12, 1);
         }
-        desiredAngularVel -= slipSign * clamp(excess, 0, 1.6) * 1.55;
+        desiredAngularVel -= slipSign * clamp(excess, 0, 1.6) * 1.55 * driftParams.stabilizerScale;
       }
 
       if (Math.abs(steerInput) < 0.04) {
-        desiredAngularVel -= slipSign * Math.min(absSlipPre, 0.9) * 1.4;
+        desiredAngularVel -= slipSign * Math.min(absSlipPre, 0.9) * 1.4 * driftParams.selfStraightenScale;
       }
     }
 
@@ -616,17 +668,24 @@ export class CarPhysics {
       const lateralDamp = lerp(gripLateralDamp, driftLateralDamp, this.driftBlend);
       newLateral *= Math.exp(-lateralDamp * dt);
 
-      const maxLatRatio = options?.driftStyle === 'loose' ? 2.1 : options?.driftStyle === 'tight' ? 1.15 : 1.65;
+      const maxLatRatio =
+        options?.driftStyle === 'pro'
+          ? 2.65
+          : options?.driftStyle === 'loose'
+            ? 2.1
+            : options?.driftStyle === 'tight'
+              ? 1.15
+              : 1.65;
       const maxLatForSpeed = Math.max(9.0, Math.abs(newForward) * maxLatRatio);
       newLateral = clamp(newLateral, -maxLatForSpeed, maxLatForSpeed);
 
       // Drift momentum carry (respects Auto-Gas cruiseCap when throttleScale < 1.0)
       if (this.driftBlend > 0.35 && input.throttle && newForward > 5) {
         const carrySpeed = Math.hypot(newForward, newLateral);
-        const looseMode = options?.driftStyle === 'loose';
-        const carryCap = targetMaxSpeed * (usingCruiseThrottle ? 0.96 : looseMode ? 0.94 : 0.86);
+        const wideCarryMode = options?.driftStyle === 'loose' || options?.driftStyle === 'pro';
+        const carryCap = targetMaxSpeed * (usingCruiseThrottle ? 0.96 : wideCarryMode ? 0.94 : 0.86);
         if (carrySpeed < carryCap) {
-          const maxCarryStep = looseMode ? 36.0 : 16.0;
+          const maxCarryStep = wideCarryMode ? 36.0 : 16.0;
           newForward += Math.min(Math.abs(newLateral) * 0.38 * driftParams.carryBoost, maxCarryStep) * dt;
         }
       }
@@ -1012,8 +1071,13 @@ export class CarPhysics {
       s.forwardSpeed > -2.5;
     s.isDrifting = !driftCancelled && (enterDrift || stayDrift);
 
-    // 9. Drift Combo, 4-Ring Multiplier & Banking Engine
+    // 9. Drift Combo, 4-Ring Multiplier, Skill Combos & Banking Engine
     const zoneBonus = inDriftZone ? 1.5 : 1.0;
+
+    if (driftCancelled || collisionIntensity > 0.25) {
+      this.lastDriftSign = 0;
+      this.lastDriftSignAge = 99;
+    }
 
     if (s.isDrifting) {
       s.driftDuration += dt;
@@ -1022,7 +1086,8 @@ export class CarPhysics {
       const angleFactor = clamp((rawAngleDeg - 8) / 38, 0.25, 1.68);
       const speedFactor = clamp(s.speed / 24, 0.35, 1.85);
 
-      const cashRate = 34 * angleFactor * speedFactor * t.driftScoreMult * zoneBonus;
+      const cashRate =
+        34 * angleFactor * speedFactor * t.driftScoreMult * zoneBonus * driftParams.scoreMult;
       s.driftCash += cashRate * dt;
 
       const prevMult = s.driftMultiplier;
@@ -1037,6 +1102,66 @@ export class CarPhysics {
       if (!s.isBoosting) {
         const nitroGain = 13.5 * angleFactor * (inDriftZone ? 1.35 : 1.0) * Math.max(1, t.driftScoreMult * 0.9);
         s.nitro = Math.min(s.maxNitro, s.nitro + nitroGain * dt);
+      }
+
+      // 9b. Skill Combo #1: TRANSITION (+$150) on clean left<->right switchback within 1.25s
+      if (rawAngleDeg >= 22 && s.speedKmh >= 32 && collisionIntensity === 0) {
+        const curSign = slipRad >= 0 ? 1 : -1;
+        if (
+          this.lastDriftSign !== 0 &&
+          curSign !== this.lastDriftSign &&
+          this.lastDriftSignAge <= 1.25 &&
+          this.transitionCooldown <= 0
+        ) {
+          skillCombo = {
+            kind: 'transition',
+            cash: 150,
+            label: 'TRANSITION! +$150',
+            x: s.x,
+            z: s.z,
+          };
+          this.transitionCooldown = 2.0;
+        }
+        this.lastDriftSign = curSign;
+        this.lastDriftSignAge = 0;
+      }
+
+      // 9c. Skill Combo #2: WALL TAP (+$200) when rear bumper glides within 2.6u of a collider without hitting it!
+      if (
+        !skillCombo &&
+        rawAngleDeg >= 26 &&
+        s.speedKmh >= 35 &&
+        collisionIntensity === 0 &&
+        this.wallTapCooldown <= 0
+      ) {
+        const bumperX = s.x - fSin * 2.2;
+        const bumperZ = s.z - fCos * 2.2;
+        const tapRadiusSq = 2.6 * 2.6;
+        for (let i = 0; i < colliders.length; i++) {
+          const box = colliders[i];
+          if (
+            bumperX + 2.6 < box.minX ||
+            bumperX - 2.6 > box.maxX ||
+            bumperZ + 2.6 < box.minZ ||
+            bumperZ - 2.6 > box.maxZ
+          ) {
+            continue;
+          }
+          const qx = clamp(bumperX, box.minX, box.maxX);
+          const qz = clamp(bumperZ, box.minZ, box.maxZ);
+          const dSq = (bumperX - qx) * (bumperX - qx) + (bumperZ - qz) * (bumperZ - qz);
+          if (dSq <= tapRadiusSq) {
+            skillCombo = {
+              kind: 'wallTap',
+              cash: 200,
+              label: 'WALL TAP! +$200',
+              x: bumperX,
+              z: bumperZ,
+            };
+            this.wallTapCooldown = 2.5;
+            break;
+          }
+        }
       }
     } else if (s.driftCash > 0) {
       // Pause combo grace timer decay while soaring off a stunt ramp so jump-to-drift chains work!
@@ -1104,6 +1229,7 @@ export class CarPhysics {
       jumpLandedMeters,
       jumpLandedRampId,
       trafficHit,
+      skillCombo,
     };
   }
 }

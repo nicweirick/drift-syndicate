@@ -72,6 +72,7 @@ interface DriftStyleParams {
   driftGripScale: number;
   handbrakeKickScale: number;
   carryBoost: number;
+  handbrakeScrub: number;
 }
 
 function getDriftStyleParams(style?: DriftStyle): DriftStyleParams {
@@ -83,14 +84,16 @@ function getDriftStyleParams(style?: DriftStyle): DriftStyleParams {
         driftGripScale: 1.68,
         handbrakeKickScale: 0.72,
         carryBoost: 1.0,
+        handbrakeScrub: 0.55,
       };
     case 'loose':
       return {
         comfortSlip: 1.06, // ~60.7 deg
         maxSlip: 1.34, // ~76.8 deg
-        driftGripScale: 0.72,
-        handbrakeKickScale: 1.32,
-        carryBoost: 1.45,
+        driftGripScale: 0.68,
+        handbrakeKickScale: 1.34,
+        carryBoost: 3.3,
+        handbrakeScrub: 0.08,
       };
     case 'balanced':
     default:
@@ -100,6 +103,7 @@ function getDriftStyleParams(style?: DriftStyle): DriftStyleParams {
         driftGripScale: 1.0,
         handbrakeKickScale: 1.0,
         carryBoost: 1.0,
+        handbrakeScrub: 0.55,
       };
   }
 }
@@ -486,7 +490,7 @@ export class CarPhysics {
       }
 
       if (input.handbrake && forwardSpeed > 6) {
-        forwardSpeed *= Math.exp(-0.55 * dt);
+        forwardSpeed *= Math.exp(-driftParams.handbrakeScrub * dt);
       }
 
       if (forwardSpeed > targetMaxSpeed) {
@@ -619,9 +623,11 @@ export class CarPhysics {
       // Drift momentum carry (respects Auto-Gas cruiseCap when throttleScale < 1.0)
       if (this.driftBlend > 0.35 && input.throttle && newForward > 5) {
         const carrySpeed = Math.hypot(newForward, newLateral);
-        const carryCap = targetMaxSpeed * (usingCruiseThrottle ? 0.92 : 0.86);
+        const looseMode = options?.driftStyle === 'loose';
+        const carryCap = targetMaxSpeed * (usingCruiseThrottle ? 0.96 : looseMode ? 0.94 : 0.86);
         if (carrySpeed < carryCap) {
-          newForward += Math.min(Math.abs(newLateral) * 0.38 * driftParams.carryBoost, 16.0) * dt;
+          const maxCarryStep = looseMode ? 36.0 : 16.0;
+          newForward += Math.min(Math.abs(newLateral) * 0.38 * driftParams.carryBoost, maxCarryStep) * dt;
         }
       }
 
@@ -1013,7 +1019,7 @@ export class CarPhysics {
       s.driftDuration += dt;
       s.driftComboTimer = DRIFT_GRACE_DURATION;
 
-      const angleFactor = clamp((rawAngleDeg - 8) / 38, 0.25, 1.35);
+      const angleFactor = clamp((rawAngleDeg - 8) / 38, 0.25, 1.68);
       const speedFactor = clamp(s.speed / 24, 0.35, 1.85);
 
       const cashRate = 34 * angleFactor * speedFactor * t.driftScoreMult * zoneBonus;

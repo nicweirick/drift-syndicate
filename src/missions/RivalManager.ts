@@ -262,7 +262,7 @@ export class RivalManager {
     checkpoints: MissionPoint[],
     startPoint: { x: number; z: number },
     colliders: BoxCollider[] = [],
-    launchHoldSec = 0.9
+    launchHoldSec = 0.0
   ): void {
     this.stopRace();
 
@@ -289,9 +289,9 @@ export class RivalManager {
       const spec = getCarById(profile.carId) ?? CARS[0];
       const { handle, markerMesh } = this.acquireMesh(profile, spec);
 
-      // Arrange rivals in a realistic street-race grid alongside/just ahead of start
-      const lateralSlots = profiles.length === 1 ? [5.0] : [5.0, -5.0, 0.0];
-      const forwardSlots = profiles.length === 1 ? [1.5] : [3.0, -3.5, 8.0];
+      // Clean 2x2 staggered lateral grid (±4.6u — NEVER lat=0 dead-ahead of the player!)
+      const lateralSlots = profiles.length === 1 ? [4.6] : [-4.6, 4.6, 4.6];
+      const forwardSlots = profiles.length === 1 ? [1.5] : [3.2, 3.2, -4.5];
       const lat = lateralSlots[i % lateralSlots.length];
       const fwd = forwardSlots[i % forwardSlots.length];
 
@@ -712,7 +712,8 @@ export class RivalManager {
       rubberMult = 0.87;
     }
 
-    const baseCruise = 46.5 * r.profile.skill * rubberMult;
+    const specPace = clamp(r.spec.tuning.maxSpeed * 0.78, 43, 53);
+    const baseCruise = specPace * r.profile.skill * rubberMult;
     let lateralSlide = 0;
 
     if (r.reverseTimer > 0) {

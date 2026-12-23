@@ -28,9 +28,12 @@ import {
   createSeawallTexture,
   createSidewalkTexture,
   createSoftGlowDiscTexture,
-  createTealTileTexture,
   createTerracottaRoofTexture,
   createToonMaterial,
+  createTravertineFacadeTexture,
+  createTreviInscriptionTexture,
+  createTreviWaterTexture,
+  createWaterfallTexture,
   createWindowFacadeTexture,
 } from './ToonMaterials';
 
@@ -49,13 +52,18 @@ interface PetalData {
 /**
  * Solar Riviera 3D WorldBuilder:
  * Smooth sunlit gouache / matte clay materials, terracotta barrel-tile roofs,
- * travertine flagstone plazas, Mediterranean cypress/lemon/bougainvillea flora,
- * coastal limestone boulders & turquoise coves, zero harsh black comic outlines!
+ * travertine flagstone plazas, Monumental Trevi Fountain centerpiece in Piazza Trevi,
+ * Mediterranean cypress/lemon/bougainvillea flora, coastal boulders & turquoise coves!
  */
 export class WorldBuilder {
   public readonly root: THREE.Group;
 
   private oceanTexture: THREE.CanvasTexture;
+  private treviWaterTex: THREE.CanvasTexture | null = null;
+  private waterfallTex: THREE.CanvasTexture | null = null;
+  private treviSplashMeshes: THREE.Mesh[] = [];
+  private treviUplightMat: THREE.MeshBasicMaterial | null = null;
+  private treviUplightMeshes: THREE.Mesh[] = [];
   private foamMeshes: THREE.Mesh[] = [];
   private petalMesh: THREE.InstancedMesh | null = null;
   private petals: PetalData[] = [];
@@ -74,7 +82,6 @@ export class WorldBuilder {
   private rampChevronMat: THREE.MeshBasicMaterial | null = null;
   private lighthouseBeamPivot: THREE.Group | null = null;
   private lighthouseBeamMat: THREE.MeshBasicMaterial | null = null;
-  private solsticeFinial: THREE.Object3D | null = null;
   private yachtGroup: THREE.Group | null = null;
   private towerBeaconMat: THREE.MeshBasicMaterial | null = null;
   private currentDarkness = 0;
@@ -633,57 +640,122 @@ export class WorldBuilder {
     }
     group.add(coralInst, creamInst);
 
-    // Sparkling Mediterranean Turquoise Mosaic Fountain Pool Ring (r = 18.2..24.2)
-    const tealGeo = createRadialUVRingGeometry(18.2, 24.2, 72, 10);
-    const tealMat = createToonMaterial(0xffffff, { map: createTealTileTexture() });
-    const tealRing = new THREE.Mesh(tealGeo, tealMat);
-    tealRing.position.y = 0.22;
-    tealRing.receiveShadow = true;
-    group.add(tealRing);
+    // -------------------------------------------------------------------------
+    // PIAZZA TREVI FOUNTAIN BASIN (fits cleanly inside r <= 24.1 GP curb!)
+    // -------------------------------------------------------------------------
+    const travertineRimMat = createToonMaterial(0xf3e7cf);
+    const travertineStepMat = createToonMaterial(0xe6d4b3);
+    const bollardStoneMat = createToonMaterial(0xede0c5);
 
-    // Warm cream travertine inner fountain rim (r = 17.0..18.3)
-    const rimShape = new THREE.Shape();
-    rimShape.absarc(0, 0, 18.3, 0, Math.PI * 2, false);
-    const rimHole = new THREE.Path();
-    rimHole.absarc(0, 0, 17.0, 0, Math.PI * 2, true);
-    rimShape.holes.push(rimHole);
-    const rimGeo = new THREE.ExtrudeGeometry(rimShape, {
-      depth: 0.38,
+    // Outer stepped Roman travertine parapet rim (r = 22.3..24.1, height 0.92)
+    const outerRimShape = new THREE.Shape();
+    outerRimShape.absarc(0, 0, 24.1, 0, Math.PI * 2, false);
+    const outerRimHole = new THREE.Path();
+    outerRimHole.absarc(0, 0, 22.2, 0, Math.PI * 2, true);
+    outerRimShape.holes.push(outerRimHole);
+    const outerRimGeo = new THREE.ExtrudeGeometry(outerRimShape, {
+      depth: 0.92,
       bevelEnabled: false,
-      curveSegments: 56,
+      curveSegments: 64,
     });
-    rimGeo.rotateX(Math.PI / 2);
-    const rimMesh = new THREE.Mesh(rimGeo, createToonMaterial(0xf2e6ce));
-    rimMesh.position.y = 0.38;
-    rimMesh.castShadow = true;
-    rimMesh.receiveShadow = true;
-    group.add(rimMesh);
+    outerRimGeo.rotateX(Math.PI / 2);
+    const outerRimMesh = new THREE.Mesh(outerRimGeo, travertineRimMat);
+    outerRimMesh.position.y = 0.92;
+    outerRimMesh.castShadow = true;
+    outerRimMesh.receiveShadow = true;
+    group.add(outerRimMesh);
 
-    // Warm Mediterranean garden island (r = 17.1)
-    const islandGrassTex = createGrassTexture().clone();
-    islandGrassTex.repeat.set(2.2, 2.2);
-    islandGrassTex.needsUpdate = true;
-    const islandGeo = new THREE.CylinderGeometry(17.1, 17.1, 0.32, 48);
-    const islandMesh = new THREE.Mesh(islandGeo, createToonMaterial(0xffffff, { map: islandGrassTex }));
-    islandMesh.position.y = 0.16;
-    islandMesh.receiveShadow = true;
-    group.add(islandMesh);
+    // Inner descended Roman coin-tossing step ledge (r = 20.4..22.3, height 0.56)
+    const stepShape = new THREE.Shape();
+    stepShape.absarc(0, 0, 22.35, 0, Math.PI * 2, false);
+    const stepHole = new THREE.Path();
+    stepHole.absarc(0, 0, 20.3, 0, Math.PI * 2, true);
+    stepShape.holes.push(stepHole);
+    const stepGeo = new THREE.ExtrudeGeometry(stepShape, {
+      depth: 0.56,
+      bevelEnabled: false,
+      curveSegments: 60,
+    });
+    stepGeo.rotateX(Math.PI / 2);
+    const stepMesh = new THREE.Mesh(stepGeo, travertineStepMat);
+    stepMesh.position.y = 0.56;
+    stepMesh.receiveShadow = true;
+    group.add(stepMesh);
 
-    // Sculpted marble Solstice Fountain outer basin
-    const baseGeo = new THREE.CylinderGeometry(4.2, 4.7, 0.85, 16);
-    const baseMesh = new THREE.Mesh(baseGeo, createToonMaterial(0xf5ead5));
-    baseMesh.position.y = 0.72;
-    baseMesh.castShadow = true;
-    baseMesh.receiveShadow = true;
-    group.add(baseMesh);
+    // 24 classic short Roman travertine bollards crowning the fountain parapet rim!
+    const bolGeo = new THREE.CylinderGeometry(0.32, 0.42, 0.95, 10);
+    const bolCapGeo = new THREE.SphereGeometry(0.34, 8, 6);
+    const bolCount = 24;
+    const bolInst = new THREE.InstancedMesh(bolGeo, bollardStoneMat, bolCount);
+    const bolCapInst = new THREE.InstancedMesh(bolCapGeo, travertineRimMat, bolCount);
+    bolInst.castShadow = true;
+    bolInst.receiveShadow = true;
+    for (let i = 0; i < bolCount; i++) {
+      const a = (i / bolCount) * Math.PI * 2;
+      const bx = Math.cos(a) * 23.15;
+      const bz = Math.sin(a) * 23.15;
+      this.dummyObj.position.set(bx, 1.38, bz);
+      this.dummyObj.rotation.set(0, 0, 0);
+      this.dummyObj.scale.set(1, 1, 1);
+      this.dummyObj.updateMatrix();
+      bolInst.setMatrixAt(i, this.dummyObj.matrix);
 
-    const waterDiskGeo = new THREE.CylinderGeometry(3.6, 3.6, 0.2, 18);
-    const waterDisk = new THREE.Mesh(
-      waterDiskGeo,
-      createToonMaterial(0x4bcad2, { emissive: 0x36b8c4, emissiveIntensity: 0.25 }),
-    );
-    waterDisk.position.y = 1.12;
-    group.add(waterDisk);
+      this.dummyObj.position.set(bx, 1.88, bz);
+      this.dummyObj.updateMatrix();
+      bolCapInst.setMatrixAt(i, this.dummyObj.matrix);
+    }
+    group.add(bolInst, bolCapInst);
+
+    // Shallow marble basin floor (r = 20.5)
+    const basinFloorGeo = new THREE.CylinderGeometry(20.5, 20.5, 0.25, 56);
+    const basinFloor = new THREE.Mesh(basinFloorGeo, createToonMaterial(0x88d4d9));
+    basinFloor.position.y = 0.14;
+    basinFloor.receiveShadow = true;
+    group.add(basinFloor);
+
+    // 90 glinting golden wishing coins scattered on the shallow southern turquoise basin floor!
+    const coinCount = 90;
+    const coinGeo = new THREE.CylinderGeometry(0.24, 0.24, 0.06, 8);
+    const coinMat = createGlossyRivieraMaterial(0xffd24a, {
+      roughness: 0.2,
+      metalness: 0.75,
+      emissive: 0xe6a825,
+      emissiveIntensity: 0.35,
+    });
+    this.nightAccentMats.push({ mat: coinMat, dayIntensity: 0.3, nightIntensity: 1.1 });
+    const coinInst = new THREE.InstancedMesh(coinGeo, coinMat, coinCount);
+    for (let i = 0; i < coinCount; i++) {
+      // Spread across the wide open southern & lateral basin floor (z > -2)
+      const a = 0.08 + ((i * 2.39996) % (Math.PI - 0.16));
+      const r = 4.5 + ((i * 7.31) % 14.5);
+      this.dummyObj.position.set(Math.cos(a) * r, 0.3, Math.sin(a) * r);
+      this.dummyObj.rotation.set(0, i * 0.7, 0);
+      this.dummyObj.scale.setScalar(0.85 + (i % 3) * 0.2);
+      this.dummyObj.updateMatrix();
+      coinInst.setMatrixAt(i, this.dummyObj.matrix);
+    }
+    group.add(coinInst);
+
+    // Brilliant shimmering turquoise Trevi reflecting pool surface!
+    const treviWater = createTreviWaterTexture().clone();
+    treviWater.repeat.set(2.4, 2.4);
+    treviWater.needsUpdate = true;
+    this.treviWaterTex = treviWater;
+
+    const poolMat = createToonMaterial(0xffffff, {
+      map: treviWater,
+      emissive: 0x26b5c2,
+      emissiveIntensity: 0.22,
+      transparent: true,
+      opacity: 0.84,
+    });
+    this.nightAccentMats.push({ mat: poolMat, dayIntensity: 0.2, nightIntensity: 0.85 });
+    const poolGeo = new THREE.CircleGeometry(20.45, 56);
+    poolGeo.rotateX(-Math.PI / 2);
+    const poolMesh = new THREE.Mesh(poolGeo, poolMat);
+    poolMesh.position.y = 0.44;
+    poolMesh.receiveShadow = true;
+    group.add(poolMesh);
   }
 
   // ---------------------------------------------------------------------------
@@ -1448,6 +1520,81 @@ export class WorldBuilder {
       canopy.position.set(ux, baseY + 3.05, uz);
       canopy.castShadow = true;
       this.root.add(canopy);
+
+      // Add sunlit espresso café table & twin bistro chairs beneath Piazza Trevi sidewalk parasols!
+      if (baseY > 0.1) {
+        const tableTop = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.95, 0.95, 0.12, 10),
+          createToonMaterial(0xf7eedc),
+        );
+        tableTop.position.set(ux, baseY + 1.05, uz);
+        tableTop.castShadow = true;
+        this.root.add(tableTop);
+
+        const chairGeo = new THREE.CylinderGeometry(0.32, 0.3, 0.65, 8);
+        const chairMat = createToonMaterial(0x6e4e35);
+        for (const cxOff of [-1.2, 1.2]) {
+          const ch = new THREE.Mesh(chairGeo, chairMat);
+          ch.position.set(ux + cxOff, baseY + 0.34, uz + 0.35);
+          ch.castShadow = true;
+          this.root.add(ch);
+        }
+      }
+    }
+
+    // Decorative vintage Italian scooters (Vespa-style!) parked on Piazza Trevi outer sidewalks!
+    const rcx = HERO_ROUNDABOUT.x;
+    const rcz = HERO_ROUNDABOUT.z;
+    const scooterSpecs: Array<{ x: number; z: number; rotY: number; color: number }> = [
+      { x: rcx - 50, z: rcz + 48, rotY: 0.7, color: 0x45b8a8 }, // Mediterranean Mint
+      { x: rcx - 47, z: rcz + 51, rotY: 0.55, color: 0xd9534f }, // Italian Coral Red
+      { x: rcx + 49, z: rcz + 49, rotY: -0.8, color: 0xf2c24f }, // Lemon Gelato
+      { x: rcx + 51, z: rcz - 47, rotY: -2.2, color: 0x2463a8 }, // Riviera Cobalt
+      { x: 52, z: -201.5, rotY: 1.4, color: 0xf7eedc }, // Cream Café Vespa
+      { x: 88, z: -158.5, rotY: -1.6, color: 0xd9534f }, // Coral Café Vespa
+    ];
+    const seatMat = createToonMaterial(0x5a3d2b);
+    const wheelMat = createToonMaterial(0x2e2824);
+    const chromeMat = createGlossyRivieraMaterial(0xf0ece2, { roughness: 0.22, metalness: 0.65 });
+
+    for (const sc of scooterSpecs) {
+      const sg = new THREE.Group();
+      sg.position.set(sc.x, 0.3, sc.z);
+      sg.rotation.y = sc.rotY;
+      this.root.add(sg);
+
+      const paintMat = createGlossyRivieraMaterial(sc.color, { roughness: 0.28, metalness: 0.2 });
+      // Rounded scooter rear cowling + foot deck + front leg shield
+      const rear = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.52, 0.95), paintMat);
+      rear.position.set(0, 0.54, -0.35);
+      rear.castShadow = true;
+      sg.add(rear);
+
+      const deck = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.14, 0.72), paintMat);
+      deck.position.set(0, 0.3, 0.22);
+      sg.add(deck);
+
+      const shield = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.85, 0.22), paintMat);
+      shield.position.set(0, 0.76, 0.62);
+      shield.rotation.x = -0.22;
+      shield.castShadow = true;
+      sg.add(shield);
+
+      const seat = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.16, 0.68), seatMat);
+      seat.position.set(0, 0.86, -0.32);
+      sg.add(seat);
+
+      const handle = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.1, 0.12), chromeMat);
+      handle.position.set(0, 1.24, 0.54);
+      sg.add(handle);
+
+      const wGeo = new THREE.CylinderGeometry(0.24, 0.24, 0.14, 10);
+      wGeo.rotateZ(Math.PI * 0.5);
+      for (const wz of [-0.55, 0.62]) {
+        const w = new THREE.Mesh(wGeo, wheelMat);
+        w.position.set(0, 0.24, wz);
+        sg.add(w);
+      }
     }
   }
 
@@ -1578,7 +1725,7 @@ export class WorldBuilder {
   private buildLandmarks(): void {
     this.buildGrandHotelCampanile();
     this.buildTriumphalArch();
-    this.buildSolsticeFountain();
+    this.buildTreviFountain();
     this.buildRivieraLighthouseAndPergola();
     this.buildRivieraYachtCoaster();
   }
@@ -1800,71 +1947,411 @@ export class WorldBuilder {
   }
 
   /**
-   * Piazza del Sole Landmark #2: Sparkling Cream Marble & Turquoise Solstice Fountain
-   * at exact center (180, -180) of the Hero Roundabout!
+   * Piazza Trevi Centerpiece: Monumental Roman Baroque TREVI FOUNTAIN at (180, -180)!
+   * Fits cleanly inside innerR = 26 (all structures strictly inside r <= 21.5):
+   * - Grand Baroque Travertine Palazzo Poli Facade facing +Z (sunlit + camera-facing!)
+   * - Tall Central Triumphal Arch Niche + 2 Flanking Side Niches w/ Marble Statues
+   * - 4 Monumental Fluted Corinthian Columns + Entablature + Balustrade + "FONTANA DI TREVI" Attic + Papal Crest
+   * - Sculpted Marble Oceanus in Shell-Chariot + Flanked Rearing Marble Sea-Horses & Tritons
+   * - Multi-level Rough-Hewn Travertine Rock Shelves + 5 Animated Scrolling Turquoise-White Waterfalls & Splash Rings
+   * - Warm Golden Architectural Night Uplighting!
    */
-  private buildSolsticeFountain(): void {
+  private buildTreviFountain(): void {
     const ks = LANDMARK_SPOTS.koiSpire;
     const g = new THREE.Group();
-    g.position.set(ks.x, 1.15, ks.z);
+    g.position.set(ks.x, 0.28, ks.z);
     this.root.add(g);
 
-    const marbleMat = createToonMaterial(0xf7eedc);
-    const waterGlowMat = createToonMaterial(0x52d4dc, {
-      emissive: 0x36c2cf,
-      emissiveIntensity: 0.42,
+    const travTex = createTravertineFacadeTexture();
+    travTex.repeat.set(3, 2);
+    const travWallMat = createToonMaterial(0xffffff, {
+      map: travTex,
+      emissive: 0xffcc7a,
+      emissiveIntensity: 0.04,
     });
-    const goldMat = createGlossyRivieraMaterial(0xf2ba38, {
+    const travTrimMat = createToonMaterial(0xf6ecd8, {
+      emissive: 0xffd280,
+      emissiveIntensity: 0.05,
+    });
+    const nicheRecessMat = createToonMaterial(0xcab696, {
+      emissive: 0xffc66e,
+      emissiveIntensity: 0.06,
+    });
+    const cliffRockLightMat = createToonMaterial(0xe5d3b3);
+    const cliffRockWarmMat = createToonMaterial(0xd4be98);
+    const carraraMarbleMat = createGlossyRivieraMaterial(0xfbf7ee, {
+      roughness: 0.34,
+      metalness: 0.06,
+      emissive: 0xffe4aa,
+      emissiveIntensity: 0.08,
+    });
+    const goldMat = createGlossyRivieraMaterial(0xf0ba3c, {
       roughness: 0.22,
-      metalness: 0.7,
+      metalness: 0.72,
       emissive: 0xe6a022,
-      emissiveIntensity: 0.35,
+      emissiveIntensity: 0.25,
     });
+
+    // Warm golden Baroque uplighting boost at Sunset & Night!
     this.nightAccentMats.push(
-      { mat: waterGlowMat, dayIntensity: 0.35, nightIntensity: 1.5 },
-      { mat: goldMat, dayIntensity: 0.25, nightIntensity: 1.25 },
+      { mat: travWallMat, dayIntensity: 0.02, nightIntensity: 0.28 },
+      { mat: travTrimMat, dayIntensity: 0.03, nightIntensity: 0.32 },
+      { mat: nicheRecessMat, dayIntensity: 0.04, nightIntensity: 0.48 },
+      { mat: carraraMarbleMat, dayIntensity: 0.06, nightIntensity: 0.45 },
+      { mat: goldMat, dayIntensity: 0.22, nightIntensity: 1.15 },
     );
 
-    // Sculpted 3-tier cream marble fountain bowls
-    const ped1 = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.6, 2.0, 14), marbleMat);
-    ped1.position.y = 1.0;
-    ped1.castShadow = true;
-    g.add(ped1);
+    // -------------------------------------------------------------------------
+    // 1. GRAND BAROQUE PALAZZO POLI FACADE (z = -12.8..-7.0, x = -15.4..+15.4)
+    // -------------------------------------------------------------------------
+    const wallZ = -9.8;
 
-    const bowl1 = new THREE.Mesh(new THREE.CylinderGeometry(3.1, 1.4, 0.75, 16), marbleMat);
-    bowl1.position.y = 2.25;
-    bowl1.castShadow = true;
-    g.add(bowl1);
+    // Solid travertine main Palazzo backing mass
+    const backMass = new THREE.Mesh(new THREE.BoxGeometry(30.6, 14.4, 5.2), travWallMat);
+    backMass.position.set(0, 7.2, wallZ - 0.8);
+    backMass.castShadow = true;
+    backMass.receiveShadow = true;
+    g.add(backMass);
 
-    const pool1 = new THREE.Mesh(new THREE.CylinderGeometry(2.75, 2.75, 0.16, 16), waterGlowMat);
-    pool1.position.y = 2.65;
-    g.add(pool1);
+    // Flanking architectural wing piers framing the central Triumphal Arch (left & right of x = ±4.2)
+    for (const side of [-1, 1]) {
+      const wing = new THREE.Mesh(new THREE.BoxGeometry(10.8, 14.2, 2.2), travWallMat);
+      wing.position.set(side * 9.8, 7.1, wallZ + 2.0);
+      wing.castShadow = true;
+      wing.receiveShadow = true;
+      g.add(wing);
 
-    const ped2 = new THREE.Mesh(new THREE.CylinderGeometry(0.65, 0.95, 2.2, 12), marbleMat);
-    ped2.position.y = 3.7;
-    ped2.castShadow = true;
-    g.add(ped2);
+      // Side Niche darkened recess + sculpted arched hood + Allegorical Marble Statue (Abundance / Salubrity!)
+      const sideNiche = new THREE.Mesh(new THREE.BoxGeometry(3.4, 6.4, 0.7), nicheRecessMat);
+      sideNiche.position.set(side * 9.5, 6.6, wallZ + 2.85);
+      g.add(sideNiche);
 
-    const bowl2 = new THREE.Mesh(new THREE.CylinderGeometry(1.9, 0.85, 0.6, 14), marbleMat);
-    bowl2.position.y = 4.9;
-    bowl2.castShadow = true;
-    g.add(bowl2);
+      const sideArch = new THREE.Mesh(
+        new THREE.TorusGeometry(1.75, 0.32, 8, 16, Math.PI),
+        travTrimMat,
+      );
+      sideArch.position.set(side * 9.5, 9.7, wallZ + 3.15);
+      g.add(sideArch);
 
-    // Sparkling vertical water jet plume
-    const plume = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.62, 3.2, 10), waterGlowMat);
-    plume.position.y = 6.3;
-    g.add(plume);
+      // Pedestal + Carrara Marble Statue inside each side niche
+      const statPed = new THREE.Mesh(new THREE.BoxGeometry(1.8, 1.4, 1.4), travTrimMat);
+      statPed.position.set(side * 9.5, 3.8, wallZ + 3.15);
+      g.add(statPed);
 
-    // Rotating Golden Solstice Sunburst Finial!
-    const finialGroup = new THREE.Group();
-    finialGroup.position.y = 8.1;
-    const sunCore = new THREE.Mesh(new THREE.OctahedronGeometry(0.95, 1), goldMat);
-    sunCore.castShadow = true;
-    finialGroup.add(sunCore);
-    const sunRing = new THREE.Mesh(new THREE.TorusGeometry(1.45, 0.14, 8, 18), goldMat);
-    finialGroup.add(sunRing);
-    g.add(finialGroup);
-    this.solsticeFinial = finialGroup;
+      const statBody = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.62, 3.0, 10), carraraMarbleMat);
+      statBody.position.set(side * 9.5, 6.0, wallZ + 3.25);
+      statBody.castShadow = true;
+      g.add(statBody);
+
+      const statHead = new THREE.Mesh(new THREE.SphereGeometry(0.42, 10, 8), carraraMarbleMat);
+      statHead.position.set(side * 9.5, 7.85, wallZ + 3.25);
+      g.add(statHead);
+
+      // Upper sculpted bas-relief panel frame above each side niche
+      const relief = new THREE.Mesh(new THREE.BoxGeometry(3.8, 2.1, 0.4), travTrimMat);
+      relief.position.set(side * 9.5, 12.2, wallZ + 3.2);
+      g.add(relief);
+    }
+
+    // Tall Central Triumphal Arch Coffered Niche Recess (x = -4.0..+4.0, y = 2.8..13.2)
+    const archBack = new THREE.Mesh(new THREE.BoxGeometry(7.8, 10.6, 1.4), nicheRecessMat);
+    archBack.position.set(0, 7.8, wallZ + 1.5);
+    g.add(archBack);
+
+    const centralArchRing = new THREE.Mesh(
+      new THREE.TorusGeometry(3.85, 0.56, 10, 24, Math.PI),
+      travTrimMat,
+    );
+    centralArchRing.position.set(0, 9.7, wallZ + 3.0);
+    centralArchRing.castShadow = true;
+    g.add(centralArchRing);
+
+    // Semicircular vaulted shell dome crowning the central niche
+    const vaultDome = new THREE.Mesh(
+      new THREE.SphereGeometry(3.6, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.5),
+      nicheRecessMat,
+    );
+    vaultDome.position.set(0, 9.6, wallZ + 2.2);
+    vaultDome.scale.set(1.0, 0.95, 0.55);
+    g.add(vaultDome);
+
+    // 4 MONUMENTAL FLUTED CORINTHIAN COLUMNS framing the central arch & side wings!
+    const colXs = [-13.4, -4.6, 4.6, 13.4];
+    const colPedGeo = new THREE.BoxGeometry(2.3, 3.2, 2.3);
+    const colShaftGeo = new THREE.CylinderGeometry(0.72, 0.86, 10.2, 14);
+    const colCapGeo = new THREE.CylinderGeometry(1.18, 0.78, 1.1, 10);
+    for (const cx of colXs) {
+      const ped = new THREE.Mesh(colPedGeo, travTrimMat);
+      ped.position.set(cx, 1.6, wallZ + 3.35);
+      ped.castShadow = true;
+      g.add(ped);
+
+      const shaft = new THREE.Mesh(colShaftGeo, travTrimMat);
+      shaft.position.set(cx, 8.2, wallZ + 3.35);
+      shaft.castShadow = true;
+      g.add(shaft);
+
+      const cap = new THREE.Mesh(colCapGeo, goldMat);
+      cap.position.set(cx, 13.6, wallZ + 3.35);
+      g.add(cap);
+    }
+
+    // Grand Projecting Baroque Entablature Cornice (y = 14.1..15.3)
+    const entablature = new THREE.Mesh(new THREE.BoxGeometry(32.2, 1.15, 7.6), travTrimMat);
+    entablature.position.set(0, 14.65, wallZ + 0.6);
+    entablature.castShadow = true;
+    g.add(entablature);
+
+    const upperCornice = new THREE.Mesh(new THREE.BoxGeometry(33.2, 0.55, 8.4), travTrimMat);
+    upperCornice.position.set(0, 15.4, wallZ + 0.7);
+    g.add(upperCornice);
+
+    // Classical Rooftop Attic + "FONTANA DI TREVI" Roman Carved Tablet + Sculpted Pediment & Papal Crest!
+    const atticBox = new THREE.Mesh(new THREE.BoxGeometry(14.5, 3.4, 5.2), travWallMat);
+    atticBox.position.set(0, 17.2, wallZ + 0.5);
+    atticBox.castShadow = true;
+    g.add(atticBox);
+
+    const tabletMat = createToonMaterial(0xffffff, {
+      map: createTreviInscriptionTexture(),
+      emissive: 0xffd584,
+      emissiveIntensity: 0.08,
+    });
+    this.nightAccentMats.push({ mat: tabletMat, dayIntensity: 0.05, nightIntensity: 0.48 });
+    const tablet = new THREE.Mesh(new THREE.PlaneGeometry(11.6, 2.7), tabletMat);
+    tablet.position.set(0, 17.25, wallZ + 3.16);
+    g.add(tablet);
+
+    // Sculpted Roman Coat-of-Arms Crest + Crowning Pediment Medallion (y = 19.0..21.2)
+    const crestBacking = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 2.5, 1.2, 14), travTrimMat);
+    crestBacking.rotation.x = Math.PI * 0.5;
+    crestBacking.position.set(0, 19.8, wallZ + 2.4);
+    crestBacking.castShadow = true;
+    g.add(crestBacking);
+
+    const crestGold = new THREE.Mesh(new THREE.CylinderGeometry(1.45, 1.45, 1.35, 16), goldMat);
+    crestGold.rotation.x = Math.PI * 0.5;
+    crestGold.position.set(0, 19.8, wallZ + 2.48);
+    g.add(crestGold);
+
+    // Rooftop Stone Balustrade & 4 Standing Classical Cornice Statues (Four Seasons!)
+    for (const side of [-1, 1]) {
+      const bal = new THREE.Mesh(new THREE.BoxGeometry(8.2, 1.2, 1.0), travTrimMat);
+      bal.position.set(side * 11.4, 16.25, wallZ + 3.2);
+      g.add(bal);
+    }
+    for (const sx of [-13.4, -7.8, 7.8, 13.4]) {
+      const sBase = new THREE.Mesh(new THREE.BoxGeometry(1.4, 1.0, 1.4), travTrimMat);
+      sBase.position.set(sx, 16.1, wallZ + 3.35);
+      g.add(sBase);
+
+      const statue = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.5, 2.3, 9), carraraMarbleMat);
+      statue.position.set(sx, 17.7, wallZ + 3.35);
+      statue.castShadow = true;
+      g.add(statue);
+
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.34, 8, 6), carraraMarbleMat);
+      head.position.set(sx, 19.1, wallZ + 3.35);
+      g.add(head);
+    }
+
+    // -------------------------------------------------------------------------
+    // 2. OCEANUS (NEPTUNE) IN SHELL-CHARIOT + FLANKING TRITONS & SEA-HORSES!
+    // -------------------------------------------------------------------------
+    // Sculpted Fluted Marble Shell-Chariot directly beneath the Triumphal Arch
+    const shellChariot = new THREE.Mesh(
+      new THREE.CylinderGeometry(2.8, 1.6, 1.4, 14, 1, false, -Math.PI * 0.5, Math.PI),
+      carraraMarbleMat,
+    );
+    shellChariot.position.set(0, 4.1, wallZ + 4.4);
+    shellChariot.castShadow = true;
+    g.add(shellChariot);
+
+    // Oceanus Hero Marble Statue standing tall on his Shell-Chariot!
+    const oceanusPed = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 1.4, 1.6, 10), travTrimMat);
+    oceanusPed.position.set(0, 4.9, wallZ + 4.3);
+    g.add(oceanusPed);
+
+    const oceanusTorso = new THREE.Mesh(new THREE.CylinderGeometry(0.72, 0.92, 2.9, 10), carraraMarbleMat);
+    oceanusTorso.position.set(0, 7.0, wallZ + 4.3);
+    oceanusTorso.castShadow = true;
+    g.add(oceanusTorso);
+
+    const oceanusMantle = new THREE.Mesh(new THREE.ConeGeometry(1.15, 2.2, 9), carraraMarbleMat);
+    oceanusMantle.position.set(-0.35, 6.4, wallZ + 4.0);
+    oceanusMantle.rotation.z = 0.25;
+    g.add(oceanusMantle);
+
+    const oceanusHead = new THREE.Mesh(new THREE.SphereGeometry(0.56, 10, 8), carraraMarbleMat);
+    oceanusHead.position.set(0, 8.9, wallZ + 4.35);
+    g.add(oceanusHead);
+
+    // Golden Trident raised beside Oceanus!
+    const tridentStaff = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 4.2, 6), goldMat);
+    tridentStaff.position.set(1.15, 7.8, wallZ + 4.55);
+    tridentStaff.rotation.z = -0.18;
+    g.add(tridentStaff);
+
+    const tridentCrown = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.22, 0.14), goldMat);
+    tridentCrown.position.set(1.48, 9.7, wallZ + 4.55);
+    tridentCrown.rotation.z = -0.18;
+    g.add(tridentCrown);
+
+    // Left & Right Sculpted Marble Tritons + Rearing & Striding Sea-Horses!
+    for (const side of [-1, 1]) {
+      const hx = side * 5.8;
+      const hz = wallZ + 6.9;
+      const rearing = side === -1;
+
+      const horseGroup = new THREE.Group();
+      horseGroup.position.set(hx, rearing ? 3.5 : 3.0, hz);
+      horseGroup.rotation.y = side * 0.36;
+      g.add(horseGroup);
+
+      // Sea-horse arched barrel body
+      const body = new THREE.Mesh(new THREE.CylinderGeometry(0.72, 0.85, 2.8, 10), carraraMarbleMat);
+      body.rotation.x = rearing ? Math.PI * 0.32 : Math.PI * 0.48;
+      body.castShadow = true;
+      horseGroup.add(body);
+
+      // Arched neck & horse head
+      const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.62, 1.85, 9), carraraMarbleMat);
+      neck.position.set(0, rearing ? 1.55 : 1.05, 1.1);
+      neck.rotation.x = rearing ? -0.3 : 0.12;
+      neck.castShadow = true;
+      horseGroup.add(neck);
+
+      const muzzle = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.65, 1.25), carraraMarbleMat);
+      muzzle.position.set(0, rearing ? 2.25 : 1.75, 1.55);
+      muzzle.rotation.x = 0.28;
+      horseGroup.add(muzzle);
+
+      // Triton figure guiding the sea-horse beside it
+      const triton = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.55, 2.3, 8), carraraMarbleMat);
+      triton.position.set(-side * 1.55, 0.4, 0.4);
+      triton.castShadow = true;
+      horseGroup.add(triton);
+
+      const tritonHead = new THREE.Mesh(new THREE.SphereGeometry(0.36, 8, 6), carraraMarbleMat);
+      tritonHead.position.set(-side * 1.55, 1.8, 0.45);
+      horseGroup.add(tritonHead);
+    }
+
+    // -------------------------------------------------------------------------
+    // 3. ROUGH-HEWN TRAVERTINE CLIFF SHELVES & 5 ANIMATED WATERFALLS!
+    // -------------------------------------------------------------------------
+    const rockGeo = new THREE.DodecahedronGeometry(1, 1);
+    const rockShelves: Array<[number, number, number, number, number, number]> = [
+      // [x, y, z, scaleX, scaleY, scaleZ] — terraced rock reef spilling into the pool!
+      [0, 1.8, wallZ + 4.8, 4.4, 2.1, 3.0],
+      [-5.5, 1.6, wallZ + 5.6, 3.8, 1.9, 3.2],
+      [5.5, 1.6, wallZ + 5.6, 3.8, 1.9, 3.2],
+      [-10.4, 1.7, wallZ + 5.0, 3.6, 2.0, 3.1],
+      [10.4, 1.7, wallZ + 5.0, 3.6, 2.0, 3.1],
+      [-13.8, 1.3, wallZ + 6.4, 2.8, 1.4, 2.6],
+      [13.8, 1.3, wallZ + 6.4, 2.8, 1.4, 2.6],
+      // Lower cascading rock ledges stepping out toward +Z reflecting pool!
+      [0, 1.0, wallZ + 8.0, 3.8, 1.2, 2.4],
+      [-4.2, 0.9, wallZ + 8.6, 3.0, 1.1, 2.2],
+      [4.2, 0.9, wallZ + 8.6, 3.0, 1.1, 2.2],
+      [-8.6, 0.95, wallZ + 7.8, 3.2, 1.2, 2.5],
+      [8.6, 0.95, wallZ + 7.8, 3.2, 1.2, 2.5],
+      [-12.2, 0.85, wallZ + 8.4, 2.5, 1.0, 2.2],
+      [12.2, 0.85, wallZ + 8.4, 2.5, 1.0, 2.2],
+      [-2.1, 0.65, wallZ + 10.2, 2.2, 0.8, 1.8],
+      [2.1, 0.65, wallZ + 10.2, 2.2, 0.8, 1.8],
+      [-6.8, 0.65, wallZ + 10.0, 2.4, 0.8, 1.9],
+      [6.8, 0.65, wallZ + 10.0, 2.4, 0.8, 1.9],
+    ];
+
+    for (let i = 0; i < rockShelves.length; i++) {
+      const [rx, ry, rz, sx, sy, sz] = rockShelves[i];
+      const rock = new THREE.Mesh(rockGeo, i % 2 === 0 ? cliffRockLightMat : cliffRockWarmMat);
+      rock.position.set(rx, ry, rz);
+      rock.scale.set(sx, sy, sz);
+      rock.rotation.set(i * 0.4, i * 0.9, i * 0.25);
+      rock.castShadow = true;
+      rock.receiveShadow = true;
+      g.add(rock);
+    }
+
+    // 5 Animated Scrolling Turquoise-White Waterfall Cascades + Pulsing Foaming Splash Rings!
+    const wfTex = createWaterfallTexture().clone();
+    wfTex.repeat.set(1, 2);
+    wfTex.needsUpdate = true;
+    this.waterfallTex = wfTex;
+
+    const wfMat = new THREE.MeshBasicMaterial({
+      map: wfTex,
+      transparent: true,
+      opacity: 0.9,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+
+    const splashMat = new THREE.MeshBasicMaterial({
+      color: 0xf4ffff,
+      transparent: true,
+      opacity: 0.72,
+      depthWrite: false,
+    });
+    const splashGeo = new THREE.RingGeometry(0.65, 2.25, 18);
+    splashGeo.rotateX(-Math.PI / 2);
+
+    const cascades: Array<{ x: number; y: number; z: number; w: number; h: number; tilt: number }> = [
+      { x: 0, y: 2.35, z: wallZ + 8.3, w: 3.4, h: 4.1, tilt: -0.58 },
+      { x: -4.4, y: 1.95, z: wallZ + 9.2, w: 2.4, h: 3.3, tilt: -0.52 },
+      { x: 4.4, y: 1.95, z: wallZ + 9.2, w: 2.4, h: 3.3, tilt: -0.52 },
+      { x: -9.4, y: 1.85, z: wallZ + 8.6, w: 2.6, h: 3.2, tilt: -0.54 },
+      { x: 9.4, y: 1.85, z: wallZ + 8.6, w: 2.6, h: 3.2, tilt: -0.54 },
+    ];
+
+    for (let i = 0; i < cascades.length; i++) {
+      const c = cascades[i];
+      const sheetGeo = new THREE.PlaneGeometry(c.w, c.h);
+      const sheet = new THREE.Mesh(sheetGeo, wfMat);
+      sheet.position.set(c.x, c.y, c.z);
+      sheet.rotation.x = c.tilt;
+      sheet.renderOrder = 3;
+      g.add(sheet);
+
+      // Animated foaming splash ring where the waterfall meets the reflecting pool!
+      const splash = new THREE.Mesh(splashGeo, splashMat);
+      splash.position.set(c.x, 0.24, c.z + 1.85);
+      splash.userData.phase = i * 1.3;
+      splash.renderOrder = 3;
+      g.add(splash);
+      this.treviSplashMeshes.push(splash);
+    }
+
+    // -------------------------------------------------------------------------
+    // 4. WARM GOLDEN ARCHITECTURAL NIGHT UPLIGHTS (Zero PointLight Cost!)
+    // -------------------------------------------------------------------------
+    const uplightMat = new THREE.MeshBasicMaterial({
+      map: createSoftGlowDiscTexture(),
+      color: 0xffd57a,
+      transparent: true,
+      opacity: 0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    this.treviUplightMat = uplightMat;
+
+    // Glowing golden washes ascending the central Triumphal Arch & flanking niches at night
+    const washSpecs: Array<[number, number, number, number, number]> = [
+      [0, 8.2, wallZ + 3.45, 9.5, 11.5],
+      [-9.5, 7.2, wallZ + 3.45, 5.5, 8.5],
+      [9.5, 7.2, wallZ + 3.45, 5.5, 8.5],
+    ];
+    for (const [ux, uy, uz, uw, uh] of washSpecs) {
+      const wash = new THREE.Mesh(new THREE.PlaneGeometry(uw, uh), uplightMat);
+      wash.position.set(ux, uy, uz);
+      wash.visible = false;
+      wash.renderOrder = 2;
+      g.add(wash);
+      this.treviUplightMeshes.push(wash);
+    }
   }
 
   /**
@@ -1893,7 +2380,6 @@ export class WorldBuilder {
     base.receiveShadow = true;
     g.add(base);
 
-    // 6 alternating warm cream & coral-terracotta tapered drums
     const segs = 6;
     const segH = 3.7;
     for (let i = 0; i < segs; i++) {
@@ -1923,7 +2409,6 @@ export class WorldBuilder {
     dome.castShadow = true;
     g.add(dome);
 
-    // Sweeping warm golden translucent lighthouse beacon beam
     const beamPivot = new THREE.Group();
     beamPivot.position.set(0, 26.8, 0);
     g.add(beamPivot);
@@ -1953,7 +2438,6 @@ export class WorldBuilder {
     beamB.rotation.x = 0.24;
     beamPivot.add(beamB);
 
-    // Wooden Riviera Boardwalk Pergola Arch draped with Magenta Bougainvillea at (-180, 284)!
     const ba = LANDMARK_SPOTS.boardwalkArch;
     const archG = new THREE.Group();
     archG.position.set(ba.x, 0, ba.z);
@@ -1975,13 +2459,11 @@ export class WorldBuilder {
       archG.add(post);
     }
 
-    // Timber pergola cross-beams overhead
     const mainBeam = new THREE.Mesh(new THREE.BoxGeometry(ba.halfSpanX * 2 + 3.2, 0.72, 1.8), cedarMat);
     mainBeam.position.set(0, 9.1, 0);
     mainBeam.castShadow = true;
     archG.add(mainBeam);
 
-    // Bougainvillea blossoms & glowing café string bulbs across pergola!
     const blossomGeo = new THREE.IcosahedronGeometry(1.15, 1);
     const stringBulbGeo = new THREE.SphereGeometry(0.28, 8, 6);
     for (let x = -7.2; x <= 7.2; x += 2.4) {
@@ -2019,20 +2501,17 @@ export class WorldBuilder {
     });
     this.nightAccentMats.push({ mat: glassMat, dayIntensity: 0.2, nightIntensity: 1.5 });
 
-    // Lower Riviera navy waterline hull
     const lowerHull = new THREE.Mesh(new THREE.BoxGeometry(cs.width - 2, 3.0, cs.length - 20), navyStripeMat);
     lowerHull.position.y = 0.7;
     lowerHull.castShadow = true;
     ship.add(lowerHull);
 
-    // Sleek glossy ivory upper yacht/coaster hull
     const upperHull = new THREE.Mesh(new THREE.BoxGeometry(cs.width, 4.8, cs.length - 18), ivoryHullMat);
     upperHull.position.y = 4.3;
     upperHull.castShadow = true;
     upperHull.receiveShadow = true;
     ship.add(upperHull);
 
-    // Pointed graceful yacht bow prow (-Z north end)
     const bowGeo = new THREE.CylinderGeometry(1.2, cs.width * 0.54, 24, 6);
     bowGeo.rotateY(Math.PI * 0.25);
     bowGeo.rotateX(-Math.PI * 0.5);
@@ -2042,13 +2521,11 @@ export class WorldBuilder {
     bow.castShadow = true;
     ship.add(bow);
 
-    // Golden teak wood main deck
     const deck = new THREE.Mesh(new THREE.BoxGeometry(cs.width - 2.2, 0.5, cs.length - 22), teakDeckMat);
     deck.position.y = 6.9;
     deck.receiveShadow = true;
     ship.add(deck);
 
-    // Warm Mediterranean cargo crates neatly stacked on the forward coaster deck
     const cargoColors = ['#c9563c', '#e6b245', '#2e8d9c', '#346496'];
     const cargoMats = cargoColors.map((hex, idx) =>
       createToonMaterial(0xffffff, { map: createContainerTexture(hex, `RIV-${idx + 1}`) }),
@@ -2068,7 +2545,6 @@ export class WorldBuilder {
       }
     }
 
-    // Tiered Luxury Riviera Yacht Saloon & Bridge Superstructure (+Z aft!)
     const saloon1 = new THREE.Mesh(new THREE.BoxGeometry(25, 7.2, 34), ivoryHullMat);
     saloon1.position.set(0, 10.6, 28);
     saloon1.castShadow = true;
@@ -2087,7 +2563,6 @@ export class WorldBuilder {
     bridgeWin2.position.set(0, 17.2, 30);
     ship.add(bridgeWin2);
 
-    // Graceful Riviera navy & gold yacht funnel + mast
     const funnel = new THREE.Mesh(new THREE.CylinderGeometry(2.4, 3.2, 6.5, 12), navyStripeMat);
     funnel.position.set(0, 22.2, 36);
     funnel.castShadow = true;
@@ -2130,6 +2605,16 @@ export class WorldBuilder {
       this.lampPoolInst.visible = poolOpacity > 0.02;
     }
 
+    // Warm golden Trevi Fountain Baroque architectural uplighting at Sunset & Night!
+    if (this.treviUplightMat) {
+      const upOp = nightBoost * 0.58;
+      this.treviUplightMat.opacity = upOp;
+      const showUp = upOp > 0.02;
+      for (let i = 0; i < this.treviUplightMeshes.length; i++) {
+        this.treviUplightMeshes[i].visible = showUp;
+      }
+    }
+
     if (this.lighthouseBeamMat) {
       this.lighthouseBeamMat.opacity = 0.08 + nightBoost * 0.4;
     }
@@ -2140,6 +2625,20 @@ export class WorldBuilder {
 
     this.oceanTexture.offset.x = (this.elapsed * 0.045) % 1;
     this.oceanTexture.offset.y = (this.elapsed * 0.025) % 1;
+
+    // Animated shimmering Trevi Fountain pool caustics + scrolling cascading waterfalls!
+    if (this.treviWaterTex) {
+      this.treviWaterTex.offset.x = (this.elapsed * 0.03) % 1;
+      this.treviWaterTex.offset.y = (this.elapsed * 0.04) % 1;
+    }
+    if (this.waterfallTex) {
+      this.waterfallTex.offset.y = (this.elapsed * 1.35) % 1;
+    }
+    for (let i = 0; i < this.treviSplashMeshes.length; i++) {
+      const sp = this.treviSplashMeshes[i];
+      const pulse = 0.85 + 0.28 * Math.sin(this.elapsed * 4.8 + (sp.userData.phase as number));
+      sp.scale.setScalar(pulse);
+    }
 
     for (let i = 0; i < this.foamMeshes.length; i++) {
       const fm = this.foamMeshes[i];
@@ -2153,11 +2652,6 @@ export class WorldBuilder {
 
     if (this.lighthouseBeamPivot) {
       this.lighthouseBeamPivot.rotation.y = this.elapsed * 0.85;
-    }
-
-    if (this.solsticeFinial) {
-      this.solsticeFinial.rotation.y = this.elapsed * 1.25;
-      this.solsticeFinial.position.y = 8.1 + Math.sin(this.elapsed * 2.2) * 0.28;
     }
 
     if (this.yachtGroup) {

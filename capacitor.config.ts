@@ -4,22 +4,22 @@ const config: CapacitorConfig = {
   appId: 'com.driftsyndicate.game',
   appName: 'Drift Syndicate',
   webDir: 'dist',
-  backgroundColor: '#141824',
+  backgroundColor: '#89cce0',
   ios: {
     contentInset: 'never',
     preferredContentMode: 'mobile',
     allowsLinkPreview: false,
-    backgroundColor: '#141824',
+    backgroundColor: '#89cce0',
   },
   android: {
-    backgroundColor: '#141824',
+    backgroundColor: '#89cce0',
     allowMixedContent: false,
   },
   plugins: {
     StatusBar: {
       overlaysWebView: true,
       style: 'DARK',
-      backgroundColor: '#141824',
+      backgroundColor: '#2463a8',
     },
   },
 };

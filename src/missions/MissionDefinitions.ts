@@ -271,15 +271,15 @@ export function ensureClearPosition(
 export const MISSIONS: MissionDefinition[] = [
   {
     id: 'sakura-drift',
-    title: 'Solstice Drift Showdown',
-    subtitle: 'Hold DRIFT + steer to slide! (Coral ring = 1.5×)',
+    title: 'Trevi Fountain Showdown',
+    subtitle: 'Hold DRIFT + steer around Trevi Fountain! (Coral ring = 1.5×)',
     fixerName: 'SORA',
     fixerQuote:
-      'SORA: Show Piazza del Sole some real Riviera smoke — bank $1,200 before aperitivo!',
+      'SORA: Tear up Piazza Trevi — drift $1,200 around the fountain!',
     type: 'drift',
     district: 'sakura',
-    districtLabel: 'Piazza del Sole',
-    startPoint: { x: 180, z: -136 }, // South arc of Piazza del Sole Roundabout (r = 44)
+    districtLabel: 'Piazza Trevi',
+    startPoint: { x: 180, z: -136 }, // South arc of Piazza Trevi Roundabout (r = 44)
     color: '#d9534f',
     reward: 900,
     timeLimit: 50,
@@ -316,8 +316,8 @@ export const MISSIONS: MissionDefinition[] = [
       "RICKY: The Grand Prix marshals set up fresh hay bales and cones. Rearrange 'em!",
     type: 'smash',
     district: 'downtown',
-    districtLabel: 'Villa Quarter & Piazza',
-    startPoint: { x: 0, z: -180 }, // Grand Corso between Villa Quarter & Piazza del Sole
+    districtLabel: 'Villa Quarter & Trevi',
+    startPoint: { x: 0, z: -180 }, // Grand Corso between Villa Quarter & Piazza Trevi
     color: '#e08a2e',
     reward: 1000,
     timeLimit: 50,
@@ -325,11 +325,11 @@ export const MISSIONS: MissionDefinition[] = [
   },
   {
     id: 'dockside-heist',
-    title: 'Porto Heist Getaway',
-    subtitle: 'Lose the Polizia first, then reach the Riviera Safehouse!',
+    title: 'The Riviera Bullion Job',
+    subtitle: 'Gold in the trunk! Lose the Polizia, then hit the Safehouse!',
     fixerName: 'MARCO',
     fixerQuote:
-      'MARCO: Alarms just tripped at Porto Vecchio! Shake the Polizia and hit the Villa Safehouse!',
+      "MARCO: Vault's empty, gold bars loaded! Ditch the Polizia like Turin '69!",
     type: 'getaway',
     district: 'docks',
     districtLabel: 'Porto Vecchio',
@@ -386,7 +386,7 @@ export const MISSIONS: MissionDefinition[] = [
     timeLimit: 95,
     initialHeatStars: 2,
     checkpoints: [
-      { x: 180, z: -224, label: 'Piazza del Sole Drop', radius: 16 },
+      { x: 180, z: -224, label: 'Piazza Trevi Drop', radius: 16 },
       { x: -180, z: -180, label: 'Villa Quarter Drop', radius: 16 },
       { x: -180, z: 264, label: 'Amalfi Corniche Drop', radius: 16 },
       { x: 180, z: 295, label: 'Porto Vecchio Quay Drop', radius: 18 },
@@ -421,9 +421,9 @@ export const MISSIONS: MissionDefinition[] = [
     ],
     checkpoints: [
       { x: 0, z: -270, label: 'Grand Terrace Gate', radius: 16 },
-      { x: 0, z: -180, label: 'Piazza Approach', radius: 16 },
+      { x: 0, z: -180, label: 'Trevi Approach', radius: 16 },
       { x: 136, z: -180, label: 'Triumphal Arch Entry', radius: 16 },
-      { x: 180, z: -136, label: 'Solstice Fountain Sweep', radius: 16 },
+      { x: 180, z: -136, label: 'Trevi Fountain Sweep', radius: 16 },
       { x: 180, z: 0, label: 'Cypress Boulevard', radius: 16 },
       { x: 0, z: 0, label: 'Grand Crossroads', radius: 16 },
       { x: 0, z: 180, label: 'Harbor Crossing', radius: 16 },
@@ -433,7 +433,7 @@ export const MISSIONS: MissionDefinition[] = [
   {
     id: 'harbor-stunts',
     title: 'Porto Sky-High Stunts',
-    subtitle: 'Hit 3 glowing stunt ramps for 16m+ air!',
+    subtitle: 'Hit 3 glowing gold ramps for 16m+ air!',
     fixerName: 'MARCO',
     fixerQuote:
       'MARCO: Three harbor & coastal ramps, 16 meters minimum each. Soar above the coves!',
@@ -457,7 +457,7 @@ export const MISSIONS: MissionDefinition[] = [
     type: 'chain',
     district: 'docks',
     districtLabel: 'Cross-Riviera',
-    startPoint: { x: 180, z: 0 }, // Cypress Boulevard between Piazza & Porto
+    startPoint: { x: 180, z: 0 }, // Cypress Boulevard between Trevi & Porto
     color: '#d9534f',
     reward: 3000,
     timeLimit: 135,
@@ -483,7 +483,7 @@ export const MISSIONS: MissionDefinition[] = [
     type: 'race',
     district: 'sakura',
     districtLabel: '4-Quarter Circuit',
-    startPoint: { x: 180, z: -295 }, // Piazza del Sole North Boulevard
+    startPoint: { x: 180, z: -295 }, // Piazza Trevi North Boulevard
     color: '#f0b429',
     reward: 3800,
     timeLimit: 140,
@@ -524,7 +524,7 @@ export const MISSIONS: MissionDefinition[] = [
       { x: 0, z: 264, label: 'Harbor Bridge', radius: 16 },
       { x: 180, z: 295, label: 'Porto Vecchio Quay', radius: 16 },
       { x: 180, z: 0, label: 'Marina Sprint', radius: 16 },
-      { x: 180, z: -136, label: 'Piazza del Sole Finish', radius: 18 },
+      { x: 180, z: -136, label: 'Piazza Trevi Finish', radius: 18 },
     ],
   },
 ];

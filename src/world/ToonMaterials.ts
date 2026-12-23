@@ -1248,3 +1248,132 @@ export function createClockfaceTexture(): THREE.CanvasTexture {
 export function createHelipadTexture(): THREE.CanvasTexture {
   return createClockfaceTexture();
 }
+
+/**
+ * Sunlit Roman travertine Baroque stonework for the Trevi Fountain Palazzo Poli facade.
+ */
+export function createTravertineFacadeTexture(): THREE.CanvasTexture {
+  return makeCanvasTexture('trevi_travertine_v4', 512, 512, (ctx, w, h) => {
+    const rand = seededRng(7919);
+    ctx.fillStyle = '#f3e7cf';
+    ctx.fillRect(0, 0, w, h);
+
+    // Subtle warm Roman travertine ashlar stone courses
+    const rows = 10;
+    const cols = 6;
+    const rh = h / rows;
+    const cw = w / cols;
+    for (let r = 0; r < rows; r++) {
+      const off = r % 2 === 1 ? cw * 0.5 : 0;
+      for (let c = -1; c <= cols; c++) {
+        const x = c * cw + off;
+        const y = r * rh;
+        const d = Math.floor((rand() - 0.5) * 14);
+        ctx.fillStyle = `rgb(${242 + d},${229 + d},${205 + Math.floor(d * 0.8)})`;
+        ctx.fillRect(x + 1.5, y + 1.5, cw - 3, rh - 3);
+        ctx.strokeStyle = 'rgba(156, 130, 98, 0.28)';
+        ctx.lineWidth = 1.6;
+        ctx.strokeRect(x + 1, y + 1, cw - 2, rh - 2);
+      }
+    }
+
+    // Subtle carved travertine grain veins
+    for (let i = 0; i < 650; i++) {
+      ctx.fillStyle = rand() > 0.5 ? 'rgba(255, 252, 242, 0.2)' : 'rgba(165, 138, 102, 0.14)';
+      ctx.fillRect(rand() * w, rand() * h, 6 + rand() * 14, 1.5);
+    }
+  });
+}
+
+/**
+ * Brilliant sunlit turquoise Trevi Fountain reflecting pool water with gentle caustics & coin glints.
+ */
+export function createTreviWaterTexture(): THREE.CanvasTexture {
+  return makeCanvasTexture('trevi_pool_water_v4', 512, 512, (ctx, w, h) => {
+    const rand = seededRng(1733);
+    const grad = ctx.createRadialGradient(w * 0.5, h * 0.45, 24, w * 0.5, h * 0.5, w * 0.55);
+    grad.addColorStop(0, '#6ce6ec');
+    grad.addColorStop(0.45, '#3ec7d1');
+    grad.addColorStop(1, '#26a8b5');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, w, h);
+
+    // Painterly sunlit caustic water cells
+    for (let i = 0; i < 64; i++) {
+      const x = rand() * w;
+      const y = rand() * h;
+      const rx = 16 + rand() * 44;
+      const ry = 10 + rand() * 24;
+      ctx.strokeStyle = 'rgba(225, 254, 255, 0.34)';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.ellipse(x, y, rx, ry, rand() * Math.PI, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // Soft bright sunlight ripples
+    for (let i = 0; i < 36; i++) {
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.22)';
+      ctx.beginPath();
+      ctx.ellipse(rand() * w, rand() * h, 10 + rand() * 22, 3 + rand() * 6, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  });
+}
+
+/**
+ * Seamless scrolling cascading waterfall sheet (bright turquoise + white aerated foam ribbons).
+ */
+export function createWaterfallTexture(): THREE.CanvasTexture {
+  return makeCanvasTexture('trevi_waterfall_v4', 128, 256, (ctx, w, h) => {
+    const rand = seededRng(9907);
+    const grad = ctx.createLinearGradient(0, 0, w, 0);
+    grad.addColorStop(0, 'rgba(92, 224, 230, 0.72)');
+    grad.addColorStop(0.5, 'rgba(205, 250, 252, 0.92)');
+    grad.addColorStop(1, 'rgba(92, 224, 230, 0.72)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, w, h);
+
+    // Vertical foaming cascade streaks (tile seamlessly vertically!)
+    for (let i = 0; i < 52; i++) {
+      const x = rand() * w;
+      const y = rand() * h;
+      const sw = 2 + rand() * 6;
+      const sh = 24 + rand() * 64;
+      ctx.fillStyle = rand() > 0.35 ? 'rgba(255, 255, 255, 0.78)' : 'rgba(66, 206, 218, 0.55)';
+      ctx.fillRect(x, y, sw, sh);
+      if (y + sh > h) ctx.fillRect(x, y - h, sw, sh);
+    }
+  });
+}
+
+/**
+ * Classical carved Roman inscription tablet for the Trevi Fountain Baroque attic ("TREVI").
+ */
+export function createTreviInscriptionTexture(): THREE.CanvasTexture {
+  return makeCanvasTexture(
+    'trevi_tablet_v4',
+    512,
+    128,
+    (ctx, w, h) => {
+      ctx.fillStyle = '#efe1c6';
+      ctx.fillRect(0, 0, w, h);
+
+      ctx.strokeStyle = '#c9b18a';
+      ctx.lineWidth = 8;
+      ctx.strokeRect(10, 10, w - 20, h - 20);
+
+      ctx.strokeStyle = '#d9a434';
+      ctx.lineWidth = 3;
+      ctx.strokeRect(18, 18, w - 36, h - 36);
+
+      ctx.fillStyle = '#5c422c';
+      ctx.font = 'bold 46px Georgia, serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('FONTANA DI TREVI', w * 0.5, h * 0.52);
+    },
+    { wrap: THREE.ClampToEdgeWrapping },
+  );
+}
+

@@ -52,6 +52,7 @@ export interface ModalCallbacks {
   onResetCar: () => void;
   onResume: () => void;
   onCloseGarage: () => void;
+  onCloseMissionsDrawer: () => void;
   onOpenGarageFromPause: () => void;
   onUpdateSettings: (partial: Partial<GameSettings>) => void;
   onSetSteeringMode: (mode: TouchSteeringMode) => void;
@@ -255,7 +256,7 @@ export class GarageModal {
 
     const kicker = document.createElement('div');
     kicker.className = 'ds-title-kicker';
-    kicker.textContent = 'SOLAR RIVIERA EDITION · 10 CARS · OPEN WORLD';
+    kicker.textContent = 'SOLAR RIVIERA · THE PIAZZA JOB';
 
     const logo = document.createElement('div');
     logo.className = 'ds-title-logo';
@@ -269,7 +270,7 @@ export class GarageModal {
 
     const tagline = document.createElement('div');
     tagline.className = 'ds-title-tagline';
-    tagline.textContent = 'SUNLIT CORNICHE · GRAND PRIX DRIFTING · COASTAL FREEDOM';
+    tagline.textContent = 'PIAZZA TREVI · GRAND PRIX DRIFTING · COASTAL HEISTS';
 
     header.append(kicker, logo, tagline);
 
@@ -279,7 +280,7 @@ export class GarageModal {
     const playBtn = document.createElement('button');
     playBtn.type = 'button';
     playBtn.className = 'ds-play-btn';
-    playBtn.textContent = 'HIT THE CORNICHE';
+    playBtn.textContent = 'DRIFT NOW!';
     playBtn.addEventListener('click', (e) => {
       e.stopPropagation();
       playBtn.blur();
@@ -396,7 +397,7 @@ export class GarageModal {
     const closeBtn = document.createElement('button');
     closeBtn.type = 'button';
     closeBtn.className = 'ds-modal-close';
-    closeBtn.textContent = 'BACK [G]';
+    closeBtn.innerHTML = 'BACK<span class="ds-desktop-inline"> [G]</span>';
     closeBtn.addEventListener('click', (e) => {
       e.stopPropagation();
       closeBtn.blur();
@@ -419,13 +420,20 @@ export class GarageModal {
 
   private setGarageTab(tab: 'cars' | 'tune'): void {
     this.garageTab = tab;
-    this.garageTabCarsBtn.classList.toggle('active', tab === 'cars');
-    this.garageTabTuneBtn.classList.toggle('active', tab === 'tune');
+    this.garageTabCarsBtn.className =
+      tab === 'cars' ? 'ds-tab-btn active' : 'ds-tab-btn';
+    this.garageTabTuneBtn.className =
+      tab === 'tune' ? 'ds-tab-btn active' : 'ds-tab-btn';
+    this.garageTabCarsBtn.setAttribute('aria-pressed', tab === 'cars' ? 'true' : 'false');
+    this.garageTabTuneBtn.setAttribute('aria-pressed', tab === 'tune' ? 'true' : 'false');
     this.garageGrid.classList.toggle('ds-hidden', tab !== 'cars');
     this.garageTuneWrap.classList.toggle('ds-hidden', tab !== 'tune');
     this.lastGarageSig = '';
     if (this.garageOpen && this.lastSaveRef && this.lastCarsRef.length > 0) {
       this.renderGarage(this.lastSaveRef, this.lastCarsRef);
+    }
+    if (tab === 'tune') {
+      this.garageTuneWrap.scrollTop = 0;
     }
   }
 
@@ -475,6 +483,7 @@ export class GarageModal {
       e.stopPropagation();
       closeBtn.blur();
       this.closeMissionsDrawer();
+      this.callbacks.onCloseMissionsDrawer();
     });
 
     header.append(tabs, closeBtn);
@@ -585,7 +594,8 @@ export class GarageModal {
     camTitle.textContent = 'Camera View';
     const camSub = document.createElement('span');
     camSub.className = 'ds-setting-desc';
-    camSub.textContent = 'Switch anytime with CAM button or C key';
+    camSub.innerHTML =
+      'Switch anytime with CAM button<span class="ds-desktop-inline"> or C key</span>';
     camCopy.append(camTitle, camSub);
 
     const camSeg = document.createElement('div');
@@ -1174,8 +1184,18 @@ export class GarageModal {
 
     this.garageBankPill.textContent = `BANK $${Math.floor(save.cash).toLocaleString()}`;
     this.garageTabCarsBtn.textContent = `CARS (${unlockedCount}/${cars.length})`;
-    this.garageTabCarsBtn.classList.toggle('active', this.garageTab === 'cars');
-    this.garageTabTuneBtn.classList.toggle('active', this.garageTab === 'tune');
+    this.garageTabCarsBtn.className =
+      this.garageTab === 'cars' ? 'ds-tab-btn active' : 'ds-tab-btn';
+    this.garageTabTuneBtn.className =
+      this.garageTab === 'tune' ? 'ds-tab-btn active' : 'ds-tab-btn';
+    this.garageTabCarsBtn.setAttribute(
+      'aria-pressed',
+      this.garageTab === 'cars' ? 'true' : 'false'
+    );
+    this.garageTabTuneBtn.setAttribute(
+      'aria-pressed',
+      this.garageTab === 'tune' ? 'true' : 'false'
+    );
     this.garageGrid.classList.toggle('ds-hidden', this.garageTab !== 'cars');
     this.garageTuneWrap.classList.toggle('ds-hidden', this.garageTab !== 'tune');
 

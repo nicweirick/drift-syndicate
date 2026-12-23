@@ -84,6 +84,7 @@ interface DriftDebugApi {
     mode: 'title' | 'playing';
     paused: boolean;
     garageOpen: boolean;
+    missionsOpen: boolean;
     outcomeModalOpen: boolean;
     isMobile: boolean;
     isNativeApp: boolean;
@@ -454,6 +455,7 @@ export class GameEngine {
       onCancelMission: () => {
         this.audio.playUiClick();
         this.missions.cancelMission();
+        this.lastMissionHud = this.missions.getHudState();
       },
       onResetCar: () => this.resetCarToNearestRoad(),
       onResume: () => {
@@ -604,9 +606,8 @@ export class GameEngine {
     this.chaseCamera.snapTo(v.x, v.z, v.heading);
     this.syncLighting(0, v.x, v.z);
 
-    const driftTip = this.ui.isTouchControlsVisible()
-      ? 'Welcome to Piazza del Sole! Hold DRIFT while steering to carve the coral ring or drive into a glowing ★ job.'
-      : 'Welcome to Piazza del Sole! Hold SPACE to carve the coral drift ring or drive into a glowing ★ job.';
+    const driftTip =
+      'Welcome to Piazza Trevi! Pull an Italian Job drift around the fountain or hit any gold ★ heist!';
     this.ui.showFixerToast('SORA', driftTip, 5.5);
   }
 
@@ -660,7 +661,7 @@ export class GameEngine {
     this.audio.playUiClick();
 
     const v = this.carPhysics.getState();
-    this.driftVfx.spawnBurst(v.x, 1.3, v.z, 0x00d9ff, 14);
+    this.driftVfx.spawnBurst(v.x, 1.3, v.z, 0x38c6d4, 14);
   }
 
   private buyCar(carId: string): void {
@@ -688,8 +689,8 @@ export class GameEngine {
     this.triggerHaptic('success');
 
     const v = this.carPhysics.getState();
-    this.driftVfx.spawnBurst(v.x, 1.6, v.z, 0xffd23f, 22);
-    this.spawnPopup(`UNLOCKED ${spec.name.toUpperCase()}!`, v.x, 2.8, v.z, '#ffd23f', 1.25);
+    this.driftVfx.spawnBurst(v.x, 1.6, v.z, 0xf5c249, 22);
+    this.spawnPopup(`UNLOCKED ${spec.name.toUpperCase()}!`, v.x, 2.8, v.z, '#f5c249', 1.25);
   }
 
   private selectCarColor(carId: string, hex: string): void {
@@ -741,7 +742,7 @@ export class GameEngine {
     this.triggerHaptic('success');
 
     const v = this.carPhysics.getState();
-    this.driftVfx.spawnBurst(v.x, 1.4, v.z, 0x00e5ff, 16);
+    this.driftVfx.spawnBurst(v.x, 1.4, v.z, 0x38c6d4, 16);
     const labelMap: Record<CarUpgradeKey, string> = {
       engine: 'ENGINE',
       driftKit: 'DRIFT KIT',
@@ -753,7 +754,7 @@ export class GameEngine {
       v.x,
       2.6,
       v.z,
-      '#00e5ff',
+      '#38c6d4',
       1.15
     );
   }
@@ -872,7 +873,7 @@ export class GameEngine {
       v.x,
       2.3,
       v.z,
-      '#00e5ff',
+      '#38c6d4',
       1.0
     );
   }
@@ -890,6 +891,12 @@ export class GameEngine {
     if (this.ui.isOutcomeModalOpen()) {
       this.ui.hideOutcomeModal();
     }
+
+    // Clear stale police heat so races, drifts & stunts never inherit leftover wanted stars
+    this.police.clearHeat();
+    this.lastPoliceHud = this.police.getHudState();
+    this.lastMinimapCops = [];
+    this.resetInput();
 
     const targetMission = this.missions.getAllMissions().find((m) => m.id === missionId);
     if (targetMission) {
@@ -918,6 +925,7 @@ export class GameEngine {
     }
 
     this.missions.startMissionById(missionId);
+    this.lastMissionHud = this.missions.getHudState();
   }
 
   private resetCarToNearestRoad(): void {
@@ -936,7 +944,7 @@ export class GameEngine {
 
     this.audio.unlock();
     this.audio.playUiClick();
-    this.spawnPopup('CAR RESET', safe.x, 2.2, safe.z, '#38bdf8', 1.05);
+    this.spawnPopup('CAR RESET', safe.x, 2.2, safe.z, '#38c6d4', 1.05);
   }
 
   private updateSettings(partial: Partial<GameSettings>): GameSettings {
@@ -1025,7 +1033,7 @@ export class GameEngine {
     this.chaseCamera.snapTo(spawn.x, spawn.z, spawn.heading);
     this.syncLighting(0, spawn.x, spawn.z);
     this.resetInput();
-    this.spawnPopup('PIAZZA DEL SOLE', spawn.x, 2.4, spawn.z, '#e09f24', 1.1);
+    this.spawnPopup('PIAZZA TREVI', spawn.x, 2.4, spawn.z, '#f5c249', 1.1);
   }
 
   // ---------------------------------------------------------------------------
@@ -1071,7 +1079,7 @@ export class GameEngine {
         v.x,
         2.3,
         v.z,
-        '#38bdf8',
+        '#38c6d4',
         1.15
       );
     }
@@ -1113,13 +1121,13 @@ export class GameEngine {
 
     this.audio.playMissionComplete();
     this.triggerHaptic('success');
-    this.driftVfx.spawnBurst(v.x, 1.8, v.z, 0xffd23f, 26);
+    this.driftVfx.spawnBurst(v.x, 1.8, v.z, 0xf5c249, 26);
     this.spawnPopup(
       `+$${finalReward.toLocaleString()}`,
       v.x,
       3.1,
       v.z,
-      '#ffd23f',
+      '#f5c249',
       1.35
     );
 
@@ -1132,7 +1140,7 @@ export class GameEngine {
         ? '1ST PLACE VICTORY!'
         : 'MISSION COMPLETE!',
       `${mission.title.toUpperCase()}${posNote} · +$${finalReward.toLocaleString()}`,
-      '#ffd23f',
+      '#f5c249',
       3.6
     );
   }
@@ -1166,13 +1174,13 @@ export class GameEngine {
     point: MissionPoint
   ): void {
     this.audio.playCash(true);
-    this.driftVfx.spawnBurst(point.x, 1.5, point.z, 0x00d9ff, 16);
+    this.driftVfx.spawnBurst(point.x, 1.5, point.z, 0xf5c249, 16);
     this.spawnPopup(
       `CHECKPOINT ${index + 1}/${total}`,
       point.x,
       2.6,
       point.z,
-      '#00d9ff',
+      '#f5c249',
       1.15
     );
   }
@@ -1185,7 +1193,7 @@ export class GameEngine {
   ): void {
     this.audio.playMissionStart();
     this.triggerHaptic('medium');
-    this.ui.showBanner(`STAGE ${stage}/${total}`, label.toUpperCase(), '#a855f7', 2.4);
+    this.ui.showBanner(`STAGE ${stage}/${total}`, label.toUpperCase(), '#2463a8', 2.4);
   }
 
   private handleStuntCleared(
@@ -1203,7 +1211,7 @@ export class GameEngine {
       v.x,
       3.1,
       v.z,
-      '#ffd23f',
+      '#f5c249',
       1.3
     );
   }
@@ -1214,7 +1222,7 @@ export class GameEngine {
     this.ui.showBanner(
       go ? 'GO!' : String(count),
       go ? 'FLOOR IT!' : 'ENGINES READY...',
-      go ? '#22c55e' : '#ffd23f',
+      go ? '#4f9a6d' : '#f5c249',
       go ? 0.95 : 0.78
     );
   }
@@ -1228,6 +1236,7 @@ export class GameEngine {
       this.mode !== 'playing' ||
       this.ui.isPaused() ||
       this.ui.isGarageOpen() ||
+      this.ui.isMissionsOpen() ||
       this.ui.isOutcomeModalOpen();
 
     if (isUiBlocking && !this.wasUiBlocking) {
@@ -1327,7 +1336,7 @@ export class GameEngine {
 
     if (phys.multiplierUp >= 3) {
       const burstCol =
-        phys.multiplierUp >= 5 ? 0xffd23f : phys.multiplierUp >= 4 ? 0xff2e97 : 0xa855f7;
+        phys.multiplierUp >= 5 ? 0xf5c249 : phys.multiplierUp >= 4 ? 0xd9534f : 0x38c6d4;
       this.driftVfx.spawnBurst(vState.x, vState.y + 1.1, vState.z, burstCol, 10);
     }
 
@@ -1335,8 +1344,8 @@ export class GameEngine {
     if (phys.jumpLaunched) {
       this.audio.playJumpLaunch();
       this.triggerHaptic('light');
-      this.driftVfx.spawnBurst(vState.x, vState.y + 0.5, vState.z, 0x00e5ff, 12);
-      this.spawnPopup('BIG AIR!', vState.x, vState.y + 2.4, vState.z, '#00e5ff', 1.15);
+      this.driftVfx.spawnBurst(vState.x, vState.y + 0.5, vState.z, 0x38c6d4, 12);
+      this.spawnPopup('BIG AIR!', vState.x, vState.y + 2.4, vState.z, '#38c6d4', 1.15);
     }
 
     // Stunt Ramp Landing
@@ -1366,7 +1375,7 @@ export class GameEngine {
           vState.x,
           1.1,
           vState.z,
-          isBig ? 0xffd23f : 0x00e5ff,
+          isBig ? 0xf5c249 : 0x38c6d4,
           isBig ? 18 : 11
         );
         this.spawnPopup(
@@ -1374,7 +1383,7 @@ export class GameEngine {
           vState.x,
           2.6,
           vState.z,
-          isBig ? '#ffd23f' : '#00e5ff',
+          isBig ? '#f5c249' : '#38c6d4',
           isBig ? 1.28 : 1.1
         );
       } else {
@@ -1429,7 +1438,7 @@ export class GameEngine {
     }
 
     if (phys.driftCancelled && phys.cancelledCash >= 25) {
-      this.spawnPopup('DRIFT LOST!', vState.x, 2.6, vState.z, '#ff4757', 1.05);
+      this.spawnPopup('DRIFT LOST!', vState.x, 2.6, vState.z, '#d9534f', 1.05);
     }
 
     // Drift banking
@@ -1448,14 +1457,14 @@ export class GameEngine {
       this.triggerHaptic(phys.bankedMultiplier >= 4 ? 'medium' : 'light');
       const bankBurstHex =
         mult > 1 || phys.bankedMultiplier >= 5
-          ? 0xffd23f
+          ? 0xf5c249
           : phys.bankedMultiplier >= 4
-            ? 0xff2e97
-            : 0x38bdf8;
+            ? 0xd9534f
+            : 0x38c6d4;
       this.driftVfx.spawnBurst(vState.x, 1.35, vState.z, bankBurstHex, 14);
 
       const popupColor =
-        mult > 1 || phys.bankedMultiplier >= 4 ? '#ffd23f' : '#38bdf8';
+        mult > 1 || phys.bankedMultiplier >= 4 ? '#f5c249' : '#38c6d4';
       const label =
         mult > 1
           ? `2X BANKED +$${bankedDriftCash.toLocaleString()}!`
@@ -1491,10 +1500,10 @@ export class GameEngine {
       this.police.addHeat(0, 0.2 * worldRes.smashedCount);
 
       for (const pos of worldRes.smashPositions) {
-        this.driftVfx.spawnBurst(pos.x, 0.85, pos.z, 0xff7b29, 9);
+        this.driftVfx.spawnBurst(pos.x, 0.85, pos.z, 0xe09f24, 9);
       }
       const firstPos = worldRes.smashPositions[0] ?? { x: vState.x, z: vState.z };
-      this.spawnPopup(`+$${smashEarned}`, firstPos.x, 1.9, firstPos.z, '#ffb703', 0.95);
+      this.spawnPopup(`+$${smashEarned}`, firstPos.x, 1.9, firstPos.z, '#f5c249', 0.95);
     }
 
     // 4. Collectibles & Power-Ups
@@ -1506,7 +1515,7 @@ export class GameEngine {
       this.addCash(collRes.cashCollected);
       this.audio.playCash(collRes.cashCollected >= 150);
       for (const pos of collRes.cashPickupPositions) {
-        this.driftVfx.spawnBurst(pos.x, 1.2, pos.z, 0x22c55e, 10);
+        this.driftVfx.spawnBurst(pos.x, 1.2, pos.z, 0xf5c249, 10);
       }
     }
 
@@ -1574,12 +1583,12 @@ export class GameEngine {
       this.addCash(bonus);
       this.audio.playMissionComplete();
       this.triggerHaptic('success');
-      this.driftVfx.spawnBurst(vState.x, 1.6, vState.z, 0x22c55e, 20);
-      this.spawnPopup(`+$${bonus.toLocaleString()}`, vState.x, 2.8, vState.z, '#22c55e', 1.3);
+      this.driftVfx.spawnBurst(vState.x, 1.6, vState.z, 0x4f9a6d, 20);
+      this.spawnPopup(`+$${bonus.toLocaleString()}`, vState.x, 2.8, vState.z, '#4f9a6d', 1.3);
       this.ui.showBanner(
         'CLEAN GETAWAY!',
         `ESCAPED ${policeRes.escapedStars}★ HEAT · +$${bonus.toLocaleString()}`,
-        '#22c55e',
+        '#4f9a6d',
         3.2
       );
     }
@@ -1731,6 +1740,7 @@ export class GameEngine {
     this.ambientFill.intensity = 0.16 - lightRes.darkness * 0.1;
 
     this.playerCar.setNightMode(lightRes.darkness);
+    this.driftVfx.setNightMode(lightRes.darkness);
     this.missions.setNightMode(lightRes.darkness);
     for (let i = 0; i < this.policeHandles.length; i++) {
       this.policeHandles[i].setNightMode(lightRes.darkness);
@@ -1870,6 +1880,7 @@ export class GameEngine {
     this.input.handbrake = false;
     this.input.nitro = false;
     this.interactPressed = false;
+    this.ui.resetTouchInputs();
   }
 
   private onKeyDown(e: KeyboardEvent): void {
@@ -1956,7 +1967,7 @@ export class GameEngine {
         return;
       }
 
-      if (!this.ui.isPaused() && !this.ui.isGarageOpen()) {
+      if (!this.ui.isPaused() && !this.ui.isGarageOpen() && !this.ui.isMissionsOpen()) {
         if (code === 'KeyF') {
           this.interactPressed = true;
           return;
@@ -1968,7 +1979,14 @@ export class GameEngine {
       }
     }
 
-    if (this.ui.isPaused() || this.ui.isGarageOpen() || this.ui.isOutcomeModalOpen()) return;
+    if (
+      this.ui.isPaused() ||
+      this.ui.isGarageOpen() ||
+      this.ui.isMissionsOpen() ||
+      this.ui.isOutcomeModalOpen()
+    ) {
+      return;
+    }
 
     switch (code) {
       case 'KeyW':
@@ -2093,6 +2111,7 @@ export class GameEngine {
           mode: this.mode,
           paused: this.ui.isPaused(),
           garageOpen: this.ui.isGarageOpen(),
+          missionsOpen: this.ui.isMissionsOpen(),
           outcomeModalOpen: this.ui.isOutcomeModalOpen(),
           isMobile: this.isMobile,
           isNativeApp: isNativeApp(),

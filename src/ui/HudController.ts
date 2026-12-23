@@ -86,7 +86,6 @@ export class HudController {
 
   // Top-right refs
   private readonly radioAccent: HTMLDivElement;
-  private readonly radioFreq: HTMLSpanElement;
   private readonly radioGenre: HTMLSpanElement;
   private readonly radioName: HTMLSpanElement;
   private readonly eqBars: HTMLDivElement[] = [];
@@ -165,7 +164,7 @@ export class HudController {
     this.districtDot = document.createElement('span');
     this.districtDot.className = 'ds-district-dot';
     this.districtText = document.createElement('span');
-    this.districtText.textContent = 'PIAZZA DEL SOLE';
+    this.districtText.textContent = 'PIAZZA TREVI';
     districtPill.append(this.districtDot, this.districtText);
     topLeftMeta.appendChild(districtPill);
 
@@ -323,8 +322,28 @@ export class HudController {
     this.buffDoubleEl = dbl.pill;
     this.buffDoubleTime = dbl.time;
 
+    // Fixer Dispatch Toast (mounted in topCenter flow so it never overlaps mission card)
+    this.fixerToast = document.createElement('div');
+    this.fixerToast.className = 'ds-fixer-toast';
+    this.fixerAvatar = document.createElement('div');
+    this.fixerAvatar.className = 'ds-fixer-avatar';
+    this.fixerAvatar.textContent = 'FX';
+    const fixerBody = document.createElement('div');
+    fixerBody.className = 'ds-fixer-body';
+    this.fixerSpeaker = document.createElement('div');
+    this.fixerSpeaker.className = 'ds-fixer-speaker';
+    this.fixerText = document.createElement('div');
+    this.fixerText.className = 'ds-fixer-text';
+    fixerBody.append(this.fixerSpeaker, this.fixerText);
+    this.fixerToast.append(this.fixerAvatar, fixerBody);
+
     buffsRow.append(this.buffMagnetEl, this.buffShieldEl, this.buffDoubleEl);
-    topCenter.append(this.missionCard, this.nearbyPromptBtn, buffsRow);
+    topCenter.append(
+      this.missionCard,
+      this.nearbyPromptBtn,
+      buffsRow,
+      this.fixerToast
+    );
 
     // ==================== TOP-RIGHT ====================
     const topRight = document.createElement('div');
@@ -350,20 +369,16 @@ export class HudController {
 
     const radioInfo = document.createElement('div');
     radioInfo.className = 'ds-radio-info';
-    const radioTop = document.createElement('div');
-    radioTop.className = 'ds-radio-top';
-    this.radioFreq = document.createElement('span');
-    this.radioFreq.className = 'ds-radio-freq';
-    this.radioFreq.textContent = '94.6 FM';
-    this.radioGenre = document.createElement('span');
-    this.radioGenre.className = 'ds-radio-genre';
-    this.radioGenre.textContent = 'SUNSET OUTRUN';
-    radioTop.append(this.radioFreq, this.radioGenre);
 
     this.radioName = document.createElement('span');
     this.radioName.className = 'ds-radio-name';
-    this.radioName.textContent = 'RIVIERA 94.6 FM';
-    radioInfo.append(radioTop, this.radioName);
+    this.radioName.textContent = 'RIVIERA 94.6';
+
+    this.radioGenre = document.createElement('span');
+    this.radioGenre.className = 'ds-radio-genre';
+    this.radioGenre.textContent = 'SUNSET OUTRUN';
+
+    radioInfo.append(this.radioName, this.radioGenre);
 
     const eqWrap = document.createElement('div');
     eqWrap.className = 'ds-radio-eq';
@@ -416,7 +431,7 @@ export class HudController {
     const gTxt = document.createElement('span');
     gTxt.textContent = 'GARAGE';
     const gKey = document.createElement('span');
-    gKey.className = 'ds-hud-btn-key ds-hide-compact';
+    gKey.className = 'ds-hud-btn-key ds-hide-compact ds-desktop-inline';
     gKey.textContent = 'G';
     this.garageNotifyDot = document.createElement('span');
     this.garageNotifyDot.className = 'ds-notify-dot ds-hidden';
@@ -588,23 +603,9 @@ export class HudController {
     this.hudLayer.append(topBar, cashBlock, speedBlock);
     parent.appendChild(this.hudLayer);
 
-    // ==================== BANNERS & FIXER TOAST ====================
+    // ==================== CENTER BANNERS ====================
     this.bannerLayer = document.createElement('div');
     this.bannerLayer.className = 'ds-banner-layer';
-
-    this.fixerToast = document.createElement('div');
-    this.fixerToast.className = 'ds-fixer-toast';
-    this.fixerAvatar = document.createElement('div');
-    this.fixerAvatar.className = 'ds-fixer-avatar';
-    this.fixerAvatar.textContent = 'FX';
-    const fixerBody = document.createElement('div');
-    fixerBody.className = 'ds-fixer-body';
-    this.fixerSpeaker = document.createElement('div');
-    this.fixerSpeaker.className = 'ds-fixer-speaker';
-    this.fixerText = document.createElement('div');
-    this.fixerText.className = 'ds-fixer-text';
-    fixerBody.append(this.fixerSpeaker, this.fixerText);
-    this.fixerToast.append(this.fixerAvatar, fixerBody);
 
     this.centerBanner = document.createElement('div');
     this.centerBanner.className = 'ds-center-banner';
@@ -614,7 +615,7 @@ export class HudController {
     this.centerBannerSub.className = 'ds-center-banner-sub';
     this.centerBanner.append(this.centerBannerTitle, this.centerBannerSub);
 
-    this.bannerLayer.append(this.fixerToast, this.centerBanner);
+    this.bannerLayer.append(this.centerBanner);
     parent.appendChild(this.bannerLayer);
   }
 
@@ -648,12 +649,11 @@ export class HudController {
     }
 
     this.centerBannerTitle.textContent = title;
-    this.centerBannerTitle.style.color = color || '#ffd23f';
+    this.centerBannerTitle.style.color = color || '#f5c249';
     this.centerBannerSub.textContent = subtitle;
     this.centerBannerSub.style.display = subtitle ? 'block' : 'none';
 
     this.centerBanner.classList.remove('visible');
-    // Force reflow so rapid consecutive banners still animate cleanly
     void this.centerBanner.offsetWidth;
     this.centerBanner.classList.add('visible');
 
@@ -663,15 +663,20 @@ export class HudController {
     }, Math.max(400, durationSec * 1000));
   }
 
+  public hideFixerToast(): void {
+    if (this.fixerTimer !== null) {
+      window.clearTimeout(this.fixerTimer);
+      this.fixerTimer = null;
+    }
+    this.fixerToast.classList.remove('visible');
+  }
+
   public showFixerToast(
     speaker: string,
     text: string,
     durationSec = 4.5
   ): void {
-    if (this.fixerTimer !== null) {
-      window.clearTimeout(this.fixerTimer);
-      this.fixerTimer = null;
-    }
+    this.hideFixerToast();
 
     const cleanSpeaker = speaker.trim() || 'FIXER';
     const initials = cleanSpeaker
@@ -903,9 +908,9 @@ export class HudController {
     if (r.stationId !== this.lastStationId) {
       this.lastStationId = r.stationId;
       this.radioAccent.style.background = r.accentColor || '#e09f24';
-      this.radioFreq.textContent = r.freq || 'OFF';
-      this.radioGenre.textContent = r.genre || 'SILENT';
-      this.radioName.textContent = r.name || 'RADIO OFF';
+      const cleanName = (r.name || 'RADIO OFF').replace(/\s+FM$/i, '');
+      this.radioName.textContent = cleanName;
+      this.radioGenre.textContent = r.genre || 'ENGINE ONLY';
       for (const bar of this.eqBars) {
         bar.style.background = r.accentColor || '#e09f24';
       }

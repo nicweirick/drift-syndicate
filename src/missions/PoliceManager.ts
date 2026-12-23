@@ -242,6 +242,29 @@ export class PoliceManager {
     return out;
   }
 
+  private syncHudSnapshot(): void {
+    const currentStars = this.getWantedStars();
+    let activeCops = 0;
+    for (const u of this.pool) {
+      if (u && u.active) activeCops++;
+    }
+    this.lastHud = {
+      wantedStars: currentStars,
+      heatProgress:
+        currentStars >= MAX_WANTED_STARS ? 1 : this.heatLevel - currentStars,
+      evading:
+        currentStars > 0 &&
+        this.heatGraceTimer <= 0 &&
+        this.closestCopDist > EVADE_SAFE_DISTANCE,
+      evadeProgress:
+        currentStars > 0 ? clamp(this.evadeTimer / EVADE_REQUIRED_SEC, 0, 1) : 0,
+      bustedProgress:
+        currentStars > 0 ? clamp(this.bustedTimer / BUST_REQUIRED_SEC, 0, 1) : 0,
+      activeCops,
+      closestCopDist: activeCops > 0 ? this.closestCopDist : 999,
+    };
+  }
+
   /**
    * Adds wanted stars and/or fractional heat progress (0..1 per star).
    * Example: `addHeat(0, 0.22)` on prop smash, or `addHeat(3, 0)` on heist alarm.
@@ -260,6 +283,7 @@ export class PoliceManager {
       this.spawnCooldown = 0;
       this.heatGraceTimer = 2.0;
     }
+    this.syncHudSnapshot();
   }
 
   /**
@@ -274,6 +298,7 @@ export class PoliceManager {
       this.spawnCooldown = 0;
       this.heatGraceTimer = 2.0;
     }
+    this.syncHudSnapshot();
   }
 
   /**
@@ -285,9 +310,12 @@ export class PoliceManager {
     this.heatLevel = Math.max(0, this.heatLevel - starsToDrop);
     if (this.getWantedStars() === 0) {
       this.clearHeat();
-    } else if (this.getWantedStars() < prevStars) {
-      this.bustedTimer = 0;
-      this.trimExcessCops(this.getWantedStars());
+    } else {
+      if (this.getWantedStars() < prevStars) {
+        this.bustedTimer = 0;
+        this.trimExcessCops(this.getWantedStars());
+      }
+      this.syncHudSnapshot();
     }
   }
 
@@ -302,6 +330,15 @@ export class PoliceManager {
     this.heatGraceTimer = 0;
     this.closestCopDist = 999;
     this.trimExcessCops(0);
+    this.lastHud = {
+      wantedStars: 0,
+      heatProgress: 0,
+      evading: false,
+      evadeProgress: 0,
+      bustedProgress: 0,
+      activeCops: 0,
+      closestCopDist: 999,
+    };
   }
 
   private trimExcessCops(maxActive: number): void {

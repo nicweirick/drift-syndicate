@@ -61,12 +61,39 @@
   display: none !important;
 }
 
-.ds-ui-root.ds-touch-enabled .ds-desktop-only {
+.ds-ui-root.ds-touch-enabled .ds-desktop-only,
+.ds-ui-root.ds-touch-enabled .ds-desktop-inline {
   display: none !important;
 }
 
 .ds-ui-root.ds-touch-enabled .ds-touch-only {
   display: flex !important;
+}
+
+.ds-garage-grid::-webkit-scrollbar,
+.ds-tune-wrap::-webkit-scrollbar,
+.ds-drawer-list::-webkit-scrollbar,
+.ds-records-wrap::-webkit-scrollbar,
+.ds-pause-body::-webkit-scrollbar {
+  width: 7px;
+}
+
+.ds-garage-grid::-webkit-scrollbar-track,
+.ds-tune-wrap::-webkit-scrollbar-track,
+.ds-drawer-list::-webkit-scrollbar-track,
+.ds-records-wrap::-webkit-scrollbar-track,
+.ds-pause-body::-webkit-scrollbar-track {
+  background: rgba(74, 53, 37, 0.1);
+  border-radius: 999px;
+}
+
+.ds-garage-grid::-webkit-scrollbar-thumb,
+.ds-tune-wrap::-webkit-scrollbar-thumb,
+.ds-drawer-list::-webkit-scrollbar-thumb,
+.ds-records-wrap::-webkit-scrollbar-thumb,
+.ds-pause-body::-webkit-scrollbar-thumb {
+  background: rgba(74, 53, 37, 0.42);
+  border-radius: 999px;
 }
 
 /* ==========================================================================
@@ -513,7 +540,7 @@
   position: relative;
   flex: 1 1 0;
   min-width: 0;
-  max-width: 370px;
+  max-width: 410px;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -524,7 +551,7 @@
   pointer-events: auto;
   width: 100%;
   min-width: 0;
-  padding: 10px 13px;
+  padding: 9px 13px;
   border-radius: 15px;
   background: var(--ds-cream);
   border: var(--ds-border);
@@ -537,7 +564,7 @@
 .ds-mission-head {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
 }
 
 .ds-mission-type {
@@ -604,10 +631,12 @@
 }
 
 .ds-mission-title {
+  flex: 1 1 auto;
+  min-width: 0;
   font-family: var(--ds-font-display);
   font-size: 13.5px;
   font-weight: 800;
-  letter-spacing: 0.02em;
+  letter-spacing: 0.015em;
   color: var(--ds-ink);
   white-space: nowrap;
   overflow: hidden;
@@ -615,23 +644,23 @@
 }
 
 .ds-mission-reward {
-  margin-left: auto;
   font-family: var(--ds-font-num);
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 800;
   color: #b8730e;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .ds-mission-cancel {
-  width: 22px;
-  height: 22px;
+  width: 34px;
+  height: 34px;
   border-radius: 50%;
   border: 1.5px solid #4a3525;
   background: var(--ds-cream-alt);
   color: var(--ds-coral);
-  font-size: 14px;
+  font-size: 16px;
   font-weight: 800;
   line-height: 1;
   cursor: pointer;
@@ -650,13 +679,15 @@
 }
 
 .ds-mission-subtitle {
-  font-size: 11px;
+  font-size: 11.5px;
   font-weight: 600;
-  line-height: 1.25;
-  color: #6b4f37;
-  white-space: nowrap;
+  line-height: 1.28;
+  color: #5e442f;
+  white-space: normal;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
   overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .ds-mission-meta {
@@ -838,14 +869,14 @@
 
 .ds-radio-nav-btn,
 .ds-radio-mute-btn {
-  width: 26px;
-  height: 26px;
+  width: 34px;
+  height: 34px;
   border-radius: 50%;
   border: 1.5px solid #4a3525;
   background: var(--ds-cream-alt);
   color: var(--ds-ink);
   font-family: var(--ds-font-display);
-  font-size: 13px;
+  font-size: 16px;
   font-weight: 800;
   cursor: pointer;
   touch-action: manipulation;
@@ -876,43 +907,28 @@
 .ds-radio-info {
   display: flex;
   flex-direction: column;
-  min-width: 118px;
+  justify-content: center;
+  min-width: 112px;
   max-width: 158px;
-  line-height: 1.12;
+  line-height: 1.15;
 }
 
-.ds-radio-top {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-}
-
-.ds-radio-freq {
-  font-family: var(--ds-font-num);
-  font-size: 10px;
+.ds-radio-name {
+  font-family: var(--ds-font-display);
+  font-size: 12.5px;
   font-weight: 800;
-  color: var(--ds-coral);
-  letter-spacing: 0.03em;
-  white-space: nowrap;
-  flex-shrink: 0;
-}
-
-.ds-radio-genre {
-  font-size: 9px;
-  font-weight: 700;
-  color: var(--ds-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
+  color: var(--ds-ink);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.ds-radio-name {
-  font-family: var(--ds-font-display);
-  font-size: 12px;
+.ds-radio-genre {
+  font-size: 9.5px;
   font-weight: 800;
-  color: var(--ds-ink);
+  color: var(--ds-coral);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -949,17 +965,19 @@
   position: relative;
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 5px;
-  padding: 6px 11px;
+  min-height: 36px;
+  padding: 6px 12px;
   border-radius: 999px;
   border: var(--ds-border);
   box-shadow: var(--ds-shadow-sm);
   background: var(--ds-cream);
   color: var(--ds-ink);
   font-family: var(--ds-font-display);
-  font-size: 11px;
+  font-size: 11.5px;
   font-weight: 800;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.05em;
   text-transform: uppercase;
   cursor: pointer;
   touch-action: manipulation;
@@ -988,11 +1006,11 @@
 }
 
 .ds-hud-btn-key {
-  padding: 1px 5px;
+  padding: 1px 6px;
   border-radius: 999px;
   background: rgba(74, 53, 37, 0.12);
   color: var(--ds-ink);
-  font-size: 9.5px;
+  font-size: 10px;
   font-weight: 800;
 }
 
@@ -1004,7 +1022,8 @@
 
 .ds-hud-btn-icon {
   padding: 6px 9px;
-  min-width: 34px;
+  min-width: 36px;
+  min-height: 36px;
   justify-content: center;
 }
 
@@ -1267,26 +1286,33 @@
 }
 
 .ds-fixer-toast {
-  position: absolute;
-  top: calc(114px + var(--ds-sat));
-  left: 50%;
-  transform: translate(-50%, -18px);
-  opacity: 0;
-  max-width: min(460px, calc(100vw - 48px));
-  display: flex;
+  display: none;
+  width: 100%;
+  max-width: 100%;
   align-items: center;
-  gap: 11px;
-  padding: 10px 16px;
-  border-radius: 16px;
+  gap: 10px;
+  padding: 8px 13px;
+  border-radius: 15px;
   background: var(--ds-cream);
   border: var(--ds-border);
   box-shadow: var(--ds-shadow);
-  transition: opacity 0.24s ease, transform 0.28s cubic-bezier(0.22, 1.25, 0.36, 1);
+  pointer-events: none;
 }
 
 .ds-fixer-toast.visible {
-  opacity: 1;
-  transform: translate(-50%, 0);
+  display: flex;
+  animation: ds-toast-in 0.24s cubic-bezier(0.22, 1.25, 0.36, 1);
+}
+
+@keyframes ds-toast-in {
+  0% {
+    opacity: 0;
+    transform: translateY(-10px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 .ds-fixer-avatar {
@@ -3000,7 +3026,7 @@
 }
 
 .ds-touch-brake {
-  height: 34px;
+  height: 36px;
   padding: 0 12px;
   border-radius: 999px;
   background: rgba(74, 53, 37, 0.92);
@@ -3022,15 +3048,15 @@
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
-  height: 34px;
-  padding: 0 11px;
+  height: 36px;
+  padding: 0 12px;
   border-radius: 999px;
   border: 2px solid #4a3525;
   box-shadow: 0 2.5px 0 #4a3525;
   background: rgba(247, 238, 220, 0.92);
   color: var(--ds-ink);
   font-family: var(--ds-font-display);
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 800;
   letter-spacing: 0.07em;
   text-transform: uppercase;
@@ -3052,8 +3078,8 @@
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
-  padding: 10px 18px 14px 14px;
-  margin: -10px -18px -14px -14px;
+  padding: 0;
+  margin: 0;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -3209,7 +3235,7 @@
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
-  height: 30px;
+  height: 34px;
   padding: 0 12px;
   border-radius: 999px;
   border: 2px solid #4a3525;
@@ -3332,32 +3358,32 @@
   }
 
   .ds-radio-widget {
-    padding: 5px 8px 5px 8px;
-    gap: 6px;
+    padding: 4px 7px;
+    gap: 5px;
   }
 
   .ds-radio-dial-dot {
-    width: 18px;
-    height: 18px;
+    width: 16px;
+    height: 16px;
   }
 
   .ds-radio-info {
-    min-width: 82px;
-    max-width: 118px;
-  }
-
-  .ds-radio-genre {
-    display: none;
+    min-width: 92px;
+    max-width: 124px;
   }
 
   .ds-radio-name {
-    font-size: 11px;
+    font-size: 11.5px;
+  }
+
+  .ds-radio-genre {
+    font-size: 9px;
   }
 
   .ds-radio-nav-btn,
   .ds-radio-mute-btn {
-    width: 24px;
-    height: 24px;
+    width: 34px;
+    height: 34px;
   }
 
   .ds-radio-eq {
@@ -3371,27 +3397,29 @@
   }
 
   .ds-hud-btn {
-    padding: 5px 9px;
-    font-size: 10.5px;
+    padding: 6px 10px;
+    font-size: 11px;
     gap: 4px;
+    min-height: 36px;
   }
 
   .ds-hud-btn-cam {
-    padding: 5px 7px;
+    padding: 6px 8px;
   }
 
   .ds-hud-btn-icon {
-    padding: 5px 8px;
-    min-width: 32px;
+    padding: 6px 8px;
+    min-width: 36px;
+    min-height: 36px;
   }
 
   .ds-mission-card {
     padding: 8px 11px;
-    gap: 5px;
+    gap: 4px;
   }
 }
 
-/* Medium-short landscape heights (e.g. 900x520 iOS Chrome) */
+/* Medium-short landscape heights (e.g. 900x520 iPad / iPhone Chrome) */
 @media (max-height: 580px) {
   .ds-minimap-frame {
     width: 136px;
@@ -3406,7 +3434,7 @@
 
   .ds-district-pill {
     padding: 3px 9px;
-    font-size: 9.5px;
+    font-size: 10px;
   }
 
   .ds-cash-value {
@@ -3446,6 +3474,46 @@
   .ds-ui-root.ds-touch-active .ds-speed-block {
     bottom: calc(182px + var(--ds-sab));
   }
+
+  /* Compact Tune & Style shop so all 4 Visual Mods including Tire Smoke fit on 900x520 */
+  .ds-tune-wrap {
+    padding: 8px 12px 10px;
+    gap: 8px;
+  }
+
+  .ds-tune-summary {
+    padding: 7px 11px;
+    gap: 10px;
+  }
+
+  .ds-tune-section {
+    padding: 8px 10px;
+    gap: 6px;
+  }
+
+  .ds-upgrade-row {
+    padding: 5px 8px;
+    gap: 8px;
+  }
+
+  .ds-upgrade-btn {
+    min-width: 96px;
+    padding: 6px 8px;
+    font-size: 10px;
+  }
+
+  .ds-mod-group {
+    gap: 4px;
+  }
+
+  .ds-mod-grid {
+    gap: 5px;
+  }
+
+  .ds-mod-chip {
+    padding: 4px 8px;
+    font-size: 10px;
+  }
 }
 
 /* Portrait / Narrow Phones (e.g. 390x844) */
@@ -3476,9 +3544,9 @@
 
   .ds-district-pill {
     padding: 3px 8px;
-    font-size: 9px;
+    font-size: 9.5px;
     gap: 5px;
-    max-width: 190px;
+    max-width: 180px;
   }
 
   .ds-district-dot {
@@ -3487,7 +3555,7 @@
   }
 
   .ds-wanted-wrap {
-    min-width: 116px;
+    min-width: 108px;
     gap: 3px;
   }
 
@@ -3519,12 +3587,16 @@
   }
 
   .ds-radio-info {
-    min-width: 74px;
-    max-width: 104px;
+    min-width: 76px;
+    max-width: 116px;
   }
 
   .ds-radio-name {
-    font-size: 10.5px;
+    font-size: 11px;
+  }
+
+  .ds-radio-genre {
+    font-size: 9px;
   }
 
   .ds-eq-bar {
@@ -3536,15 +3608,16 @@
   }
 
   .ds-hud-btn {
-    padding: 5px 8px;
-    font-size: 10px;
+    padding: 6px 9px;
+    font-size: 11px;
     gap: 4px;
-    min-height: 30px;
+    min-height: 36px;
   }
 
   .ds-hud-btn-icon {
-    padding: 5px 8px;
-    min-width: 30px;
+    padding: 6px 8px;
+    min-width: 36px;
+    min-height: 36px;
   }
 
   .ds-top-center {
@@ -3555,7 +3628,7 @@
     min-width: 0;
     width: 100%;
     padding: 8px 11px;
-    gap: 5px;
+    gap: 4px;
   }
 
   .ds-mission-title {
@@ -3588,16 +3661,14 @@
   }
 
   .ds-fixer-toast {
-    top: calc(236px + var(--ds-sat));
-    padding: 8px 12px;
+    padding: 7px 11px;
     gap: 9px;
-    max-width: calc(100vw - 24px);
   }
 
   .ds-fixer-avatar {
     width: 30px;
     height: 30px;
-    font-size: 12.5px;
+    font-size: 12px;
   }
 
   .ds-fixer-text {
@@ -3659,7 +3730,7 @@
 
   .ds-ui-root.ds-touch-active .ds-cash-block,
   .ds-ui-root.ds-touch-active .ds-speed-block {
-    bottom: calc(192px + var(--ds-sab));
+    bottom: calc(198px + var(--ds-sab));
   }
 
   .ds-touch-left {
@@ -3674,8 +3745,8 @@
 
   .ds-touch-brake,
   .ds-touch-mode-toggle {
-    height: 32px;
-    padding: 0 9px;
+    height: 36px;
+    padding: 0 10px;
     font-size: 10.5px;
   }
 
@@ -3799,20 +3870,92 @@
   }
 }
 
-/* Portrait wrap for <= 640px so top-center mission card always gets row 2 */
+/* Portrait <= 640px (e.g. 390x844 iPhone): Row 1 = Minimap + Right Radio/Actions side-by-side; Row 2 = Mission Card */
 @media (max-width: 640px) {
   .ds-top-bar {
     flex-wrap: wrap;
     row-gap: 6px;
     column-gap: 8px;
+    align-items: flex-start;
   }
 
   .ds-top-left {
-    max-width: 132px;
+    flex: 0 0 108px;
+    max-width: 108px;
+    gap: 4px;
+    overflow: visible;
+  }
+
+  .ds-minimap-frame {
+    width: 108px;
+    height: 108px;
+    border-radius: 12px;
+  }
+
+  .ds-minimap-canvas {
+    width: 104px;
+    height: 104px;
   }
 
   .ds-district-pill {
-    max-width: 128px;
+    width: max-content;
+    max-width: 188px;
+    padding: 2.5px 8px;
+    font-size: 9.5px;
+  }
+
+  .ds-missions-drawer {
+    top: calc(144px + var(--ds-sat));
+    right: calc(10px + var(--ds-sar));
+    left: calc(10px + var(--ds-sal));
+    width: auto;
+    max-height: calc(100dvh - 158px - var(--ds-sat) - var(--ds-sab));
+  }
+
+  .ds-top-right {
+    flex: 1 1 0;
+    min-width: 0;
+    align-items: stretch;
+    gap: 6px;
+  }
+
+  .ds-radio-widget {
+    width: 100%;
+    padding: 4px 6px;
+    gap: 4px;
+    justify-content: space-between;
+  }
+
+  .ds-radio-dial-dot,
+  .ds-radio-eq {
+    display: none;
+  }
+
+  .ds-radio-info {
+    flex: 1 1 0;
+    min-width: 0;
+    max-width: none;
+  }
+
+  .ds-radio-name {
+    font-size: 11px;
+  }
+
+  .ds-radio-genre {
+    font-size: 8.5px;
+  }
+
+  .ds-radio-nav-btn,
+  .ds-radio-mute-btn {
+    width: 36px;
+    height: 36px;
+  }
+
+  .ds-hud-actions {
+    width: 100%;
+    display: grid;
+    grid-template-columns: 1fr 1fr auto 36px;
+    gap: 4px;
   }
 
   .ds-top-center {
@@ -3829,20 +3972,18 @@
     display: inline;
   }
 
-  .ds-hud-actions {
-    gap: 4px;
-  }
-
   .ds-hud-btn {
     padding: 4px 6px;
-    font-size: 9.5px;
+    font-size: 10.5px;
     gap: 3px;
-    min-height: 28px;
+    min-height: 36px;
+    white-space: nowrap;
   }
 
   .ds-hud-btn-icon {
-    padding: 4px 6px;
-    min-width: 28px;
+    padding: 4px;
+    min-width: 36px;
+    min-height: 36px;
   }
 
   .ds-mission-pos,
@@ -3861,6 +4002,7 @@
   }
 
   .ds-top-left {
+    flex: 0 0 auto;
     flex-direction: column;
     align-items: flex-start;
     gap: 4px;
@@ -3891,9 +4033,9 @@
 
   .ds-district-pill {
     padding: 2.5px 8px;
-    font-size: 9px;
+    font-size: 9.5px;
     gap: 5px;
-    max-width: 190px;
+    max-width: 185px;
   }
 
   .ds-wanted-wrap {
@@ -3918,14 +4060,14 @@
     order: 0;
     flex: 1 1 0;
     min-width: 0;
-    max-width: 320px;
+    max-width: 360px;
     gap: 5px;
   }
 
   .ds-mission-card {
     min-width: 0;
     padding: 6px 10px;
-    gap: 4px;
+    gap: 3px;
   }
 
   .ds-mission-title {
@@ -3933,12 +4075,12 @@
   }
 
   .ds-mission-subtitle {
-    font-size: 10px;
-    line-height: 1.2;
+    font-size: 10.5px;
+    line-height: 1.22;
   }
 
   .ds-mission-meta {
-    font-size: 10.5px;
+    font-size: 11px;
   }
 
   .ds-mission-pos,
@@ -3950,76 +4092,84 @@
   .ds-nearby-prompt {
     padding: 6px 12px;
     font-size: 11px;
-    min-height: 32px;
+    min-height: 34px;
   }
 
   .ds-fixer-toast {
-    top: calc(74px + var(--ds-sat));
-    padding: 6px 11px;
+    padding: 6px 10px;
     gap: 8px;
   }
 
   .ds-fixer-avatar {
     width: 28px;
     height: 28px;
-    font-size: 12px;
-  }
-
-  .ds-fixer-text {
     font-size: 11.5px;
   }
 
+  .ds-fixer-text {
+    font-size: 11px;
+  }
+
   .ds-top-right {
+    flex: 0 1 auto;
+    align-items: flex-end;
     gap: 5px;
   }
 
   .ds-radio-widget {
-    padding: 4px 7px;
-    gap: 5px;
+    width: auto;
+    padding: 3px 6px;
+    gap: 4px;
   }
 
   .ds-radio-dial-dot {
-    width: 16px;
-    height: 16px;
+    display: block;
+    width: 15px;
+    height: 15px;
   }
 
   .ds-radio-info {
-    min-width: 92px;
-    max-width: 122px;
-  }
-
-  .ds-radio-genre {
-    display: none;
+    flex: 0 1 auto;
+    min-width: 90px;
+    max-width: 120px;
   }
 
   .ds-radio-name {
-    font-size: 10.5px;
+    font-size: 11px;
+  }
+
+  .ds-radio-genre {
+    font-size: 8.5px;
   }
 
   .ds-radio-nav-btn,
   .ds-radio-mute-btn {
-    width: 23px;
-    height: 23px;
+    width: 34px;
+    height: 34px;
   }
 
   .ds-radio-eq {
+    display: flex;
     height: 14px;
   }
 
   .ds-hud-actions {
+    width: auto;
+    display: flex;
     gap: 5px;
   }
 
   .ds-hud-btn {
-    padding: 4px 8px;
-    font-size: 10px;
+    padding: 5px 9px;
+    font-size: 10.5px;
     gap: 4px;
-    min-height: 28px;
+    min-height: 34px;
   }
 
   .ds-hud-btn-icon {
-    padding: 4px 8px;
-    min-width: 28px;
+    padding: 5px 8px;
+    min-width: 34px;
+    min-height: 34px;
   }
 
   .ds-cash-block {
@@ -4101,21 +4251,21 @@
 
   .ds-touch-brake {
     min-width: 78px;
-    height: 32px;
-    padding: 0 9px;
+    height: 34px;
+    padding: 0 10px;
     font-size: 10px;
   }
 
   .ds-touch-mode-toggle {
     min-width: 78px;
-    height: 26px;
-    padding: 0 9px;
-    font-size: 9.5px;
+    height: 34px;
+    padding: 0 10px;
+    font-size: 10px;
   }
 
   .ds-touch-stick-zone {
-    padding: 10px 10px 10px 12px;
-    margin: -10px -10px -10px -12px;
+    padding: 0;
+    margin: 0;
   }
 
   .ds-touch-stick-ring {
@@ -4139,9 +4289,9 @@
   }
 
   .ds-touch-autogas {
-    height: 24px;
-    font-size: 9.5px;
-    padding: 0 9px;
+    height: 34px;
+    font-size: 10px;
+    padding: 0 10px;
   }
 
   .ds-touch-pedals {
@@ -4170,18 +4320,18 @@
 
   .ds-touch-layer.manual-gas .ds-touch-pedals {
     grid-template-columns: 68px 68px;
-    grid-template-rows: 30px 58px;
+    grid-template-rows: 34px 56px;
     gap: 5px;
   }
 
   .ds-touch-layer.manual-gas .ds-touch-nitro {
-    height: 30px;
+    height: 34px;
   }
 
   .ds-touch-layer.manual-gas .ds-touch-drift,
   .ds-touch-layer.manual-gas .ds-touch-gas {
     width: 68px;
-    height: 58px;
+    height: 56px;
   }
 
   .ds-ui-root.ds-touch-active .ds-cash-block,
@@ -4190,7 +4340,7 @@
   }
 
   .ds-ui-root.ds-touch-active:has(.ds-touch-layer.manual-gas) .ds-speed-block {
-    bottom: calc(138px + var(--ds-sab));
+    bottom: calc(150px + var(--ds-sab));
   }
 
   .ds-title-overlay {
@@ -4279,11 +4429,11 @@
   }
 
   .ds-missions-drawer {
-    top: calc(74px + var(--ds-sat));
+    top: calc(92px + var(--ds-sat));
     right: calc(10px + var(--ds-sar));
     left: auto;
-    width: min(330px, calc(100vw - 24px));
-    max-height: calc(100dvh - 88px - var(--ds-sat) - var(--ds-sab));
+    width: min(336px, calc(100vw - 24px));
+    max-height: calc(100dvh - 104px - var(--ds-sat) - var(--ds-sab));
   }
 
   .ds-pause-panel {

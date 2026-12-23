@@ -146,6 +146,7 @@ export class DriftVFX {
   private readonly puffGeo: THREE.BufferGeometry;
   private readonly smokeMat: THREE.MeshLambertMaterial;
   private readonly smokeMesh: THREE.InstancedMesh;
+  private readonly smokeSelfLitUniform = { value: 0.48 };
 
   private readonly skidGeo: THREE.BufferGeometry;
   private readonly skidMat: THREE.MeshBasicMaterial;
@@ -182,11 +183,22 @@ export class DriftVFX {
     this.group = new THREE.Group();
     this.group.name = 'drift-vfx';
 
-    // 1. Pooled Smooth Sunlit Gouache/Clay Tire Smoke (1 draw call, ZERO harsh black outlines!)
+    // 1. Pooled Smooth Sunlit Gouache/Clay Tire Smoke (1 draw call, self-lit floor so Night smoke stays vivid!)
     this.puffGeo = createLumpyCloudGeo();
     this.smokeMat = new THREE.MeshLambertMaterial({
       color: 0xffffff,
     });
+    const selfLitUniform = this.smokeSelfLitUniform;
+    this.smokeMat.onBeforeCompile = (shader) => {
+      shader.uniforms.uSelfLit = selfLitUniform;
+      shader.fragmentShader =
+        'uniform float uSelfLit;\n' +
+        shader.fragmentShader.replace(
+          '#include <emissivemap_fragment>',
+          '#include <emissivemap_fragment>\n\ttotalEmissiveRadiance += diffuseColor.rgb * uSelfLit;'
+        );
+    };
+    this.smokeMat.customProgramCacheKey = () => 'riviera-selflit-smoke-v1';
 
     this.smokeMesh = new THREE.InstancedMesh(this.puffGeo, this.smokeMat, MAX_PUFFS);
     this.smokeMesh.frustumCulled = false;
@@ -285,6 +297,15 @@ export class DriftVFX {
     this.rearTrackHalf = trackHalf;
     this.rearWheelZ = rearZ;
     this.hasPrevSkid = false;
+  }
+
+  /**
+   * Scales smoke self-illumination cleanly with time-of-day darkness (0=day .. 1=night)
+   * so Inferno, Cyber, Sakura, Iridescent, Golden & Riviera Cream clouds glow vividly at Night!
+   */
+  public setNightMode(darkness: number): void {
+    const d = Math.max(0, Math.min(1, Number.isFinite(darkness) ? darkness : 0));
+    this.smokeSelfLitUniform.value = 0.48 + d * 0.34;
   }
 
   public reset(): void {

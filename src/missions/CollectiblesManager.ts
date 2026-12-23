@@ -243,30 +243,42 @@ export class CollectiblesManager {
   }
 
   private buildCashStacks(): void {
-    const billGeo = this.trackGeo(new THREE.BoxGeometry(1.75, 0.72, 1.05));
-    const bandGeo = this.trackGeo(new THREE.BoxGeometry(0.46, 0.78, 1.11));
-    const shadowGeo = this.trackGeo(new THREE.CircleGeometry(1.35, 16));
+    // Sleek Italian Job Gold Bullion Bar resting atop a Riviera Euro Cash Bundle!
+    const billGeo = this.trackGeo(new THREE.BoxGeometry(1.8, 0.56, 1.08));
+    const bandGeo = this.trackGeo(new THREE.BoxGeometry(0.46, 0.62, 1.14));
+    // Tapered trapezoid gold ingot (4-sided frustum rotated 45 deg + stretched along X)
+    const bullionGeo = this.trackGeo(new THREE.CylinderGeometry(0.44, 0.66, 0.42, 4));
+    bullionGeo.rotateY(Math.PI / 4);
+    bullionGeo.scale(1.65, 1.0, 0.88);
+    const shadowGeo = this.trackGeo(new THREE.CircleGeometry(1.45, 18));
 
     const billMat = this.trackMat(
       createMissionToonMaterial('#3ca370', {
         emissive: '#2d7d55',
-        emissiveIntensity: 0.25,
-        roughness: 0.38,
+        emissiveIntensity: 0.24,
+        roughness: 0.42,
       })
     );
     const bandMat = this.trackMat(
-      createMissionToonMaterial('#f0b429', {
-        emissive: '#d99a1e',
-        emissiveIntensity: 0.35,
-        roughness: 0.28,
-        metalness: 0.25,
+      createMissionToonMaterial('#f7eedc', {
+        emissive: '#e5d4b3',
+        emissiveIntensity: 0.2,
+        roughness: 0.36,
+      })
+    );
+    const bullionMat = this.trackMat(
+      createMissionToonMaterial('#f5c249', {
+        emissive: '#e09f24',
+        emissiveIntensity: 0.48,
+        roughness: 0.2,
+        metalness: 0.62,
       })
     );
     const haloMat = this.trackMat(
       new THREE.MeshBasicMaterial({
         color: '#f5c249',
         transparent: true,
-        opacity: 0.28,
+        opacity: 0.34,
         side: THREE.DoubleSide,
         depthWrite: false,
       })
@@ -287,10 +299,16 @@ export class CollectiblesManager {
       body.position.y = 1.45;
 
       const billMesh = new THREE.Mesh(billGeo, billMat);
+      billMesh.position.y = -0.14;
       body.add(billMesh);
 
       const bandMesh = new THREE.Mesh(bandGeo, bandMat);
+      bandMesh.position.y = -0.14;
       body.add(bandMesh);
+
+      const bullionMesh = new THREE.Mesh(bullionGeo, bullionMat);
+      bullionMesh.position.y = 0.34;
+      body.add(bullionMesh);
 
       body.rotation.z = 0.16;
       group.add(body);

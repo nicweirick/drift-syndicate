@@ -843,7 +843,7 @@ export class MissionManager {
         mission.checkpoints,
         mission.startPoint,
         this.colliders,
-        0.9
+        0.0
       );
       this.raceCountdownStep = 3;
       this.raceCountdownClock = 0.3;
@@ -861,6 +861,9 @@ export class MissionManager {
     if (mission.initialHeatStars && mission.initialHeatStars > 0) {
       this.callbacks.onRequestHeat?.(mission.initialHeatStars, 0);
     }
+
+    // Immediately rebuild cached HUD state so getHudState() never flashes the previous mission!
+    this.lastHudState = this.buildHudState(this.lastWantedStars);
 
     this.callbacks.onMissionStart?.(mission);
     return true;
@@ -983,13 +986,14 @@ export class MissionManager {
     }
 
     this.syncCheckpointVisuals(0, 0, this.lastWantedStars);
+    this.lastHudState = this.buildHudState(this.lastWantedStars);
   }
 
   public notifyBusted(): void {
     if (!this.activeMission) return;
     const failed = this.activeMission;
     this.clearActiveMissionState(failed.id);
-    this.callbacks.onMissionFail?.(failed, 'BUSTED by Police!', false);
+    this.callbacks.onMissionFail?.(failed, 'BUSTED by Polizia!', false);
   }
 
   private clearActiveMissionState(endedMissionId?: string): void {
@@ -1027,6 +1031,9 @@ export class MissionManager {
     for (const b of this.beacons) {
       b.group.visible = true;
     }
+
+    // Immediately reset cached HUD state so getHudState() reflects active: false right away!
+    this.lastHudState = this.buildHudState(0);
   }
 
   private setCheckpointTint(hexColor: string): void {
@@ -1069,20 +1076,20 @@ export class MissionManager {
       if (dx * dx + dz * dz > 1) {
         this.checkpointGroup.rotation.y = Math.atan2(dx, dz);
       }
-      this.setCheckpointTint(m.type === 'race' ? GOLD_HEX : m.color);
+      this.setCheckpointTint(GOLD_HEX);
 
       if (this.checkpointIndex + 1 < m.checkpoints.length) {
         const nextCp = m.checkpoints[this.checkpointIndex + 1];
         this.nextCheckpointGroup.visible = true;
         this.nextCheckpointGroup.position.set(nextCp.x, 0, nextCp.z);
-        this.nextCheckpointMat.color.set(m.type === 'race' ? GOLD_HEX : m.color);
+        this.nextCheckpointMat.color.set(GOLD_HEX);
       } else {
         this.nextCheckpointGroup.visible = false;
       }
       return;
     }
 
-    // Chain Stage 2 checkpoints
+    // Chain Stage 2 checkpoints (unified sunlit Riviera Gold arches)
     if (m.type === 'chain' && this.chainStage === 2) {
       const cps = m.chainConfig?.stage2Checkpoints ?? [];
       if (this.checkpointIndex < cps.length) {
@@ -1094,12 +1101,12 @@ export class MissionManager {
         if (dx * dx + dz * dz > 1) {
           this.checkpointGroup.rotation.y = Math.atan2(dx, dz);
         }
-        this.setCheckpointTint(m.color);
+        this.setCheckpointTint(GOLD_HEX);
         if (this.checkpointIndex + 1 < cps.length) {
           const nextCp = cps[this.checkpointIndex + 1];
           this.nextCheckpointGroup.visible = true;
           this.nextCheckpointGroup.position.set(nextCp.x, 0, nextCp.z);
-          this.nextCheckpointMat.color.set(m.color);
+          this.nextCheckpointMat.color.set(GOLD_HEX);
         } else {
           this.nextCheckpointGroup.visible = false;
         }
@@ -1743,8 +1750,8 @@ export class MissionManager {
         if (this.lastStuntFeedback) {
           progressText = this.lastStuntFeedback;
         } else {
-          const rampTag = nextRamp ? ` · Next: ${nextRamp.name}` : '';
-          progressText = `Stunt Jumps: ${this.stuntClearedCount} / ${targetCount} (${minMeters}m+ each)${rampTag}`;
+          const rampTag = nextRamp ? ` · ${nextRamp.name}` : '';
+          progressText = `Jumps: ${this.stuntClearedCount}/${targetCount} (${minMeters}m+)${rampTag}`;
         }
         if (nextRamp) {
           targetPoint = { x: nextRamp.x, z: nextRamp.z };
@@ -1836,20 +1843,19 @@ export class MissionManager {
     let targetX: number | null = null;
     let targetZ: number | null = null;
     let isFreeRoamHint = false;
-    let arrowColor = this.activeMission?.color ?? GOLD_HEX;
+    let arrowColor = GOLD_HEX;
 
     if (this.activeMission) {
       if (physicalTarget) {
-        // Real, visible 3D Checkpoint Arch, Stunt Ramp Target, or unlocked Safehouse Gate
+        // Real, visible 3D Gold Checkpoint/Ramp Arch or unlocked Turquoise Safehouse Gate
         targetX = physicalTarget.x;
         targetZ = physicalTarget.z;
-        if (this.activeMission.type === 'getaway' && wantedStars === 0) {
-          arrowColor = SAFEHOUSE_HEX;
-        } else if (this.activeMission.type === 'race' || this.activeMission.type === 'stunt') {
-          arrowColor = GOLD_HEX;
-        }
+        arrowColor =
+          this.activeMission.type === 'getaway' && wantedStars === 0
+            ? SAFEHOUSE_HEX
+            : GOLD_HEX;
       } else if (this.activeMission.type === 'drift') {
-        // Guide player back toward the coral roundabout ring ONLY if far away (>95u)
+        // Guide player back toward the coral Trevi Fountain ring ONLY if far away (>95u)
         const dxC = playerX - ROUNDABOUT_CENTER.x;
         const dzC = playerZ - ROUNDABOUT_CENTER.z;
         const distC = Math.hypot(dxC, dzC);
@@ -1859,7 +1865,7 @@ export class MissionManager {
           arrowColor = DRIFT_ZONE_COLOR;
         }
       }
-      // Smash, Getaway while wanted, Chain Stage 1 & 3, and Drift inside Piazza del Sole -> arrow hidden!
+      // Smash, Getaway while wanted, Chain Stage 1 & 3, and Drift inside Piazza Trevi -> arrow hidden!
     } else if (globalNearest && globalNearestDist > 22) {
       targetX = globalNearest.startPoint.x;
       targetZ = globalNearest.startPoint.z;

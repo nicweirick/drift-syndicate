@@ -64,7 +64,7 @@ export const NPC_LEADERBOARD_BENCHMARKS: {
 } = {
   bestDrift: [
     { name: 'THE BOSS', tag: 'Syndicate Apex', value: 6400 },
-    { name: 'SORA', tag: 'Piazza del Sole', value: 4200 },
+    { name: 'SORA', tag: 'Piazza Trevi', value: 4200 },
     { name: 'LUNA', tag: 'Amalfi Corniche', value: 2800 },
     { name: 'VEX', tag: 'Villa Quarter', value: 1650 },
     { name: 'MARCO', tag: 'Porto Vecchio', value: 950 },
@@ -78,7 +78,7 @@ export const NPC_LEADERBOARD_BENCHMARKS: {
   ],
   totalEarned: [
     { name: 'THE BOSS', tag: 'Riviera Syndicate', value: 42000 },
-    { name: 'SORA', tag: 'Piazza del Sole', value: 22500 },
+    { name: 'SORA', tag: 'Piazza Trevi', value: 22500 },
     { name: 'LUNA', tag: 'Amalfi Corniche', value: 14000 },
     { name: 'VEX', tag: 'Villa Quarter', value: 7800 },
     { name: 'MARCO', tag: 'Porto Vecchio', value: 3600 },
@@ -268,10 +268,14 @@ export function loadSave(): SaveData {
     if (parsed.carColors && typeof parsed.carColors === 'object') {
       for (const [id, color] of Object.entries(parsed.carColors)) {
         if (validCarIds.has(id) && typeof color === 'string' && color.startsWith('#')) {
-          carColors[id] =
-            id === 'kitsune-s15' && color.toLowerCase() === '#f5f7fa'
-              ? defaults.carColors[id]
-              : color;
+          const lower = color.toLowerCase();
+          if (id === 'kitsune-s15' && lower === '#f5f7fa') {
+            carColors[id] = defaults.carColors[id];
+          } else if (id === 'pocket-rocket' && (lower === '#ffd23f' || lower === '#f2c14e')) {
+            carColors[id] = defaults.carColors[id];
+          } else {
+            carColors[id] = color;
+          }
         }
       }
     }

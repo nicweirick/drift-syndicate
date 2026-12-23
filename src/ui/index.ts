@@ -87,6 +87,9 @@ export class UISystem {
       onToggleMissions: () => {
         const isOpen = this.modals.toggleMissionsDrawer();
         this.hud.setMissionsButtonActive(isOpen);
+        if (isOpen) {
+          this.hud.hideFixerToast();
+        }
         this.syncTouchState();
       },
       onToggleCameraMode: () => {
@@ -152,6 +155,10 @@ export class UISystem {
         this.syncTouchState();
         callbacks.onResume();
       },
+      onCloseMissionsDrawer: () => {
+        this.hud.setMissionsButtonActive(false);
+        this.syncTouchState();
+      },
       onOpenGarageFromPause: () => {
         if (this.lastSave && this.lastCars.length > 0) {
           this.openGarage(this.lastSave, this.lastCars);
@@ -214,6 +221,10 @@ export class UISystem {
       return { ...EMPTY_TOUCH_INPUT };
     }
     return this.touchControls.getInput();
+  }
+
+  public resetTouchInputs(): void {
+    this.touchControls.resetInputs();
   }
 
   public isAutoGasDriving(): boolean {
@@ -304,6 +315,7 @@ export class UISystem {
     this.titleVisible = true;
     this.floating.setVisible(false);
     this.hud.setVisible(false);
+    this.hud.hideFixerToast();
     this.modals.closeGarage();
     this.modals.closeMissionsDrawer();
     this.modals.setPaused(false);
@@ -324,6 +336,8 @@ export class UISystem {
     this.lastSave = save;
     this.lastCars = cars;
     this.hud.setMissionsButtonActive(false);
+    this.hud.hideFixerToast();
+    this.touchControls.resetInputs();
     this.modals.openGarage(save, cars);
     this.syncTouchState();
   }
@@ -337,8 +351,16 @@ export class UISystem {
     return this.modals.isGarageOpen();
   }
 
+  public isMissionsOpen(): boolean {
+    return this.modals.isMissionsDrawerOpen();
+  }
+
   public setPaused(paused: boolean): void {
     this.hud.setMissionsButtonActive(false);
+    if (paused) {
+      this.hud.hideFixerToast();
+      this.touchControls.resetInputs();
+    }
     this.modals.setPaused(paused);
     this.syncTouchState();
   }
@@ -349,6 +371,8 @@ export class UISystem {
 
   public showOutcomeModal(outcome: OutcomeModalState): void {
     this.hud.setMissionsButtonActive(false);
+    this.hud.hideFixerToast();
+    this.touchControls.resetInputs();
     this.modals.showOutcomeModal(outcome);
     this.syncTouchState();
   }

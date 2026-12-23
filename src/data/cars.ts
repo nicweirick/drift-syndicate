@@ -41,12 +41,12 @@ export const CARS: CarSpec[] = [
   {
     id: 'pocket-rocket',
     name: 'Pocket Rocket',
-    subtitle: 'Featherweight corner-carving Mediterranean hatch',
+    subtitle: 'Turin Heist Hatch — agile Italian Job bullion getaway icon',
     price: 0,
     defaultUnlocked: true,
     bodyStyle: 'hatch',
-    defaultColor: '#f2c14e',
-    accentColor: '#5c4033',
+    defaultColor: '#c84b31',
+    accentColor: '#f5ecd9',
     stats: {
       speed: 62,
       drift: 74,

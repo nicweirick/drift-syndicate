@@ -180,8 +180,10 @@ export class FloatingOverlay {
     }
 
     const scale = mult >= 5 ? 1.07 : mult >= 4 ? 1.03 : 1;
+    const driftX = Math.max(66, Math.min(width - 66, proj.x));
+    const driftY = Math.max(88, Math.min(height - 90, proj.y - 22));
     this.driftWrap.style.opacity = opacity.toFixed(2);
-    this.driftWrap.style.transform = `translate3d(${proj.x.toFixed(1)}px, ${(proj.y - 22).toFixed(1)}px, 0) translate(-50%, -100%) scale(${scale})`;
+    this.driftWrap.style.transform = `translate3d(${driftX.toFixed(1)}px, ${driftY.toFixed(1)}px, 0) translate(-50%, -100%) scale(${scale})`;
   }
 
   private updateSpeechBubbles(
@@ -191,6 +193,10 @@ export class FloatingOverlay {
     height: number
   ): void {
     this.seenIds.clear();
+
+    const marginX = Math.min(82, Math.max(64, width * 0.2));
+    const baseMinY = width <= 640 ? 156 : 118;
+    const maxY = Math.max(baseMinY + 40, height - 110);
 
     for (const b of bubbles) {
       if (b.opacity <= 0.02) continue;
@@ -217,8 +223,12 @@ export class FloatingOverlay {
       }
 
       const clampedOpacity = Math.max(0, Math.min(1, b.opacity));
+      const bx = Math.max(marginX, Math.min(width - marginX, proj.x));
+      // Extra top clearance under top-left minimap + district pill zone
+      const minY = bx < 215 ? Math.max(baseMinY, 158) : baseMinY;
+      const by = Math.max(minY, Math.min(maxY, proj.y - 10));
       node.style.opacity = clampedOpacity.toFixed(2);
-      node.style.transform = `translate3d(${proj.x.toFixed(1)}px, ${(proj.y - 10).toFixed(1)}px, 0) translate(-50%, -100%)`;
+      node.style.transform = `translate3d(${bx.toFixed(1)}px, ${by.toFixed(1)}px, 0) translate(-50%, -100%)`;
     }
 
     // Recycle unused speech bubble DOM nodes
@@ -238,6 +248,10 @@ export class FloatingOverlay {
     height: number
   ): void {
     this.seenIds.clear();
+
+    const placedSlots: Array<{ x: number; y: number }> = [];
+    const marginX = Math.min(90, Math.max(64, width * 0.18));
+    const minY = width <= 640 ? 156 : 118;
 
     for (const p of popups) {
       const dur = Math.max(0.05, p.duration);
@@ -283,8 +297,25 @@ export class FloatingOverlay {
       const opacity = t < 0.65 ? 1 : Math.max(0, (1 - t) / 0.35);
       const risePx = t * 54;
 
+      const px = Math.max(marginX, Math.min(width - marginX, proj.x));
+      let py = Math.max(minY, proj.y - risePx);
+
+      // Vertical stagger so simultaneous popups near the same X never mash together
+      let guard = 0;
+      while (
+        guard < 6 &&
+        placedSlots.some(
+          (slot) => Math.abs(slot.x - px) < 115 && Math.abs(slot.y - py) < 26
+        )
+      ) {
+        py -= 26;
+        guard++;
+      }
+      py = Math.max(64, py);
+      placedSlots.push({ x: px, y: py });
+
       node.style.opacity = opacity.toFixed(2);
-      node.style.transform = `translate3d(${proj.x.toFixed(1)}px, ${(proj.y - risePx).toFixed(1)}px, 0) translate(-50%, -50%) scale(${finalScale.toFixed(3)})`;
+      node.style.transform = `translate3d(${px.toFixed(1)}px, ${py.toFixed(1)}px, 0) translate(-50%, -50%) scale(${finalScale.toFixed(3)})`;
     }
 
     // Recycle unused popup DOM nodes

@@ -83,31 +83,31 @@ export interface PlayerMotionSample {
 const SMASH_QUOTES = [
   'CONES HAVE FAMILIES!',
   'WATCH THE HAY BALES!',
+  'GOLD IN THE TRUNK!',
   'MY TERRACOTTA POT!!',
   'MAMMA MIA!!',
   'WHO PAYS FOR THAT?!',
   'NOT THE LEMONS!!',
-  'MY VINTAGE CRATE!!',
 ];
 
 const DRIFT_QUOTES = [
-  'BELLISSIMO DRIFT!',
+  'TREVI DRIFT!!',
+  'MAKE A WISH!',
   'MY ESPRESSO!',
+  "THE MINI'S LOOSE!",
+  'GOLD IN THE TRUNK!',
+  'BELLISSIMO DRIFT!',
   'MAGNIFICO ANGLE!',
-  'GRAND PRIX FORM!',
   'BRAVO!! 10/10!',
-  'CHE BELLO!!',
-  'CLEAN CORNICHE SLIDE!',
-  'RIVIERA LEGEND!',
 ];
 
 const SPEED_QUOTES = [
+  "THE MINI'S LOOSE!",
   'PIANO, PIANO!!',
-  'SLOW DOWN MANIACO!',
   'MY GELATO!!',
+  'MAKE A WISH!',
+  'SLOW DOWN MANIACO!',
   'ATTENZIONE!!',
-  'WATCH THE LINEN!',
-  'MAMMA MIA CHILL!!',
 ];
 
 const RESPAWN_SECONDS = 25;
@@ -413,7 +413,7 @@ export class PropsAndPedsManager {
       this.addProp('hydrant', hx, hz, 0, colliders, 0.28);
     }
 
-    // 5. Golden Riviera Hay Bales along Corniche bends & Porto Vecchio shoulders!
+    // 5. Golden Riviera Hay Bales along Corniche bends, Porto Vecchio & wide boulevard shoulders!
     const haySpecs: Array<[number, number, number]> = [
       [16, 46, Math.PI * 0.5],
       [16, 50, Math.PI * 0.5],
@@ -432,6 +432,58 @@ export class PropsAndPedsManager {
     ];
     for (const [bx, bz, rot] of haySpecs) {
       this.addProp('barrier', bx, bz, rot, colliders);
+    }
+
+    // 6. Dense "Bowling-Pin" Smash Clusters of Golden Hay Bales & Coral GP Cones
+    // along wide boulevard shoulders & Piazza Trevi approaches (keeping main lanes & ramps clear!)
+    const bowlingClusters: Array<{ x: number; z: number; rot: number; kind: PropKind }> = [
+      // Villa Quarter Grand Boulevard south shoulder (x = -40..-70, z = -168) — 6-pin triangle!
+      { x: -38, z: -168.5, rot: 0, kind: 'barrier' },
+      { x: -41, z: -168.5, rot: 0, kind: 'barrier' },
+      { x: -44, z: -168.5, rot: 0, kind: 'barrier' },
+      { x: -39.5, z: -170.5, rot: 0, kind: 'cone' },
+      { x: -42.5, z: -170.5, rot: 0, kind: 'cone' },
+      { x: -41, z: -172.2, rot: 0, kind: 'cone' },
+
+      // Grand Central Ave wide east shoulder (x = 12, z = -120..-108) — bowling strip!
+      { x: 12.2, z: -118, rot: Math.PI * 0.5, kind: 'barrier' },
+      { x: 12.2, z: -115, rot: Math.PI * 0.5, kind: 'barrier' },
+      { x: 12.2, z: -112, rot: Math.PI * 0.5, kind: 'barrier' },
+      { x: 10.2, z: -116.5, rot: 0, kind: 'cone' },
+      { x: 10.2, z: -113.5, rot: 0, kind: 'cone' },
+      { x: 8.6, z: -115, rot: 0, kind: 'cone' },
+
+      // Piazza Trevi south boulevard shoulder (x = 168.5, z = -112..-102)
+      { x: 168.5, z: -110, rot: Math.PI * 0.5, kind: 'barrier' },
+      { x: 168.5, z: -107, rot: Math.PI * 0.5, kind: 'barrier' },
+      { x: 168.5, z: -104, rot: Math.PI * 0.5, kind: 'barrier' },
+      { x: 170.6, z: -108.5, rot: 0, kind: 'cone' },
+      { x: 170.6, z: -105.5, rot: 0, kind: 'cone' },
+
+      // Cross-City Boulevard wide shoulder near Piazza/Porto border (x = 85..100, z = 12.2)
+      { x: 88, z: 12.2, rot: 0, kind: 'barrier' },
+      { x: 91, z: 12.2, rot: 0, kind: 'barrier' },
+      { x: 94, z: 12.2, rot: 0, kind: 'barrier' },
+      { x: 89.5, z: 10.2, rot: 0, kind: 'cone' },
+      { x: 92.5, z: 10.2, rot: 0, kind: 'cone' },
+      { x: 91, z: 8.6, rot: 0, kind: 'cone' },
+
+      // Villa Quarter west main ave shoulder (x = -191.5, z = -225..-215)
+      { x: -191.5, z: -224, rot: Math.PI * 0.5, kind: 'barrier' },
+      { x: -191.5, z: -221, rot: Math.PI * 0.5, kind: 'barrier' },
+      { x: -191.5, z: -218, rot: Math.PI * 0.5, kind: 'barrier' },
+      { x: -189.4, z: -222.5, rot: 0, kind: 'cone' },
+      { x: -189.4, z: -219.5, rot: 0, kind: 'cone' },
+
+      // Amalfi Corniche beachfront chicane hay-bale bowling line (x = -165..-155, z = 252.5)
+      { x: -164, z: 252.5, rot: 0, kind: 'barrier' },
+      { x: -161, z: 252.5, rot: 0, kind: 'barrier' },
+      { x: -158, z: 252.5, rot: 0, kind: 'barrier' },
+      { x: -162.5, z: 254.6, rot: 0, kind: 'cone' },
+      { x: -159.5, z: 254.6, rot: 0, kind: 'cone' },
+    ];
+    for (const bp of bowlingClusters) {
+      this.addProp(bp.kind, bp.x, bp.z, bp.rot, colliders);
     }
   }
 

@@ -173,13 +173,13 @@ export const LANDMARK_SPOTS = {
  * Convention: heading = 0 points along +Z (fwdX = sin(heading), fwdZ = cos(heading)).
  */
 export const JUMP_RAMPS: JumpRamp[] = [
-  // Cherry Blossom Plaza (2)
+  // Piazza Trevi (2)
   {
     id: 'ramp-sakura-blvd',
-    name: 'Sakura Boulevard Launch',
+    name: 'Piazza Trevi Launch',
     x: 56,
     z: -180,
-    heading: Math.PI / 2, // +X East toward Hero Roundabout
+    heading: Math.PI / 2, // +X East toward Trevi Fountain
     width: 9.5,
     length: 12,
     launchAngleDeg: 22,
@@ -187,22 +187,22 @@ export const JUMP_RAMPS: JumpRamp[] = [
   },
   {
     id: 'ramp-sakura-south',
-    name: 'Sakura South Overpass',
+    name: 'Via Trevi Overpass',
     x: 180,
     z: -64,
-    heading: 0, // +Z South toward Industrial Docks
+    heading: 0, // +Z South toward Porto Vecchio
     width: 9.5,
     length: 12,
     launchAngleDeg: 23,
     minSpeed: 13,
   },
-  // Downtown (2)
+  // Villa Quarter (2)
   {
     id: 'ramp-downtown-ave',
-    name: 'Midtown Sky Leap',
+    name: 'Villa Avenue Leap',
     x: -180,
     z: -135,
-    heading: Math.PI, // -Z North up Downtown Main Ave
+    heading: Math.PI, // -Z North up Villa Main Ave
     width: 9.5,
     length: 12,
     launchAngleDeg: 22,
@@ -210,22 +210,22 @@ export const JUMP_RAMPS: JumpRamp[] = [
   },
   {
     id: 'ramp-downtown-plaza',
-    name: 'Syndicate Alley Kicker',
+    name: 'Palazzo Alley Kicker',
     x: -135,
     z: -180,
-    heading: Math.PI / 2, // +X East toward Grand Central & Sakura
+    heading: Math.PI / 2, // +X East toward Grand Central & Piazza Trevi
     width: 9.5,
     length: 12,
     launchAngleDeg: 22,
     minSpeed: 13,
   },
-  // Coastal Highway (2)
+  // Amalfi Corniche (2)
   {
     id: 'ramp-coastal-beach',
-    name: 'Sunset Beach Mega-Ramp',
+    name: 'Amalfi Beach Mega-Ramp',
     x: -130,
     z: 264,
-    heading: -Math.PI / 2, // -X West along Beachfront Highway
+    heading: -Math.PI / 2, // -X West along Amalfi Beachfront
     width: 10,
     length: 13,
     launchAngleDeg: 25,
@@ -233,22 +233,22 @@ export const JUMP_RAMPS: JumpRamp[] = [
   },
   {
     id: 'ramp-coastal-touge',
-    name: 'Palm Touge Launcher',
+    name: 'Corniche Touge Launcher',
     x: -270,
     z: 135,
-    heading: 0, // +Z South down West Beach Blvd
+    heading: 0, // +Z South down West Corniche Blvd
     width: 9.5,
     length: 12,
     launchAngleDeg: 23,
     minSpeed: 13,
   },
-  // Industrial Docks (2)
+  // Porto Vecchio (2)
   {
     id: 'ramp-docks-quay',
-    name: 'Harbor Pier Mega-Jump',
+    name: 'Porto Vecchio Pier Jump',
     x: 115,
     z: 295,
-    heading: Math.PI / 2, // +X East along South Quay waterfront
+    heading: Math.PI / 2, // +X East along Porto Vecchio Quay
     width: 10,
     length: 13,
     launchAngleDeg: 25,
@@ -256,10 +256,10 @@ export const JUMP_RAMPS: JumpRamp[] = [
   },
   {
     id: 'ramp-docks-yard',
-    name: 'Container Yard Sky-Jump',
+    name: 'Marina Quay Sky-Jump',
     x: 180,
     z: 95,
-    heading: 0, // +Z South down Docks Meridian Ave
+    heading: 0, // +Z South down Porto Marina Ave
     width: 9.5,
     length: 12,
     launchAngleDeg: 24,
@@ -297,7 +297,7 @@ export const SPAWN_POINT = {
 
 export const DISTRICT_LABELS: Record<DistrictId, string> = {
   downtown: 'Villa Quarter',
-  sakura: 'Piazza del Sole',
+  sakura: 'Piazza Trevi',
   coastal: 'Amalfi Corniche',
   docks: 'Porto Vecchio',
 };
@@ -986,19 +986,12 @@ export function buildWorldMapData(): WorldMapData {
     );
   }
 
-  // Piazza del Sole Center Island: Mediterranean Cypress, Citrus & Bougainvillea!
-  const islandTreeAngles = [0.4, 1.65, 2.9, 4.15, 5.4];
-  for (let i = 0; i < islandTreeAngles.length; i++) {
-    const a = islandTreeAngles[i];
-    const r = 11.2;
-    trees.push({
-      x: rcx + Math.cos(a) * r,
-      z: rcz + Math.sin(a) * r,
-      kind: i % 3 === 0 ? 'cypress' : i % 3 === 1 ? 'sakura' : 'lemon',
-      scale: 1.15 + (i % 2) * 0.18,
-      seed: 900 + i * 37,
-    });
-  }
+  // Piazza Trevi Center Island: 2 slender cypress accents tucked behind rear NW/NE corners
+  // of the Baroque Palazzo Poli facade so the entire Trevi Fountain & turquoise pool stay unobstructed!
+  trees.push(
+    { x: rcx - 14.5, z: rcz - 14.2, kind: 'cypress', scale: 1.12, seed: 901 },
+    { x: rcx + 14.5, z: rcz - 14.2, kind: 'cypress', scale: 1.12, seed: 902 },
+  );
 
   // Outer Roundabout Plaza Ring: Espresso Cast-Iron Lamps, Cypress, Lemon & Bougainvillea!
   const ringCount = 16;

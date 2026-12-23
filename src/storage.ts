@@ -64,24 +64,24 @@ export const NPC_LEADERBOARD_BENCHMARKS: {
 } = {
   bestDrift: [
     { name: 'THE BOSS', tag: 'Syndicate Apex', value: 6400 },
-    { name: 'SORA', tag: 'Sakura Plaza', value: 4200 },
-    { name: 'LUNA', tag: 'Coastal Touge', value: 2800 },
-    { name: 'VEX', tag: 'Downtown', value: 1650 },
-    { name: 'MARCO', tag: 'Pier 9', value: 950 },
+    { name: 'SORA', tag: 'Piazza del Sole', value: 4200 },
+    { name: 'LUNA', tag: 'Amalfi Corniche', value: 2800 },
+    { name: 'VEX', tag: 'Villa Quarter', value: 1650 },
+    { name: 'MARCO', tag: 'Porto Vecchio', value: 950 },
   ],
   longestJump: [
     { name: 'MARCO', tag: 'Dune Bruiser', value: 58 },
     { name: 'THE BOSS', tag: 'Phantom V12', value: 49 },
-    { name: 'LUNA', tag: 'Coastal Pier', value: 38 },
+    { name: 'LUNA', tag: 'Amalfi Pier', value: 38 },
     { name: 'VEX', tag: 'Kuro GT-40', value: 29 },
     { name: 'SORA', tag: 'Kitsune S15', value: 21 },
   ],
   totalEarned: [
-    { name: 'THE BOSS', tag: 'Syndicate', value: 42000 },
-    { name: 'SORA', tag: 'Sakura Plaza', value: 22500 },
-    { name: 'LUNA', tag: 'Coastal', value: 14000 },
-    { name: 'VEX', tag: 'Downtown', value: 7800 },
-    { name: 'MARCO', tag: 'Docks', value: 3600 },
+    { name: 'THE BOSS', tag: 'Riviera Syndicate', value: 42000 },
+    { name: 'SORA', tag: 'Piazza del Sole', value: 22500 },
+    { name: 'LUNA', tag: 'Amalfi Corniche', value: 14000 },
+    { name: 'VEX', tag: 'Villa Quarter', value: 7800 },
+    { name: 'MARCO', tag: 'Porto Vecchio', value: 3600 },
   ],
   missions: {
     'sakura-drift': [
@@ -268,7 +268,10 @@ export function loadSave(): SaveData {
     if (parsed.carColors && typeof parsed.carColors === 'object') {
       for (const [id, color] of Object.entries(parsed.carColors)) {
         if (validCarIds.has(id) && typeof color === 'string' && color.startsWith('#')) {
-          carColors[id] = color;
+          carColors[id] =
+            id === 'kitsune-s15' && color.toLowerCase() === '#f5f7fa'
+              ? defaults.carColors[id]
+              : color;
         }
       }
     }

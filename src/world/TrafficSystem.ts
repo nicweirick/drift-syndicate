@@ -1,12 +1,7 @@
 import * as THREE from 'three';
 import { SpeechBubbleData, TrafficObstacle } from '../types';
 import { HERO_ROUNDABOUT } from './MapLayout';
-import {
-  INK_COLOR,
-  addInkEdges,
-  addInvertedOutline,
-  createToonMaterial,
-} from './ToonMaterials';
+import { createGlossyRivieraMaterial, createToonMaterial } from './ToonMaterials';
 
 type TrafficArchetype = 'taxi' | 'sedan' | 'hatch' | 'van';
 
@@ -42,7 +37,6 @@ interface TrafficCar {
   vz: number;
   heading: number;
   radius: number;
-  // Knockback & recovery stun state
   knockX: number;
   knockZ: number;
   knockVx: number;
@@ -50,7 +44,6 @@ interface TrafficCar {
   stunTimer: number;
   wobblePhase: number;
   wobbleAmp: number;
-  // Comic speech bubble on bump!
   bubbleText: string | null;
   bubbleAge: number;
   bubbleDuration: number;
@@ -58,13 +51,13 @@ interface TrafficCar {
 }
 
 const TRAFFIC_QUOTES = [
-  'HEY! MY PAINT!',
+  'MAMMA MIA! MY PAINT!',
+  'WATCH THE CHROME!',
   'INSURANCE!!',
-  'WATCH THE BUMPER!',
+  'ATTENZIONE!!',
+  'MY ESPRESSO VAN!!',
   'I JUST WAXED THIS!',
-  'MY CAB!!',
-  'CHECK YOUR MIRRORS!',
-  'EASY MANIAC!!',
+  'BELLISSIMO... NOT!',
 ];
 
 function wrapAngle(a: number): number {
@@ -73,11 +66,6 @@ function wrapAngle(a: number): number {
   return a;
 }
 
-/**
- * Generates a smooth rounded-corner clockwise closed waypoint polyline inset by `laneOffset`
- * so cars travel cleanly in the right-hand lane (`+8.2u` off road centerline, clear of all
- * centered jump ramps and 3+ units inside road curbs!).
- */
 function buildInsetRectLoop(
   minX: number,
   maxX: number,
@@ -92,12 +80,11 @@ function buildInsetRectLoop(
   const z1 = maxZ - laneOffset;
   const r = cornerRadius;
 
-  // Clockwise in XZ (+X east, +Z south): Top (W->E), Right (N->S), Bottom (E->W), Left (S->N)
   const corners: Array<{ cx: number; cz: number; startA: number; endA: number }> = [
-    { cx: x1 - r, cz: z0 + r, startA: -Math.PI * 0.5, endA: 0 }, // NE corner
-    { cx: x1 - r, cz: z1 - r, startA: 0, endA: Math.PI * 0.5 }, // SE corner
-    { cx: x0 + r, cz: z1 - r, startA: Math.PI * 0.5, endA: Math.PI }, // SW corner
-    { cx: x0 + r, cz: z0 + r, startA: Math.PI, endA: Math.PI * 1.5 }, // NW corner
+    { cx: x1 - r, cz: z0 + r, startA: -Math.PI * 0.5, endA: 0 },
+    { cx: x1 - r, cz: z1 - r, startA: 0, endA: Math.PI * 0.5 },
+    { cx: x0 + r, cz: z1 - r, startA: Math.PI * 0.5, endA: Math.PI },
+    { cx: x0 + r, cz: z0 + r, startA: Math.PI, endA: Math.PI * 1.5 },
   ];
 
   const points: Waypoint[] = [];
@@ -149,7 +136,6 @@ function sampleLoop(
     const angle = (dWrap / loop.radius) * (loop.ccw ? -1 : 1);
     out.x = loop.cx + Math.cos(angle) * loop.radius;
     out.z = loop.cz + Math.sin(angle) * loop.radius;
-    // Tangent direction
     const tx = loop.ccw ? Math.sin(angle) : -Math.sin(angle);
     const tz = loop.ccw ? -Math.cos(angle) : Math.cos(angle);
     out.heading = Math.atan2(tx, tz);
@@ -174,9 +160,8 @@ function sampleLoop(
 }
 
 /**
- * 16 pooled cel-shaded AI civilian vehicles cruising closed right-hand-lane loops
- * across all 4 districts (Downtown, Sakura Plaza + Hero Roundabout inner lane,
- * Coastal Highway, Industrial Docks). Zero per-frame mesh or array allocations!
+ * 16 pooled vintage European Riviera vehicles (cream cabs, mint compacts, coral hatchbacks,
+ * cobalt sedans, espresso café vans) with smooth glossy coachwork & chrome trim — ZERO black outlines!
  */
 export class TrafficSystem {
   private readonly root: THREE.Group;
@@ -186,12 +171,12 @@ export class TrafficSystem {
   private readonly minimapPoints: Array<{ x: number; z: number }> = [];
   private readonly sampleScratch = { x: 0, z: 0, heading: 0 };
 
-  // Shared emissive & headlight beam materials driven cleanly by setNightMode(darkness)
-  private readonly headlightMat: THREE.MeshToonMaterial;
-  private readonly taillightMat: THREE.MeshToonMaterial;
-  private readonly taxiSignMat: THREE.MeshToonMaterial;
+  private readonly headlightMat: THREE.MeshLambertMaterial;
+  private readonly taillightMat: THREE.MeshLambertMaterial;
+  private readonly taxiSignMat: THREE.MeshLambertMaterial;
   private readonly beamMat: THREE.MeshBasicMaterial;
   private readonly beamMeshes: THREE.Mesh[] = [];
+  private readonly chromeMat: THREE.MeshStandardMaterial;
 
   private quoteIdx = 0;
   private darkness = 0;
@@ -201,20 +186,21 @@ export class TrafficSystem {
     this.root.name = 'AmbientStreetTraffic';
     scene.add(this.root);
 
-    this.headlightMat = createToonMaterial(0xfff9dc, {
-      emissive: 0xffeeb0,
-      emissiveIntensity: 0.25,
+    this.chromeMat = createGlossyRivieraMaterial(0xeae6dc, { roughness: 0.22, metalness: 0.65 });
+    this.headlightMat = createToonMaterial(0xfff7dc, {
+      emissive: 0xffe8a6,
+      emissiveIntensity: 0.28,
     });
-    this.taillightMat = createToonMaterial(0xd92b3a, {
-      emissive: 0xff2838,
+    this.taillightMat = createToonMaterial(0xd9483b, {
+      emissive: 0xff3b30,
       emissiveIntensity: 0.35,
     });
-    this.taxiSignMat = createToonMaterial(0xffe156, {
-      emissive: 0xffd23f,
+    this.taxiSignMat = createToonMaterial(0xf5c249, {
+      emissive: 0xf5b832,
       emissiveIntensity: 0.25,
     });
     this.beamMat = new THREE.MeshBasicMaterial({
-      color: 0xfff0ba,
+      color: 0xffefc2,
       transparent: true,
       opacity: 0,
       blending: THREE.AdditiveBlending,
@@ -222,20 +208,15 @@ export class TrafficSystem {
       side: THREE.DoubleSide,
     });
 
-    // 5 closed loops covering all 4 districts cleanly on right-hand lanes!
     this.loops = [
-      // Loop 0: Downtown City Loop (4 cars)
-      buildInsetRectLoop(-310, 0, -360, 0, 8.2, 6.5),
-      // Loop 1: Sakura Plaza Perimeter Loop (3 cars)
-      buildInsetRectLoop(0, 320, -360, 0, 8.2, 6.5),
-      // Loop 2: Hero Roundabout Inner Cruise Lane (3 cars, r = 34.5 inside magenta drift ring!)
-      buildCircleLoop(HERO_ROUNDABOUT.x, HERO_ROUNDABOUT.z, 34.5, true),
-      // Loop 3: Coastal Oceanfront Loop (3 cars)
-      buildInsetRectLoop(-270, 0, 0, 264, 8.2, 6.5),
-      // Loop 4: Industrial Docks Harbor Loop (3 cars)
-      buildInsetRectLoop(0, 295, 0, 295, 8.2, 6.5),
+      buildInsetRectLoop(-310, 0, -360, 0, 8.2, 6.5), // Villa Quarter
+      buildInsetRectLoop(0, 320, -360, 0, 8.2, 6.5), // Piazza del Sole Perimeter
+      buildCircleLoop(HERO_ROUNDABOUT.x, HERO_ROUNDABOUT.z, 34.5, true), // Piazza Roundabout
+      buildInsetRectLoop(-270, 0, 0, 264, 8.2, 6.5), // Amalfi Corniche
+      buildInsetRectLoop(0, 295, 0, 295, 8.2, 6.5), // Porto Vecchio
     ];
 
+    // Curated vintage European Riviera vehicle palette
     const specs: Array<{
       loop: number;
       frac: number;
@@ -243,31 +224,31 @@ export class TrafficSystem {
       color: number;
       speed: number;
     }> = [
-      // Downtown (4)
-      { loop: 0, frac: 0.08, archetype: 'taxi', color: 0xf5c42e, speed: 12.8 },
-      { loop: 0, frac: 0.33, archetype: 'sedan', color: 0x5c9fd6, speed: 12.2 },
-      { loop: 0, frac: 0.58, archetype: 'van', color: 0xece8de, speed: 11.2 },
-      { loop: 0, frac: 0.83, archetype: 'hatch', color: 0xe05858, speed: 13.0 },
+      // Villa Quarter (4)
+      { loop: 0, frac: 0.08, archetype: 'taxi', color: 0xf4e8ce, speed: 12.8 },
+      { loop: 0, frac: 0.33, archetype: 'sedan', color: 0x4aa89c, speed: 12.2 },
+      { loop: 0, frac: 0.58, archetype: 'van', color: 0x5d402d, speed: 11.2 },
+      { loop: 0, frac: 0.83, archetype: 'hatch', color: 0xd96148, speed: 13.0 },
 
-      // Sakura Perimeter (3)
-      { loop: 1, frac: 0.14, archetype: 'sedan', color: 0x62c4a0, speed: 12.5 },
-      { loop: 1, frac: 0.48, archetype: 'taxi', color: 0xf5c42e, speed: 13.0 },
-      { loop: 1, frac: 0.80, archetype: 'hatch', color: 0xf28da8, speed: 12.4 },
+      // Piazza del Sole Perimeter (3)
+      { loop: 1, frac: 0.14, archetype: 'sedan', color: 0x3874ad, speed: 12.5 },
+      { loop: 1, frac: 0.48, archetype: 'taxi', color: 0xf2c24f, speed: 13.0 },
+      { loop: 1, frac: 0.8, archetype: 'hatch', color: 0xead7b5, speed: 12.4 },
 
-      // Sakura Roundabout Inner Ring (3)
-      { loop: 2, frac: 0.05, archetype: 'taxi', color: 0xf5c42e, speed: 11.4 },
-      { loop: 2, frac: 0.38, archetype: 'hatch', color: 0x79cc52, speed: 11.4 },
-      { loop: 2, frac: 0.72, archetype: 'sedan', color: 0xeae2d0, speed: 11.4 },
+      // Piazza del Sole Roundabout Inner Ring (3)
+      { loop: 2, frac: 0.05, archetype: 'taxi', color: 0xf4e8ce, speed: 11.4 },
+      { loop: 2, frac: 0.38, archetype: 'hatch', color: 0x5ab59e, speed: 11.4 },
+      { loop: 2, frac: 0.72, archetype: 'sedan', color: 0xe38c64, speed: 11.4 },
 
-      // Coastal Highway (3)
-      { loop: 3, frac: 0.12, archetype: 'hatch', color: 0x4bc6d8, speed: 13.4 },
-      { loop: 3, frac: 0.46, archetype: 'sedan', color: 0xf27a5e, speed: 13.0 },
-      { loop: 3, frac: 0.78, archetype: 'van', color: 0xf5e9cc, speed: 11.8 },
+      // Amalfi Corniche (3)
+      { loop: 3, frac: 0.12, archetype: 'hatch', color: 0x52c2cc, speed: 13.4 },
+      { loop: 3, frac: 0.46, archetype: 'sedan', color: 0xf2e4c8, speed: 13.0 },
+      { loop: 3, frac: 0.78, archetype: 'van', color: 0x6b4c36, speed: 11.8 },
 
-      // Industrial Docks (3)
-      { loop: 4, frac: 0.10, archetype: 'van', color: 0xf08c32, speed: 11.4 },
-      { loop: 4, frac: 0.44, archetype: 'sedan', color: 0x7c8ea8, speed: 12.2 },
-      { loop: 4, frac: 0.76, archetype: 'taxi', color: 0xf5c42e, speed: 12.6 },
+      // Porto Vecchio (3)
+      { loop: 4, frac: 0.1, archetype: 'van', color: 0xc96442, speed: 11.4 },
+      { loop: 4, frac: 0.44, archetype: 'sedan', color: 0x67839c, speed: 12.2 },
+      { loop: 4, frac: 0.76, archetype: 'taxi', color: 0xf2c24f, speed: 12.6 },
     ];
 
     for (let i = 0; i < specs.length; i++) {
@@ -333,101 +314,96 @@ export class TrafficSystem {
     const bodyTilt = new THREE.Group();
     group.add(bodyTilt);
 
-    const bodyMat = createToonMaterial(colorHex);
-    const glassMat = createToonMaterial(0x28384d);
-    const bumperMat = createToonMaterial(0x282d38);
-    const wheelMat = createToonMaterial(0x1f222c);
+    const bodyMat = createGlossyRivieraMaterial(colorHex, { roughness: 0.28, metalness: 0.2 });
+    const creamTopMat = createGlossyRivieraMaterial(0xf7eedc, { roughness: 0.3, metalness: 0.15 });
+    const glassMat = createGlossyRivieraMaterial(0x2c4257, { roughness: 0.16, metalness: 0.35 });
+    const wheelMat = createToonMaterial(0x302924);
+    const hubMat = this.chromeMat;
 
-    // Dimensions per archetype (facing +Z in local space!)
-    let w = 2.05;
-    let h = 0.82;
-    let len = 4.35;
-    let cabW = 1.78;
-    let cabH = 0.72;
-    let cabLen = 2.15;
+    let w = 2.04;
+    let h = 0.8;
+    let len = 4.32;
+    let cabW = 1.76;
+    let cabH = 0.7;
+    let cabLen = 2.12;
     let cabZ = -0.15;
 
     if (archetype === 'hatch') {
-      w = 1.92;
-      h = 0.76;
-      len = 3.7;
-      cabW = 1.68;
-      cabH = 0.7;
-      cabLen = 1.95;
+      w = 1.9;
+      h = 0.74;
+      len = 3.68;
+      cabW = 1.66;
+      cabH = 0.68;
+      cabLen = 1.92;
       cabZ = -0.22;
     } else if (archetype === 'van') {
-      w = 2.15;
-      h = 1.55;
-      len = 4.85;
-      cabW = 2.05;
+      w = 2.14;
+      h = 1.52;
+      len = 4.82;
+      cabW = 2.04;
       cabH = 0.42;
       cabLen = 3.6;
-      cabZ = -0.25;
+      cabZ = -0.22;
     }
 
-    // Main lower chassis
+    // Main glossy European coachwork body
     const bodyGeo = new THREE.BoxGeometry(w, h, len);
     const bodyMesh = new THREE.Mesh(bodyGeo, bodyMat);
     bodyMesh.position.y = 0.42 + h * 0.5;
     bodyMesh.castShadow = true;
     bodyMesh.receiveShadow = true;
-    addInkEdges(bodyMesh, 25);
     bodyTilt.add(bodyMesh);
 
-    // Cabin / Greenhouse
+    // Classic two-tone cream roof / upper café van body
     const cabGeo = new THREE.BoxGeometry(cabW, cabH, cabLen);
-    const cabMesh = new THREE.Mesh(cabGeo, archetype === 'van' ? bodyMat : glassMat);
+    const cabMesh = new THREE.Mesh(cabGeo, archetype === 'van' ? creamTopMat : glassMat);
     cabMesh.position.set(0, 0.42 + h + cabH * 0.48, cabZ);
     cabMesh.castShadow = true;
-    addInkEdges(cabMesh, 25);
     bodyTilt.add(cabMesh);
 
-    // Roof cap on sedan / taxi / hatch
     if (archetype !== 'van') {
-      const roofGeo = new THREE.BoxGeometry(cabW * 0.94, 0.12, cabLen * 0.88);
-      const roofMesh = new THREE.Mesh(roofGeo, bodyMat);
+      const roofGeo = new THREE.BoxGeometry(cabW * 0.94, 0.13, cabLen * 0.88);
+      const roofMesh = new THREE.Mesh(roofGeo, archetype === 'hatch' ? creamTopMat : bodyMat);
       roofMesh.position.set(0, 0.42 + h + cabH + 0.04, cabZ);
-      addInkEdges(roofMesh, 25);
       bodyTilt.add(roofMesh);
     } else {
-      // Van front windshield band
-      const wsGeo = new THREE.BoxGeometry(w * 0.86, 0.62, 0.14);
+      const wsGeo = new THREE.BoxGeometry(w * 0.84, 0.62, 0.14);
       const wsMesh = new THREE.Mesh(wsGeo, glassMat);
       wsMesh.position.set(0, 1.48, len * 0.5 - 0.04);
       bodyTilt.add(wsMesh);
     }
 
-    // Taxi glowing roof sign!
     if (archetype === 'taxi') {
-      const signGeo = new THREE.BoxGeometry(0.76, 0.28, 0.34);
+      const signGeo = new THREE.BoxGeometry(0.76, 0.26, 0.34);
       const signMesh = new THREE.Mesh(signGeo, this.taxiSignMat);
       signMesh.position.set(0, 0.42 + h + cabH + 0.22, cabZ + 0.1);
-      addInkEdges(signMesh, 25);
       bodyTilt.add(signMesh);
     }
 
-    // Front & rear dark bumpers
-    const bumperGeo = new THREE.BoxGeometry(w * 1.03, 0.26, 0.24);
-    const fBumper = new THREE.Mesh(bumperGeo, bumperMat);
+    // Polished chrome bumpers front & rear!
+    const bumperGeo = new THREE.BoxGeometry(w * 1.03, 0.22, 0.22);
+    const fBumper = new THREE.Mesh(bumperGeo, this.chromeMat);
     fBumper.position.set(0, 0.46, len * 0.5 + 0.05);
     bodyTilt.add(fBumper);
-    const rBumper = new THREE.Mesh(bumperGeo, bumperMat);
+    const rBumper = new THREE.Mesh(bumperGeo, this.chromeMat);
     rBumper.position.set(0, 0.46, -len * 0.5 - 0.05);
     bodyTilt.add(rBumper);
 
-    // Headlights (+Z front) & Taillights (-Z rear)
-    const lampGeo = new THREE.BoxGeometry(0.38, 0.22, 0.1);
+    // Round vintage chrome-bezel headlights & warm ruby taillights
+    const hlGeo = new THREE.CylinderGeometry(0.18, 0.18, 0.12, 10);
+    hlGeo.rotateX(Math.PI * 0.5);
+    const tlGeo = new THREE.BoxGeometry(0.36, 0.2, 0.1);
     for (const sx of [-w * 0.34, w * 0.34]) {
-      const hl = new THREE.Mesh(lampGeo, this.headlightMat);
+      const hl = new THREE.Mesh(hlGeo, this.headlightMat);
       hl.position.set(sx, 0.78, len * 0.5 + 0.02);
       bodyTilt.add(hl);
 
-      const tl = new THREE.Mesh(lampGeo, this.taillightMat);
+      const tl = new THREE.Mesh(tlGeo, this.taillightMat);
       tl.position.set(sx, 0.78, -len * 0.5 - 0.02);
       bodyTilt.add(tl);
     }
 
-    // Translucent ground headlight light-cone (glows brightly at Sunset & Night, 0 PointLight cost!)
+    // Translucent ground headlight beam cone (illuminates at Sunset & Night)
     const beamShape = new THREE.Shape();
     beamShape.moveTo(-0.82, 0);
     beamShape.lineTo(0.82, 0);
@@ -443,23 +419,25 @@ export class TrafficSystem {
     group.add(beam);
     this.beamMeshes.push(beam);
 
-    // 4 stylized cel-shaded wheels with inverted-hull ink outlines
-    const wheelGeo = new THREE.CylinderGeometry(0.38, 0.38, 0.28, 10);
+    // Smooth wheels with chrome hubcaps (no harsh black outlines!)
+    const wheelGeo = new THREE.CylinderGeometry(0.38, 0.38, 0.28, 12);
     wheelGeo.rotateZ(Math.PI * 0.5);
+    const hubGeo = new THREE.CylinderGeometry(0.2, 0.2, 0.3, 10);
+    hubGeo.rotateZ(Math.PI * 0.5);
     const wheels: THREE.Mesh[] = [];
     const wheelZ = len * 0.32;
     const wheelX = w * 0.49;
-    const wheelSpots: Array<[number, number]> = [
+    for (const [wx, wz] of [
       [-wheelX, wheelZ],
       [wheelX, wheelZ],
       [-wheelX, -wheelZ],
       [wheelX, -wheelZ],
-    ];
-    for (const [wx, wz] of wheelSpots) {
+    ]) {
       const wm = new THREE.Mesh(wheelGeo, wheelMat);
       wm.position.set(wx, 0.38, wz);
       wm.castShadow = true;
-      addInvertedOutline(wm, 1.12, INK_COLOR);
+      const hub = new THREE.Mesh(hubGeo, hubMat);
+      wm.add(hub);
       group.add(wm);
       wheels.push(wm);
     }
@@ -471,9 +449,9 @@ export class TrafficSystem {
     this.darkness = Math.max(0, Math.min(1, darkness));
     const nightBoost = Math.max(0, (this.darkness - 0.2) / 0.8);
 
-    this.headlightMat.emissiveIntensity = 0.25 + nightBoost * 1.45;
+    this.headlightMat.emissiveIntensity = 0.28 + nightBoost * 1.45;
     this.taillightMat.emissiveIntensity = 0.35 + nightBoost * 1.15;
-    this.taxiSignMat.emissiveIntensity = 0.2 + nightBoost * 1.25;
+    this.taxiSignMat.emissiveIntensity = 0.22 + nightBoost * 1.25;
 
     const beamOp = nightBoost * 0.34;
     this.beamMat.opacity = beamOp;
@@ -499,8 +477,8 @@ export class TrafficSystem {
 
       if (car.bubbleCooldown <= 0) {
         car.bubbleText =
-          car.archetype === 'taxi' && this.quoteIdx % 2 === 0
-            ? 'MY CAB!!'
+          car.archetype === 'van' && this.quoteIdx % 2 === 0
+            ? 'MY ESPRESSO VAN!!'
             : TRAFFIC_QUOTES[this.quoteIdx % TRAFFIC_QUOTES.length];
         this.quoteIdx++;
         car.bubbleAge = 0;
@@ -535,7 +513,6 @@ export class TrafficSystem {
         car.bubbleCooldown = Math.max(0, car.bubbleCooldown - safeDt);
       }
 
-      // Compute forward spacing & yield against cars ahead + player
       let desiredSpeed = car.baseSpeed;
 
       if (car.stunTimer > 0) {
@@ -545,7 +522,6 @@ export class TrafficSystem {
         const fwdX = Math.sin(car.heading);
         const fwdZ = Math.cos(car.heading);
 
-        // Yield gently if player is directly in front
         const pdx = playerX - car.x;
         const pdz = playerZ - car.z;
         const pDistSq = pdx * pdx + pdz * pdz;
@@ -557,7 +533,6 @@ export class TrafficSystem {
           }
         }
 
-        // Prevent stacking against any other traffic car ahead!
         for (let j = 0; j < this.cars.length; j++) {
           if (i === j) continue;
           const other = this.cars[j];
@@ -573,22 +548,18 @@ export class TrafficSystem {
         }
       }
 
-      // Smooth acceleration / braking
       const rate = desiredSpeed < car.curSpeed ? 6.5 : 3.2;
       car.curSpeed += (desiredSpeed - car.curSpeed) * Math.min(1, rate * safeDt);
       car.distAlong = (car.distAlong + car.curSpeed * safeDt) % loop.totalLen;
 
-      // Sample lane centerline
       sampleLoop(loop, car.distAlong, this.sampleScratch);
 
-      // Integrate damped knockback displacement + smooth return to lane
       car.knockX += car.knockVx * safeDt;
       car.knockZ += car.knockVz * safeDt;
       const velDamp = Math.exp(-5.0 * safeDt);
       car.knockVx *= velDamp;
       car.knockVz *= velDamp;
 
-      // Clamp max lateral knockback so car never gets pushed inside buildings
       const kLen = Math.hypot(car.knockX, car.knockZ);
       if (kLen > 5.2) {
         const s = 5.2 / kLen;
@@ -609,11 +580,9 @@ export class TrafficSystem {
       car.vx = safeDt > 1e-4 ? (car.x - prevX) / safeDt : 0;
       car.vz = safeDt > 1e-4 ? (car.z - prevZ) / safeDt : 0;
 
-      // Smooth heading turn around corners
       const dh = wrapAngle(this.sampleScratch.heading - car.heading);
       car.heading = wrapAngle(car.heading + dh * Math.min(1, 9.5 * safeDt));
 
-      // Body wobble rock after being bumped
       if (car.wobbleAmp > 0.004) {
         car.wobblePhase += safeDt * 18;
         car.wobbleAmp *= Math.exp(-3.4 * safeDt);
@@ -624,7 +593,6 @@ export class TrafficSystem {
         car.bodyTilt.rotation.x = 0;
       }
 
-      // Spin wheels cleanly
       const spinDelta = (car.curSpeed / 0.38) * safeDt;
       for (let w = 0; w < car.wheels.length; w++) {
         car.wheels[w].rotation.x += spinDelta;
@@ -633,7 +601,6 @@ export class TrafficSystem {
       car.group.position.set(car.x, 0, car.z);
       car.group.rotation.y = car.heading;
 
-      // Sync pre-allocated obstacle & minimap records
       const obs = this.obstacles[i];
       obs.x = car.x;
       obs.z = car.z;
@@ -645,7 +612,6 @@ export class TrafficSystem {
       mp.x = car.x;
       mp.z = car.z;
 
-      // Emit comic speech bubble if bumped!
       if (car.bubbleText !== null) {
         car.bubbleAge += safeDt;
         if (car.bubbleAge >= car.bubbleDuration) {

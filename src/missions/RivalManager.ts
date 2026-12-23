@@ -16,7 +16,6 @@ import {
   isPointBlocked,
 } from './MissionDefinitions';
 import {
-  addInkOutline,
   createMissionToonMaterial,
   disposeSubtree,
   wrapAngle,
@@ -127,29 +126,35 @@ function createEmptyVehicleState(): VehicleState {
 }
 
 /**
- * Fallback cel-shaded racer mesh if no external `buildPlayerCar` factory is provided.
+ * Fallback sunlit satin-painted racer mesh if no external `buildPlayerCar` factory is provided.
  */
 function buildFallbackRivalMesh(_spec: CarSpec, colorOverride?: string): RivalMeshHandle {
   const group = new THREE.Group();
-  const bodyMat = createMissionToonMaterial(colorOverride ?? '#ff2e97');
-  const glassMat = createMissionToonMaterial('#1e293b');
-  const wingMat = createMissionToonMaterial('#141824');
+  const bodyMat = createMissionToonMaterial(colorOverride ?? '#c84b31', {
+    roughness: 0.28,
+    metalness: 0.22,
+  });
+  const glassMat = createMissionToonMaterial('#2a3648', {
+    roughness: 0.2,
+    metalness: 0.35,
+  });
+  const wingMat = createMissionToonMaterial('#4a3525', {
+    roughness: 0.45,
+    metalness: 0.15,
+  });
 
   const chassis = new THREE.Mesh(new THREE.BoxGeometry(2.25, 0.72, 4.75), bodyMat);
   chassis.position.y = 0.62;
   chassis.castShadow = true;
-  addInkOutline(chassis, 20);
   group.add(chassis);
 
   const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.82, 0.58, 2.05), glassMat);
   cabin.position.set(0, 1.2, -0.2);
   cabin.castShadow = true;
-  addInkOutline(cabin, 20);
   group.add(cabin);
 
   const wing = new THREE.Mesh(new THREE.BoxGeometry(2.15, 0.14, 0.45), wingMat);
   wing.position.set(0, 1.38, -2.05);
-  addInkOutline(wing, 20);
   group.add(wing);
 
   return {
@@ -210,13 +215,16 @@ export class RivalManager {
       return existing;
     }
 
+    const colLower = profile.color.toLowerCase();
     const custom: CarCustomization = {
       spoiler: spec.bodyStyle === 'boss' || spec.bodyStyle === 'hyper' ? 'twin' : 'gt',
       underglow:
-        profile.color.toLowerCase() === '#ff4da6' || profile.color.toLowerCase() === '#ff2e97'
+        colLower === '#c94c7c' || colLower === '#ff4da6'
           ? 'pink'
-          : profile.color.toLowerCase() === '#2dd4bf'
+          : colLower === '#2ea3b2' || colLower === '#2dd4bf'
           ? 'cyan'
+          : colLower === '#c84b31' || colLower === '#d4533b'
+          ? 'crimson'
           : 'gold',
       smokeStyle: spec.tuning.smokeStyle,
     };
@@ -225,16 +233,16 @@ export class RivalManager {
     const handle: RivalMeshHandle =
       built instanceof THREE.Group ? { group: built } : built;
 
-    // Floating inverted cel-shaded rival marker chevron above roof
+    // Floating sunlit inverted pyramid rival marker above roof (no black comic outlines)
     const coneGeo = new THREE.ConeGeometry(0.75, 1.35, 4);
     coneGeo.rotateX(Math.PI);
     const markerMat = createMissionToonMaterial(profile.color, {
       emissive: profile.color,
-      emissiveIntensity: 0.55,
+      emissiveIntensity: 0.48,
+      roughness: 0.35,
     });
     const markerMesh = new THREE.Mesh(coneGeo, markerMat);
     markerMesh.position.set(0, 3.6, 0);
-    addInkOutline(markerMesh, 18);
     handle.group.add(markerMesh);
 
     handle.setNightMode?.(this.darkness);

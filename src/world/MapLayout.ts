@@ -103,7 +103,7 @@ export interface CraneDef {
 export interface TreeDef {
   x: number;
   z: number;
-  kind: 'green' | 'sakura' | 'palm';
+  kind: 'green' | 'sakura' | 'palm' | 'cypress' | 'lemon';
   scale: number;
   seed: number;
   inPlanter?: boolean;
@@ -296,10 +296,10 @@ export const SPAWN_POINT = {
 } as const;
 
 export const DISTRICT_LABELS: Record<DistrictId, string> = {
-  downtown: 'DOWNTOWN',
-  sakura: 'CHERRY BLOSSOM PLAZA',
-  coastal: 'COASTAL HIGHWAY',
-  docks: 'INDUSTRIAL DOCKS',
+  downtown: 'Villa Quarter',
+  sakura: 'Piazza del Sole',
+  coastal: 'Amalfi Corniche',
+  docks: 'Porto Vecchio',
 };
 
 export function getDistrictAt(x: number, z: number): { id: DistrictId; label: string } {
@@ -709,11 +709,11 @@ export function buildWorldMapData(): WorldMapData {
     });
   }
 
-  // DISTRICT 1: DOWNTOWN (x < 0, z < 0) — dense townhome & shop blocks!
+  // DISTRICT 1: VILLA QUARTER (x < 0, z < 0) — sunlit terracotta villas & café blocks!
   // ---------------------------------------------------------------------------
-  const downtownPalette = ['#e8e1d4', '#c2694f', '#7391ab', '#d8ae5b', '#81a692', '#cf7b6b', '#d9d3c7', '#8f8ba6'];
-  const downtownRoofs = ['#753935', '#46515e', '#c8c2b6', '#5e4c49', '#3f4c59'];
-  const awningPalette = ['#d4383b', '#228a99'];
+  const downtownPalette = ['#f5e8cf', '#ebd1a7', '#e8b88a', '#f3dec0', '#ecc3b0', '#f6edd9', '#e5c496', '#edd5b4'];
+  const downtownRoofs = ['#c65d3b', '#b84f2f', '#d26d48', '#b55638', '#c96742'];
+  const awningPalette = ['#5a3d2b', '#c65d3b', '#52735a'];
 
   const dtXSpans: Array<[number, number]> = [
     [-297, -194],
@@ -735,22 +735,22 @@ export function buildWorldMapData(): WorldMapData {
       sidewalks.push({ minX, maxX, minZ, maxZ, district: 'downtown', hasGrassInner: !isTowerPlaza });
 
       if (isTowerPlaza) {
-        // Reserve central block for the towering Syndicate Tower + clean plaza streetlamps/trees!
+        // Reserve central block for Grand Hotel Riviera & Campanile Bell Tower!
         const lampInset = 2.4;
-        pushLamp({ x: minX + lampInset, z: minZ + 12, rotY: Math.PI * 0.5, hasBanner: true, bannerColor: '#cf3438' });
-        pushLamp({ x: maxX - lampInset, z: maxZ - 12, rotY: -Math.PI * 0.5, hasBanner: true, bannerColor: '#cf3438' });
-        pushLamp({ x: (minX + maxX) * 0.5, z: minZ + lampInset, rotY: Math.PI, hasBanner: true, bannerColor: '#cf3438' });
-        pushLamp({ x: (minX + maxX) * 0.5, z: maxZ - lampInset, rotY: 0, hasBanner: true, bannerColor: '#cf3438' });
-        pushTree({ x: minX + 6, z: minZ + 6, kind: 'sakura', scale: 1.05, seed: 8801, inPlanter: true }, 2.2);
-        pushTree({ x: maxX - 6, z: minZ + 6, kind: 'sakura', scale: 1.05, seed: 8802, inPlanter: true }, 2.2);
-        pushTree({ x: minX + 6, z: maxZ - 6, kind: 'green', scale: 1.05, seed: 8803, inPlanter: true }, 2.2);
-        pushTree({ x: maxX - 6, z: maxZ - 6, kind: 'green', scale: 1.05, seed: 8804, inPlanter: true }, 2.2);
+        pushLamp({ x: minX + lampInset, z: minZ + 12, rotY: Math.PI * 0.5, hasBanner: true, bannerColor: '#d9534f' });
+        pushLamp({ x: maxX - lampInset, z: maxZ - 12, rotY: -Math.PI * 0.5, hasBanner: true, bannerColor: '#d9534f' });
+        pushLamp({ x: (minX + maxX) * 0.5, z: minZ + lampInset, rotY: Math.PI, hasBanner: true, bannerColor: '#e0a028' });
+        pushLamp({ x: (minX + maxX) * 0.5, z: maxZ - lampInset, rotY: 0, hasBanner: true, bannerColor: '#e0a028' });
+        pushTree({ x: minX + 6, z: minZ + 6, kind: 'cypress', scale: 1.15, seed: 8801, inPlanter: true }, 2.2);
+        pushTree({ x: maxX - 6, z: minZ + 6, kind: 'cypress', scale: 1.15, seed: 8802, inPlanter: true }, 2.2);
+        pushTree({ x: minX + 6, z: maxZ - 6, kind: 'lemon', scale: 1.05, seed: 8803, inPlanter: true }, 2.2);
+        pushTree({ x: maxX - 6, z: maxZ - 6, kind: 'sakura', scale: 1.05, seed: 8804, inPlanter: true }, 2.2);
         continue;
       }
 
       const bw = maxX - minX;
       const bd = maxZ - minZ;
-      const pad = 7.5; // generous tiled stone sidewalk border!
+      const pad = 7.5;
       const innerMinX = minX + pad;
       const innerMaxX = maxX - pad;
       const innerMinZ = minZ + pad;
@@ -770,15 +770,13 @@ export function buildWorldMapData(): WorldMapData {
           const cz = innerMinZ + r * (cellD + gap) + cellD * 0.5;
           const bW = cellW * (0.88 + rand() * 0.1);
           const bD = cellD * (0.86 + rand() * 0.12);
-          const floors = 2 + Math.floor(rand() * 3); // 2-4 floors
-          const h = floors * 5.2 + 2.5 + rand() * 3.5;
-          const isShop = (r === 1 && rand() < 0.65) || (c === 0 && rand() < 0.45);
-          const kind: BuildingKind = isShop ? 'shop' : rand() < 0.35 ? 'modern' : 'townhome';
-          const pitchedRoof = kind === 'townhome' && rand() < 0.65;
+          const floors = 2 + Math.floor(rand() * 3);
+          const h = floors * 5.0 + 2.5 + rand() * 3.2;
+          const isShop = (r === 1 && rand() < 0.72) || (c === 0 && rand() < 0.5);
+          const kind: BuildingKind = isShop ? 'shop' : rand() < 0.25 ? 'modern' : 'townhome';
+          const pitchedRoof = rand() < 0.86; // Iconic Mediterranean terracotta pitched roofs!
           const wallColor = downtownPalette[Math.floor(rand() * downtownPalette.length)];
-          const roofColor = pitchedRoof
-            ? downtownRoofs[Math.floor(rand() * 2)]
-            : downtownRoofs[2 + Math.floor(rand() * 3)];
+          const roofColor = downtownRoofs[Math.floor(rand() * downtownRoofs.length)];
 
           let awningSide: BuildingDef['awningSide'];
           if (isShop) {
@@ -802,27 +800,46 @@ export function buildWorldMapData(): WorldMapData {
               pitchedRoof,
               floors,
               awningSide,
-              awningColor: awningPalette[(bx + bz + c + r) % 2],
-              hasACUnit: !pitchedRoof && rand() < 0.85,
+              awningColor: awningPalette[(bx + bz + c + r) % awningPalette.length],
+              hasACUnit: false,
             },
             4.5,
           );
         }
       }
 
-      // Corner streetlamps with red hanging banners + vibrant green sidewalk trees
       const lampInset = 2.4;
-      pushLamp({ x: minX + lampInset, z: minZ + lampInset + 10, rotY: Math.PI * 0.5, hasBanner: true, bannerColor: '#cf3438' });
-      pushLamp({ x: maxX - lampInset, z: maxZ - lampInset - 10, rotY: -Math.PI * 0.5, hasBanner: true, bannerColor: '#cf3438' });
-      pushLamp({ x: (minX + maxX) * 0.5, z: maxZ - lampInset, rotY: 0, hasBanner: true, bannerColor: '#cf3438' });
+      pushLamp({ x: minX + lampInset, z: minZ + lampInset + 10, rotY: Math.PI * 0.5, hasBanner: false, bannerColor: '#e0a028' });
+      pushLamp({ x: maxX - lampInset, z: maxZ - lampInset - 10, rotY: -Math.PI * 0.5, hasBanner: false, bannerColor: '#e0a028' });
+      pushLamp({ x: (minX + maxX) * 0.5, z: maxZ - lampInset, rotY: 0, hasBanner: false, bannerColor: '#e0a028' });
 
-      // Sidewalk trees in dark soil planters (matching photo-1!)
-      pushTree({ x: minX + 3.8, z: (minZ + maxZ) * 0.5, kind: 'green', scale: 0.95 + rand() * 0.3, seed: bx * 31 + bz * 17, inPlanter: true }, 2.2);
-      pushTree({ x: maxX - 3.8, z: minZ + 12, kind: 'green', scale: 0.9 + rand() * 0.25, seed: bx * 43 + bz * 19 + 5, inPlanter: true }, 2.2);
+      // Slender Mediterranean cypress & sunlit lemon trees in terracotta planters!
+      pushTree(
+        {
+          x: minX + 3.8,
+          z: (minZ + maxZ) * 0.5,
+          kind: (bx + bz) % 2 === 0 ? 'cypress' : 'lemon',
+          scale: 0.95 + rand() * 0.28,
+          seed: bx * 31 + bz * 17,
+          inPlanter: true,
+        },
+        2.2,
+      );
+      pushTree(
+        {
+          x: maxX - 3.8,
+          z: minZ + 12,
+          kind: (bx + bz) % 3 === 0 ? 'sakura' : 'cypress',
+          scale: 0.95 + rand() * 0.25,
+          seed: bx * 43 + bz * 19 + 5,
+          inPlanter: true,
+        },
+        2.2,
+      );
     }
   }
 
-  // Outer West & North Downtown Skyline Backdrop Buildings (frame the edge of the city!)
+  // Outer West & North Villa Quarter Hillside Backdrop Villas
   for (let z = -345; z <= -35; z += 42) {
     pushBuilding(
       {
@@ -830,16 +847,16 @@ export function buildWorldMapData(): WorldMapData {
         z,
         w: 32,
         d: 30,
-        h: 18 + rand() * 14,
-        kind: rand() > 0.4 ? 'townhome' : 'modern',
+        h: 16 + rand() * 11,
+        kind: 'townhome',
         district: 'downtown',
         wallColor: downtownPalette[Math.floor(rand() * downtownPalette.length)],
-        roofColor: '#485361',
-        pitchedRoof: rand() < 0.4,
-        floors: 4,
+        roofColor: downtownRoofs[Math.floor(rand() * downtownRoofs.length)],
+        pitchedRoof: true,
+        floors: 3,
         awningSide: 'east',
-        awningColor: awningPalette[Math.floor(rand() * 2)],
-        hasACUnit: true,
+        awningColor: awningPalette[Math.floor(rand() * awningPalette.length)],
+        hasACUnit: false,
       },
       5.0,
     );
@@ -851,53 +868,46 @@ export function buildWorldMapData(): WorldMapData {
         z: -386,
         w: 32,
         d: 18,
-        h: 17 + rand() * 12,
-        kind: 'modern',
+        h: 15 + rand() * 10,
+        kind: 'townhome',
         district: 'downtown',
         wallColor: downtownPalette[Math.floor(rand() * downtownPalette.length)],
-        roofColor: '#c9c3b8',
-        pitchedRoof: false,
-        floors: 4,
-        hasACUnit: true,
+        roofColor: downtownRoofs[Math.floor(rand() * downtownRoofs.length)],
+        pitchedRoof: true,
+        floors: 3,
+        hasACUnit: false,
       },
       5.0,
     );
   }
 
   // ---------------------------------------------------------------------------
-  // DISTRICT 2: CHERRY BLOSSOM PLAZA (x >= 0, z < 0) — Hero Roundabout & Sakura Shops!
+  // DISTRICT 2: PIAZZA DEL SOLE (x >= 0, z < 0) — Solstice Fountain & Bougainvillea!
   // ---------------------------------------------------------------------------
-  const sakuraPalette = ['#efe7da', '#f2dcd4', '#e8d7be', '#c77a66', '#83a4b5', '#92b09c'];
-  const sakuraRoofs = ['#7d3d3c', '#45515e', '#d0c9bc'];
+  const sakuraPalette = ['#f6ebd4', '#f2dec0', '#ebc598', '#f0cab6', '#f5e4c4', '#e8ba8c'];
+  const sakuraRoofs = ['#c65d3b', '#b84f2f', '#d26f48'];
 
-  // 4 lush plaza quadrants framing the Cherry Blossom Roundabout
   const sakuraBlocks: Array<[number, number, number, number]> = [
-    [15, 166, -347, -194], // NW of roundabout
-    [194, 307, -347, -194], // NE of roundabout
-    [15, 166, -166, -15], // SW of roundabout (visible right beside spawn!)
-    [194, 307, -166, -15], // SE of roundabout
+    [15, 166, -347, -194],
+    [194, 307, -347, -194],
+    [15, 166, -166, -15],
+    [194, 307, -166, -15],
   ];
 
-  // Sidewalk corner blocks (clipped cleanly outside roundabout circle visually in WorldBuilder,
-  // and sidewalk promenades along the approach boulevards!)
   sidewalks.push(
-    // Approach sidewalks lining z = -180 west boulevard (right at player spawn!)
     { minX: 15, maxX: 112, minZ: -206, maxZ: -194, district: 'sakura' },
     { minX: 15, maxX: 112, minZ: -166, maxZ: -154, district: 'sakura' },
-    // Approach sidewalks lining x = 180 south boulevard
     { minX: 154, maxX: 166, minZ: -112, maxZ: -15, district: 'sakura' },
     { minX: 194, maxX: 206, minZ: -112, maxZ: -15, district: 'sakura' },
-    // Approach sidewalks lining x = 180 north boulevard
     { minX: 154, maxX: 166, minZ: -347, maxZ: -248, district: 'sakura' },
     { minX: 194, maxX: 206, minZ: -347, maxZ: -248, district: 'sakura' },
-    // Plaza corner shop pads
     { minX: 15, maxX: 112, minZ: -347, maxZ: -230, district: 'sakura', hasGrassInner: true },
     { minX: 15, maxX: 112, minZ: -130, maxZ: -15, district: 'sakura', hasGrassInner: true },
     { minX: 248, maxX: 307, minZ: -347, maxZ: -230, district: 'sakura', hasGrassInner: true },
     { minX: 248, maxX: 307, minZ: -130, maxZ: -15, district: 'sakura', hasGrassInner: true },
   );
 
-  // Cozy boutique buildings framing the Sakura Plaza quadrants (well clear of r = 74!)
+  // Sunlit Riviera café villas & boutiques framing Piazza del Sole!
   const sakuraBuildingSpecs: Array<{
     x: number;
     z: number;
@@ -908,38 +918,32 @@ export function buildWorldMapData(): WorldMapData {
     awningColor?: string;
     kind?: BuildingKind;
   }> = [
-    // Right beside the player's spawn boulevard (z = -180)! Instant eye-candy!
-    { x: 45, z: -220, w: 28, d: 22, h: 14, awning: 'south', awningColor: '#d4383b', kind: 'shop' },
-    { x: 84, z: -220, w: 26, d: 22, h: 16, awning: 'south', awningColor: '#228a99', kind: 'shop' },
-    { x: 45, z: -140, w: 28, d: 22, h: 13, awning: 'north', awningColor: '#228a99', kind: 'shop' },
-    { x: 84, z: -140, w: 26, d: 22, h: 15, awning: 'north', awningColor: '#d4383b', kind: 'shop' },
+    { x: 45, z: -220, w: 28, d: 22, h: 14, awning: 'south', awningColor: '#5a3d2b', kind: 'shop' },
+    { x: 84, z: -220, w: 26, d: 22, h: 16, awning: 'south', awningColor: '#c65d3b', kind: 'shop' },
+    { x: 45, z: -140, w: 28, d: 22, h: 13, awning: 'north', awningColor: '#52735a', kind: 'shop' },
+    { x: 84, z: -140, w: 26, d: 22, h: 15, awning: 'north', awningColor: '#5a3d2b', kind: 'shop' },
 
-    // NW Sakura Terrace
-    { x: 42, z: -315, w: 30, d: 28, h: 18, awning: 'east', awningColor: '#d4383b', kind: 'townhome' },
-    { x: 86, z: -315, w: 30, d: 28, h: 15, awning: 'south', awningColor: '#228a99', kind: 'shop' },
-    { x: 42, z: -272, w: 28, d: 26, h: 16, awning: 'west', awningColor: '#228a99', kind: 'townhome' },
-    { x: 132, z: -318, w: 28, d: 28, h: 14, awning: 'east', awningColor: '#d4383b', kind: 'shop' },
+    { x: 42, z: -315, w: 30, d: 28, h: 17, awning: 'east', awningColor: '#5a3d2b', kind: 'townhome' },
+    { x: 86, z: -315, w: 30, d: 28, h: 15, awning: 'south', awningColor: '#c65d3b', kind: 'shop' },
+    { x: 42, z: -272, w: 28, d: 26, h: 16, awning: 'west', awningColor: '#52735a', kind: 'townhome' },
+    { x: 132, z: -318, w: 28, d: 28, h: 14, awning: 'east', awningColor: '#5a3d2b', kind: 'shop' },
 
-    // SW Sakura Terrace
-    { x: 42, z: -48, w: 30, d: 28, h: 17, awning: 'south', awningColor: '#d4383b', kind: 'shop' },
-    { x: 86, z: -48, w: 30, d: 28, h: 14, awning: 'south', awningColor: '#228a99', kind: 'townhome' },
-    { x: 42, z: -92, w: 28, d: 26, h: 15, awning: 'west', awningColor: '#d4383b', kind: 'townhome' },
-    { x: 132, z: -48, w: 26, d: 28, h: 16, awning: 'east', awningColor: '#228a99', kind: 'shop' },
+    { x: 42, z: -48, w: 30, d: 28, h: 16, awning: 'south', awningColor: '#c65d3b', kind: 'shop' },
+    { x: 86, z: -48, w: 30, d: 28, h: 14, awning: 'south', awningColor: '#5a3d2b', kind: 'townhome' },
+    { x: 42, z: -92, w: 28, d: 26, h: 15, awning: 'west', awningColor: '#52735a', kind: 'townhome' },
+    { x: 132, z: -48, w: 26, d: 28, h: 16, awning: 'east', awningColor: '#5a3d2b', kind: 'shop' },
 
-    // NE Sakura Terrace
-    { x: 278, z: -315, w: 30, d: 28, h: 15, awning: 'south', awningColor: '#d4383b', kind: 'shop' },
-    { x: 278, z: -268, w: 30, d: 28, h: 13, awning: 'west', awningColor: '#228a99', kind: 'townhome' },
-    { x: 230, z: -318, w: 26, d: 26, h: 16, awning: 'west', awningColor: '#d4383b', kind: 'shop' },
+    { x: 278, z: -315, w: 30, d: 28, h: 15, awning: 'south', awningColor: '#5a3d2b', kind: 'shop' },
+    { x: 278, z: -268, w: 30, d: 28, h: 13, awning: 'west', awningColor: '#c65d3b', kind: 'townhome' },
+    { x: 230, z: -318, w: 26, d: 26, h: 16, awning: 'west', awningColor: '#5a3d2b', kind: 'shop' },
 
-    // SE Sakura Terrace
-    { x: 278, z: -48, w: 30, d: 28, h: 16, awning: 'south', awningColor: '#228a99', kind: 'shop' },
-    { x: 278, z: -95, w: 30, d: 28, h: 14, awning: 'west', awningColor: '#d4383b', kind: 'townhome' },
-    { x: 230, z: -48, w: 26, d: 26, h: 15, awning: 'west', awningColor: '#228a99', kind: 'shop' },
+    { x: 278, z: -48, w: 30, d: 28, h: 16, awning: 'south', awningColor: '#52735a', kind: 'shop' },
+    { x: 278, z: -95, w: 30, d: 28, h: 14, awning: 'west', awningColor: '#5a3d2b', kind: 'townhome' },
+    { x: 230, z: -48, w: 26, d: 26, h: 15, awning: 'west', awningColor: '#c65d3b', kind: 'shop' },
   ];
 
   for (let i = 0; i < sakuraBuildingSpecs.length; i++) {
     const s = sakuraBuildingSpecs[i];
-    const pitched = i % 3 !== 0;
     pushBuilding(
       {
         x: s.x,
@@ -951,17 +955,16 @@ export function buildWorldMapData(): WorldMapData {
         district: 'sakura',
         wallColor: sakuraPalette[i % sakuraPalette.length],
         roofColor: sakuraRoofs[i % sakuraRoofs.length],
-        pitchedRoof: pitched,
+        pitchedRoof: true,
         floors: Math.max(2, Math.round(s.h / 5)),
         awningSide: s.awning,
-        awningColor: s.awningColor ?? '#d4383b',
-        hasACUnit: !pitched,
+        awningColor: s.awningColor ?? '#5a3d2b',
+        hasACUnit: false,
       },
       5.5,
     );
   }
 
-  // Outer East & North Sakura Backdrop Shops
   for (let z = -340; z <= -35; z += 44) {
     pushBuilding(
       {
@@ -974,34 +977,33 @@ export function buildWorldMapData(): WorldMapData {
         district: 'sakura',
         wallColor: sakuraPalette[Math.floor(rand() * sakuraPalette.length)],
         roofColor: sakuraRoofs[Math.floor(rand() * sakuraRoofs.length)],
-        pitchedRoof: rand() < 0.6,
+        pitchedRoof: true,
         floors: 3,
         awningSide: 'west',
-        awningColor: awningPalette[Math.floor(rand() * 2)],
+        awningColor: awningPalette[Math.floor(rand() * awningPalette.length)],
       },
       5.0,
     );
   }
 
-  // Hero Roundabout Center Island CHERRY BLOSSOM TREES! (inside r < 14, placed directly)
-  const islandTreeAngles = [0.2, 1.45, 2.75, 4.05, 5.25];
+  // Piazza del Sole Center Island: Mediterranean Cypress, Citrus & Bougainvillea!
+  const islandTreeAngles = [0.4, 1.65, 2.9, 4.15, 5.4];
   for (let i = 0; i < islandTreeAngles.length; i++) {
     const a = islandTreeAngles[i];
-    const r = i === 0 ? 3.5 : 10.5;
+    const r = 11.2;
     trees.push({
       x: rcx + Math.cos(a) * r,
       z: rcz + Math.sin(a) * r,
-      kind: i === 2 ? 'green' : 'sakura',
-      scale: i === 0 ? 1.55 : 1.2 + (i % 2) * 0.18,
+      kind: i % 3 === 0 ? 'cypress' : i % 3 === 1 ? 'sakura' : 'lemon',
+      scale: 1.15 + (i % 2) * 0.18,
       seed: 900 + i * 37,
     });
   }
 
-  // Outer Roundabout Plaza Ring: Cherry Blossom Trees & Banner Streetlamps! (r = 66..71, skipping N/S/E/W road openings!)
+  // Outer Roundabout Plaza Ring: Espresso Cast-Iron Lamps, Cypress, Lemon & Bougainvillea!
   const ringCount = 16;
   for (let i = 0; i < ringCount; i++) {
     const angle = (i / ringCount) * Math.PI * 2 + Math.PI / 16;
-    // Skip angles close to 0, PI/2, PI, 3PI/2 where approach roads enter!
     const modQuarter = Math.abs(((angle + Math.PI / 4) % (Math.PI / 2)) - Math.PI / 4);
     if (modQuarter < 0.27) continue;
 
@@ -1012,17 +1014,18 @@ export function buildWorldMapData(): WorldMapData {
       z: lz,
       rotY: Math.atan2(rcx - lx, rcz - lz),
       hasBanner: true,
-      bannerColor: '#d1343a',
+      bannerColor: '#e0a028',
     });
 
     const tx = rcx + Math.cos(angle) * 75.5;
     const tz = rcz + Math.sin(angle) * 75.5;
+    const treeKind: TreeDef['kind'] = i % 3 === 0 ? 'cypress' : i % 3 === 1 ? 'sakura' : 'lemon';
     pushTree(
       {
         x: tx,
         z: tz,
-        kind: i % 4 === 0 ? 'green' : 'sakura',
-        scale: 1.15 + (i % 3) * 0.15,
+        kind: treeKind,
+        scale: 1.1 + (i % 3) * 0.14,
         seed: 1200 + i * 53,
         inPlanter: true,
       },
@@ -1030,19 +1033,21 @@ export function buildWorldMapData(): WorldMapData {
     );
   }
 
-  // Extra lush Sakura Park groves in the 4 quadrants around the roundabout
+  // Extra Riviera groves (cypress + lemon + magenta bougainvillea) in Piazza quadrants
   for (let qi = 0; qi < sakuraBlocks.length; qi++) {
     const [bMinX, bMaxX, bMinZ, bMaxZ] = sakuraBlocks[qi];
     for (let k = 0; k < 10; k++) {
       const tx = bMinX + 10 + rand() * (bMaxX - bMinX - 20);
       const tz = bMinZ + 10 + rand() * (bMaxZ - bMinZ - 20);
       if (Math.hypot(tx - rcx, tz - rcz) < 70) continue;
+      const roll = rand();
+      const kind: TreeDef['kind'] = roll < 0.36 ? 'cypress' : roll < 0.7 ? 'sakura' : 'lemon';
       pushTree(
         {
           x: tx,
           z: tz,
-          kind: rand() < 0.72 ? 'sakura' : 'green',
-          scale: 1.0 + rand() * 0.4,
+          kind,
+          scale: 1.0 + rand() * 0.35,
           seed: 1600 + qi * 100 + k * 17,
         },
         4.0,
@@ -1050,21 +1055,20 @@ export function buildWorldMapData(): WorldMapData {
     }
   }
 
-  // Streetlamps along Spawn Boulevard (z = -180, x = 25..105)
+  // Boulevard Lamps & Cypress/Bougainvillea framing the Triumphal Arch approach!
   for (let x = 28; x <= 104; x += 26) {
-    pushLamp({ x, z: -196.5, rotY: 0, hasBanner: true, bannerColor: '#d1343a' });
-    pushLamp({ x, z: -163.5, rotY: Math.PI, hasBanner: true, bannerColor: '#d1343a' });
-    pushTree({ x: x + 12, z: -201, kind: 'sakura', scale: 1.05, seed: 2100 + x, inPlanter: true }, 2.4);
-    pushTree({ x: x + 12, z: -159, kind: 'sakura', scale: 1.05, seed: 2200 + x, inPlanter: true }, 2.4);
+    pushLamp({ x, z: -196.5, rotY: 0, hasBanner: true, bannerColor: '#e0a028' });
+    pushLamp({ x, z: -163.5, rotY: Math.PI, hasBanner: true, bannerColor: '#e0a028' });
+    pushTree({ x: x + 12, z: -201, kind: x % 52 === 0 ? 'cypress' : 'sakura', scale: 1.05, seed: 2100 + x, inPlanter: true }, 2.4);
+    pushTree({ x: x + 12, z: -159, kind: x % 52 === 0 ? 'lemon' : 'cypress', scale: 1.05, seed: 2200 + x, inPlanter: true }, 2.4);
   }
 
   // ---------------------------------------------------------------------------
-  // DISTRICT 3: COASTAL HIGHWAY (x < 0, z >= 0) — Turquoise Ocean, Beach Huts & Palms!
+  // DISTRICT 3: AMALFI CORNICHE (x < 0, z >= 0) — Turquoise Coves, Villas & Cypress!
   // ---------------------------------------------------------------------------
-  const coastalPalette = ['#f7e6c4', '#9de0d6', '#f7b2a8', '#ffe184', '#a8d5f2', '#f2f0ea'];
-  const coastalRoofs = ['#f5f2ea', '#d65a4f', '#2e97a8', '#e8a838'];
+  const coastalPalette = ['#f7ecd4', '#f2d9b1', '#ecc19f', '#f4e3be', '#dfece8', '#f6efe0'];
+  const coastalRoofs = ['#c65d3b', '#d16e47', '#b84f2f', '#c96640'];
 
-  // Inland coastal resort villas (auto-validated against diagonal S-curves!)
   const coastalVillaSpots: Array<[number, number, number, number]> = [
     [-225, 45, 26, 20],
     [-135, 45, 28, 22],
@@ -1090,13 +1094,13 @@ export function buildWorldMapData(): WorldMapData {
         pitchedRoof: true,
         floors: 2,
         awningSide: vz > 180 ? 'south' : 'north',
-        awningColor: i % 2 === 0 ? '#228a99' : '#e05848',
+        awningColor: i % 2 === 0 ? '#5a3d2b' : '#2e7d8a',
       },
       6.0,
     );
   }
 
-  // Pastel Beach Huts lining South Beach (z = 294, right between Beachfront Hwy z=264 and Ocean z=315!)
+  // Sunlit Riviera seaside cabanas lining South Cove Beach
   const southHutXs = [-250, -216, -142, -108, -72, -36];
   for (let i = 0; i < southHutXs.length; i++) {
     pushBuilding(
@@ -1109,17 +1113,17 @@ export function buildWorldMapData(): WorldMapData {
         kind: 'beach_hut',
         district: 'coastal',
         wallColor: coastalPalette[(i + 1) % coastalPalette.length],
-        roofColor: '#f5f1e6',
+        roofColor: '#c65d3b',
         pitchedRoof: true,
         floors: 1,
         awningSide: 'north',
-        awningColor: i % 2 === 0 ? '#2299a8' : '#e65a50',
+        awningColor: i % 2 === 0 ? '#2e8c9c' : '#c65d3b',
       },
       4.0,
     );
   }
 
-  // Pastel Beach Huts lining West Beach (x = -304, between West Beach Blvd x=-270 and West Ocean x=-330!)
+  // Seaside cabanas lining West Cove Beach
   const westHutZs = [42, 118, 162, 224];
   for (let i = 0; i < westHutZs.length; i++) {
     pushBuilding(
@@ -1132,25 +1136,24 @@ export function buildWorldMapData(): WorldMapData {
         kind: 'beach_hut',
         district: 'coastal',
         wallColor: coastalPalette[(i + 2) % coastalPalette.length],
-        roofColor: '#f5f1e6',
+        roofColor: '#c65d3b',
         pitchedRoof: true,
         floors: 1,
         awningSide: 'east',
-        awningColor: i % 2 === 0 ? '#e65a50' : '#2299a8',
+        awningColor: i % 2 === 0 ? '#c65d3b' : '#2e8c9c',
       },
       4.0,
     );
   }
 
-  // Palm Trees lining the Golden Beach & Coastal Boulevards!
+  // Coastal Palms & Cypress trees lining Amalfi Corniche!
   for (let x = -275; x <= -18; x += 24) {
-    if (Math.abs(x - -180) < 16) continue; // Keep pier entrance clear!
-    pushTree({ x, z: 284, kind: 'palm', scale: 1.0 + rand() * 0.3, seed: 3100 + x }, 2.6);
+    if (Math.abs(x - -180) < 16) continue;
+    pushTree({ x, z: 284, kind: Math.abs(x) % 48 === 0 ? 'cypress' : 'palm', scale: 1.05 + rand() * 0.25, seed: 3100 + x }, 2.6);
   }
   for (let z = 25; z <= 275; z += 26) {
-    pushTree({ x: -290, z, kind: 'palm', scale: 1.05 + rand() * 0.25, seed: 3400 + z }, 2.6);
+    pushTree({ x: -290, z, kind: z % 52 === 0 ? 'cypress' : 'palm', scale: 1.05 + rand() * 0.25, seed: 3400 + z }, 2.6);
   }
-  // Inland scenic palms along coastal curves
   const inlandPalms: Array<[number, number]> = [
     [-218, 128],
     [-242, 152],
@@ -1164,19 +1167,27 @@ export function buildWorldMapData(): WorldMapData {
     [-112, 242],
   ];
   for (let i = 0; i < inlandPalms.length; i++) {
-    pushTree({ x: inlandPalms[i][0], z: inlandPalms[i][1], kind: 'palm', scale: 1.1, seed: 3800 + i * 19 }, 3.5);
+    pushTree(
+      {
+        x: inlandPalms[i][0],
+        z: inlandPalms[i][1],
+        kind: i % 3 === 0 ? 'cypress' : i % 3 === 1 ? 'lemon' : 'palm',
+        scale: 1.1,
+        seed: 3800 + i * 19,
+      },
+      3.5,
+    );
   }
 
-  // Coastal boulevard streetlamps
   for (let x = -245; x <= -25; x += 44) {
-    pushLamp({ x, z: 247.5, rotY: 0, hasBanner: true, bannerColor: '#20a8b8' });
+    pushLamp({ x, z: 247.5, rotY: 0, hasBanner: false, bannerColor: '#2ea3b2' });
   }
 
   // ---------------------------------------------------------------------------
-  // DISTRICT 4: INDUSTRIAL DOCKS (x >= 0, z >= 0) — Containers, Warehouses & Cranes!
+  // DISTRICT 4: PORTO VECCHIO (x >= 0, z >= 0) — Mediterranean Boathouses, Crates & Harbor!
   // ---------------------------------------------------------------------------
-  const containerColors = ['#d93e3c', '#f0b832', '#2b8da3', '#e8782e', '#496a8a'];
-  const containerCodes = ['DS-01', 'DS-04', 'KTS-9', 'SYN-7', 'DRF-2'];
+  const containerColors = ['#c9563c', '#e6b245', '#2e8d9c', '#346496', '#d68549'];
+  const containerCodes = ['PV-01', 'SOL-4', 'RIV-9', 'AMA-7', 'GP-22'];
 
   const pushContainerStack = (
     x: number,
@@ -1214,17 +1225,14 @@ export function buildWorldMapData(): WorldMapData {
     }
   };
 
-  // Central Drift Donut Island Container Stack at (90, 90) (uses already-pushed island collider!)
   pushContainerStack(90, 86, 18, 6.5, 2, 0, true);
   pushContainerStack(90, 94, 18, 6.5, 1, 1, true);
 
-  // Corner Container Stacks framing the NW Docks Drift Donut Yard (leaving massive 45u drift alleys!)
   pushContainerStack(34, 34, 20, 7, 2, 2);
   pushContainerStack(146, 34, 20, 7, 2, 3);
   pushContainerStack(34, 146, 20, 7, 2, 0);
   pushContainerStack(146, 146, 20, 7, 1, 1);
 
-  // East Docks Container Yard (x = 194..282, z = 15..166): wide 24-unit drift alleys between stacks!
   pushContainerStack(220, 44, 22, 7.2, 2, 0);
   pushContainerStack(220, 53, 22, 7.2, 1, 1);
   pushContainerStack(262, 48, 7.2, 22, 2, 2);
@@ -1232,18 +1240,18 @@ export function buildWorldMapData(): WorldMapData {
   pushContainerStack(220, 128, 22, 7.2, 2, 3);
   pushContainerStack(262, 128, 7.2, 22, 2, 4);
 
-  // South-West Docks Container & Warehouse Yard (x = 15..166, z = 194..281)
+  // Porto Vecchio Mediterranean Boathouses (warm sunlit plaster + terracotta tile roofs!)
   pushBuilding(
     {
       x: 56,
       z: 238,
       w: 44,
       d: 32,
-      h: 15,
+      h: 14,
       kind: 'warehouse',
       district: 'docks',
-      wallColor: '#8d96a1',
-      roofColor: '#4c5663',
+      wallColor: '#edd7b4',
+      roofColor: '#c65d3b',
       pitchedRoof: true,
       floors: 2,
       hasACUnit: false,
@@ -1253,18 +1261,17 @@ export function buildWorldMapData(): WorldMapData {
   pushContainerStack(126, 220, 22, 7.2, 2, 1);
   pushContainerStack(126, 256, 22, 7.2, 2, 2);
 
-  // South-East Docks Warehouse & Container Yard (x = 194..282, z = 194..281)
   pushBuilding(
     {
       x: 238,
       z: 238,
       w: 44,
       d: 32,
-      h: 16,
+      h: 15,
       kind: 'warehouse',
       district: 'docks',
-      wallColor: '#99897c',
-      roofColor: '#49525e',
+      wallColor: '#e8c49a',
+      roofColor: '#b84f2f',
       pitchedRoof: true,
       floors: 2,
       hasACUnit: false,
@@ -1272,11 +1279,11 @@ export function buildWorldMapData(): WorldMapData {
     6.0,
   );
 
-  // 3 Tall Stylized Dock Gantry Cranes along the Harbor Water Edge (clear of quay roads!)
+  // 3 Mediterranean Harbor Cranes (warm gold & coral-terracotta steel)
   cranes.push(
-    { x: 320, z: 72, rotY: Math.PI * 0.5, color: '#f0b829' },
-    { x: 320, z: 222, rotY: Math.PI * 0.5, color: '#dc453a' },
-    { x: 225, z: 320, rotY: 0, color: '#f0b829' },
+    { x: 320, z: 72, rotY: Math.PI * 0.5, color: '#e6ae3c' },
+    { x: 320, z: 222, rotY: Math.PI * 0.5, color: '#cf583c' },
+    { x: 225, z: 320, rotY: 0, color: '#e6ae3c' },
   );
   for (const cr of cranes) {
     colliders.push({

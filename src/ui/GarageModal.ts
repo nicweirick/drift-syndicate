@@ -61,14 +61,14 @@ export interface ModalCallbacks {
 }
 
 const SWATCH_NAMES: Record<string, string> = {
-  '#f5f7fa': 'Pearl White',
-  '#ff6b9d': 'Sakura Pink',
-  '#00d9ff': 'Cyber Cyan',
-  '#ffd23f': 'Taxi Yellow',
-  '#e63946': 'Crimson Red',
-  '#7ae582': 'Acid Lime',
-  '#8338ec': 'Outrun Purple',
-  '#232733': 'Midnight Carbon',
+  '#2463a8': 'Riviera Cobalt',
+  '#f5ecd9': 'Racing Cream',
+  '#c84b31': 'Terracotta Red',
+  '#3caea3': 'Mediterranean Mint',
+  '#f2c14e': 'Lemon Zest',
+  '#5c4033': 'Espresso Bronze',
+  '#c94c7c': 'Bougainvillea Rose',
+  '#1d2d44': 'Midnight Navy',
 };
 
 const AUTO_GAS_PRESETS: Array<{ label: string; value: number }> = [
@@ -111,7 +111,7 @@ const SMOKE_OPTIONS: Array<{
   label: string;
   swatch: string;
 }> = [
-  { style: 'classic', label: 'Classic', swatch: 'linear-gradient(135deg, #ffffff, #cbd5e1)' },
+  { style: 'classic', label: 'Riviera Cream', swatch: 'linear-gradient(135deg, #f6e9cc, #dec292)' },
   {
     style: 'iridescent',
     label: 'Iridescent',
@@ -255,7 +255,7 @@ export class GarageModal {
 
     const kicker = document.createElement('div');
     kicker.className = 'ds-title-kicker';
-    kicker.textContent = '10 CARS · RIVAL RACES · STUNT RAMPS · OPEN WORLD';
+    kicker.textContent = 'SOLAR RIVIERA EDITION · 10 CARS · OPEN WORLD';
 
     const logo = document.createElement('div');
     logo.className = 'ds-title-logo';
@@ -269,7 +269,7 @@ export class GarageModal {
 
     const tagline = document.createElement('div');
     tagline.className = 'ds-title-tagline';
-    tagline.textContent = 'BURN RUBBER · DODGE THE HEAT · OWN THE STREETS';
+    tagline.textContent = 'SUNLIT CORNICHE · GRAND PRIX DRIFTING · COASTAL FREEDOM';
 
     header.append(kicker, logo, tagline);
 
@@ -279,7 +279,7 @@ export class GarageModal {
     const playBtn = document.createElement('button');
     playBtn.type = 'button';
     playBtn.className = 'ds-play-btn';
-    playBtn.textContent = 'HIT THE STREETS';
+    playBtn.textContent = 'HIT THE CORNICHE';
     playBtn.addEventListener('click', (e) => {
       e.stopPropagation();
       playBtn.blur();
@@ -1236,7 +1236,7 @@ export class GarageModal {
       preview.className = 'ds-car-swatch-preview';
       preview.style.background = activeColor;
       if (glowHex) {
-        preview.style.boxShadow = `2px 2px 0 #141824, 0 5px 14px ${glowHex}`;
+        preview.style.boxShadow = `0 2px 0 #4a3525, 0 5px 14px ${glowHex}`;
       }
 
       const tags = document.createElement('div');
@@ -1368,7 +1368,7 @@ export class GarageModal {
     preview.style.background = activeColor;
     const glowHex = UNDERGLOW_HEX[custom.underglow];
     if (glowHex) {
-      preview.style.boxShadow = `2px 2px 0 #141824, 0 6px 18px ${glowHex}`;
+      preview.style.boxShadow = `0 2px 0 #4a3525, 0 6px 18px ${glowHex}`;
     }
 
     const carText = document.createElement('div');

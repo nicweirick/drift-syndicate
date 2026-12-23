@@ -1,13 +1,13 @@
 {
-  "name": "Drift Syndicate",
+  "name": "Drift Syndicate: Solar Riviera",
   "short_name": "Drift Syndicate",
-  "description": "3D cel-shaded arcade drift and street mission racer.",
+  "description": "Sunlit Mediterranean Grand Prix 3D arcade drift & street mission racer.",
   "start_url": "./",
   "scope": "./",
   "display": "fullscreen",
   "orientation": "any",
-  "background_color": "#141824",
-  "theme_color": "#141824",
+  "background_color": "#f6eedc",
+  "theme_color": "#2463a8",
   "icons": [
     {
       "src": "./icon.svg",

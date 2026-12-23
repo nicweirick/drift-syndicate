@@ -2,11 +2,8 @@ import * as THREE from 'three';
 import { BoxCollider, SpeechBubbleData } from '../types';
 import { DOCKS_DRIFT_DONUT, HERO_ROUNDABOUT, JUMP_RAMPS, WorldMapData } from './MapLayout';
 import {
-  INK_COLOR,
-  addInkEdges,
-  addInvertedOutline,
   createCrateTexture,
-  createHazardStripeTexture,
+  createHayBaleTexture,
   createToonMaterial,
 } from './ToonMaterials';
 
@@ -84,38 +81,42 @@ export interface PlayerMotionSample {
 }
 
 const SMASH_QUOTES = [
-  'cones have families',
-  'not the cones!',
-  'my favorite cone!!',
-  'who pays for that?!',
-  'RIP little cone',
-  'my street furniture!!',
-  'somebody call city hall!',
+  'CONES HAVE FAMILIES!',
+  'WATCH THE HAY BALES!',
+  'MY TERRACOTTA POT!!',
+  'MAMMA MIA!!',
+  'WHO PAYS FOR THAT?!',
+  'NOT THE LEMONS!!',
+  'MY VINTAGE CRATE!!',
 ];
 
 const DRIFT_QUOTES = [
-  '10/10 drift!',
-  'nice angle!',
-  'my latte!',
-  'clean entry!',
-  'smoke in my eyes!',
-  'bro is sideways!',
-  'sick tires!',
-  'tokyo vibes!',
-  'absolute cinema',
+  'BELLISSIMO DRIFT!',
+  'MY ESPRESSO!',
+  'MAGNIFICO ANGLE!',
+  'GRAND PRIX FORM!',
+  'BRAVO!! 10/10!',
+  'CHE BELLO!!',
+  'CLEAN CORNICHE SLIDE!',
+  'RIVIERA LEGEND!',
 ];
 
 const SPEED_QUOTES = [
-  'slow down maniac!',
-  'watch the drip!',
-  'my groceries!',
-  "i'm walkin' here!",
-  'check the crosswalk!',
-  'yooo chill!!',
+  'PIANO, PIANO!!',
+  'SLOW DOWN MANIACO!',
+  'MY GELATO!!',
+  'ATTENZIONE!!',
+  'WATCH THE LINEN!',
+  'MAMMA MIA CHILL!!',
 ];
 
 const RESPAWN_SECONDS = 25;
 
+/**
+ * Solar Riviera smashable props (coral/cream GP cones, golden straw hay bales,
+ * terracotta potted citrus planters, Mediterranean wooden wine crates) & sunlit
+ * Riviera sidewalk spectators/strollers with zero black outlines!
+ */
 export class PropsAndPedsManager {
   private readonly root: THREE.Group;
   private readonly props: SmashProp[] = [];
@@ -126,47 +127,48 @@ export class PropsAndPedsManager {
   private speedQuoteIdx = 0;
   private globalBubbleCooldown = 0;
 
-  // Shared geometries & materials for crisp performance
   private readonly coneGeo: THREE.ConeGeometry;
   private readonly coneBandGeo: THREE.CylinderGeometry;
   private readonly coneBaseGeo: THREE.BoxGeometry;
   private readonly crateGeo: THREE.BoxGeometry;
-  private readonly hydrantBodyGeo: THREE.CylinderGeometry;
-  private readonly hydrantCapGeo: THREE.SphereGeometry;
-  private readonly hydrantNozzleGeo: THREE.CylinderGeometry;
-  private readonly barrierBoardGeo: THREE.BoxGeometry;
-  private readonly barrierLegGeo: THREE.BoxGeometry;
+  private readonly potGeo: THREE.CylinderGeometry;
+  private readonly potRimGeo: THREE.CylinderGeometry;
+  private readonly bushGeo: THREE.IcosahedronGeometry;
+  private readonly lemonGeo: THREE.SphereGeometry;
+  private readonly hayBaleGeo: THREE.BoxGeometry;
 
-  private readonly coneMat: THREE.MeshToonMaterial;
-  private readonly whiteMat: THREE.MeshToonMaterial;
-  private readonly darkBaseMat: THREE.MeshToonMaterial;
-  private readonly crateMat: THREE.MeshToonMaterial;
-  private readonly hydrantMat: THREE.MeshToonMaterial;
-  private readonly barrierMat: THREE.MeshToonMaterial;
+  private readonly coneMat: THREE.MeshLambertMaterial;
+  private readonly creamMat: THREE.MeshLambertMaterial;
+  private readonly espressoBaseMat: THREE.MeshLambertMaterial;
+  private readonly crateMat: THREE.MeshLambertMaterial;
+  private readonly terracottaMat: THREE.MeshLambertMaterial;
+  private readonly citrusLeafMat: THREE.MeshLambertMaterial;
+  private readonly lemonMat: THREE.MeshLambertMaterial;
+  private readonly hayBaleMat: THREE.MeshLambertMaterial;
 
   constructor(scene: THREE.Scene, map: WorldMapData) {
     this.root = new THREE.Group();
     this.root.name = 'PropsAndPedestrians';
     scene.add(this.root);
 
-    // Pre-build shared prop geometries & toon materials
-    this.coneGeo = new THREE.ConeGeometry(0.42, 1.25, 10);
-    this.coneBandGeo = new THREE.CylinderGeometry(0.21, 0.29, 0.28, 10);
-    this.coneBaseGeo = new THREE.BoxGeometry(0.96, 0.14, 0.96);
+    this.coneGeo = new THREE.ConeGeometry(0.42, 1.22, 12);
+    this.coneBandGeo = new THREE.CylinderGeometry(0.21, 0.29, 0.28, 12);
+    this.coneBaseGeo = new THREE.BoxGeometry(0.94, 0.14, 0.94);
     this.crateGeo = new THREE.BoxGeometry(1.75, 1.75, 1.75);
-    this.hydrantBodyGeo = new THREE.CylinderGeometry(0.32, 0.36, 1.2, 8);
-    this.hydrantCapGeo = new THREE.SphereGeometry(0.32, 8, 6);
-    this.hydrantNozzleGeo = new THREE.CylinderGeometry(0.14, 0.14, 0.9, 6);
-    this.hydrantNozzleGeo.rotateZ(Math.PI * 0.5);
-    this.barrierBoardGeo = new THREE.BoxGeometry(2.6, 0.52, 0.22);
-    this.barrierLegGeo = new THREE.BoxGeometry(0.18, 1.15, 0.72);
+    this.potGeo = new THREE.CylinderGeometry(0.46, 0.34, 0.78, 10);
+    this.potRimGeo = new THREE.CylinderGeometry(0.52, 0.48, 0.14, 10);
+    this.bushGeo = new THREE.IcosahedronGeometry(0.54, 1);
+    this.lemonGeo = new THREE.SphereGeometry(0.11, 6, 5);
+    this.hayBaleGeo = new THREE.BoxGeometry(2.35, 1.12, 1.25);
 
-    this.coneMat = createToonMaterial(0xf56322);
-    this.whiteMat = createToonMaterial(0xf4f2ec);
-    this.darkBaseMat = createToonMaterial(0x282c36);
+    this.coneMat = createToonMaterial(0xd9534f); // Coral-red GP cone
+    this.creamMat = createToonMaterial(0xf7eedc); // Warm Riviera cream
+    this.espressoBaseMat = createToonMaterial(0x4a3525);
     this.crateMat = createToonMaterial(0xffffff, { map: createCrateTexture() });
-    this.hydrantMat = createToonMaterial(0xdc3236);
-    this.barrierMat = createToonMaterial(0xffffff, { map: createHazardStripeTexture() });
+    this.terracottaMat = createToonMaterial(0xc65d3b);
+    this.citrusLeafMat = createToonMaterial(0x527f42);
+    this.lemonMat = createToonMaterial(0xf7ce46);
+    this.hayBaleMat = createToonMaterial(0xffffff, { map: createHayBaleTexture() });
 
     this.spawnAllProps(map.colliders);
     this.spawnAllPedestrians(map.colliders);
@@ -185,66 +187,68 @@ export class PropsAndPedsManager {
     const group = new THREE.Group();
 
     if (kind === 'cone') {
-      const base = new THREE.Mesh(this.coneBaseGeo, this.darkBaseMat);
-      base.position.y = -0.56;
+      const base = new THREE.Mesh(this.coneBaseGeo, this.espressoBaseMat);
+      base.position.y = -0.55;
       base.castShadow = true;
       group.add(base);
 
       const cone = new THREE.Mesh(this.coneGeo, this.coneMat);
       cone.position.y = 0.06;
       cone.castShadow = true;
-      addInvertedOutline(cone, 1.12, INK_COLOR);
       group.add(cone);
 
-      const band = new THREE.Mesh(this.coneBandGeo, this.whiteMat);
+      const band = new THREE.Mesh(this.coneBandGeo, this.creamMat);
       band.position.y = 0.1;
       group.add(band);
 
-      return { group, radius: 0.75, halfH: 0.64, cash: 15 };
+      return { group, radius: 0.75, halfH: 0.62, cash: 15 };
     }
 
     if (kind === 'crate') {
       const box = new THREE.Mesh(this.crateGeo, this.crateMat);
       box.castShadow = true;
       box.receiveShadow = true;
-      addInkEdges(box, 25);
       group.add(box);
       return { group, radius: 1.15, halfH: 0.88, cash: 25 };
     }
 
     if (kind === 'hydrant') {
-      const body = new THREE.Mesh(this.hydrantBodyGeo, this.hydrantMat);
-      body.castShadow = true;
-      addInvertedOutline(body, 1.12, INK_COLOR);
-      group.add(body);
+      // Terracotta Riviera flowerpot with tiny lemon bush!
+      const pot = new THREE.Mesh(this.potGeo, this.terracottaMat);
+      pot.position.y = -0.25;
+      pot.castShadow = true;
+      pot.receiveShadow = true;
+      group.add(pot);
 
-      const cap = new THREE.Mesh(this.hydrantCapGeo, this.hydrantMat);
-      cap.position.y = 0.6;
-      addInvertedOutline(cap, 1.12, INK_COLOR);
-      group.add(cap);
+      const rim = new THREE.Mesh(this.potRimGeo, this.terracottaMat);
+      rim.position.y = 0.14;
+      group.add(rim);
 
-      const nozzle = new THREE.Mesh(this.hydrantNozzleGeo, this.hydrantMat);
-      nozzle.position.y = 0.25;
-      addInvertedOutline(nozzle, 1.12, INK_COLOR);
-      group.add(nozzle);
+      const bush = new THREE.Mesh(this.bushGeo, this.citrusLeafMat);
+      bush.position.y = 0.56;
+      bush.castShadow = true;
+      group.add(bush);
 
-      return { group, radius: 0.75, halfH: 0.65, cash: 30 };
+      // Tiny sunlit yellow lemons nestled in the foliage!
+      for (const [lx, ly, lz] of [
+        [0.32, 0.68, 0.22],
+        [-0.3, 0.56, 0.28],
+        [0.06, 0.82, -0.32],
+      ]) {
+        const lemon = new THREE.Mesh(this.lemonGeo, this.lemonMat);
+        lemon.position.set(lx, ly, lz);
+        group.add(lemon);
+      }
+
+      return { group, radius: 0.8, halfH: 0.65, cash: 30 };
     }
 
-    // Street Barrier
-    const board = new THREE.Mesh(this.barrierBoardGeo, this.barrierMat);
-    board.position.y = 0.34;
-    board.castShadow = true;
-    addInkEdges(board, 25);
-    group.add(board);
-
-    for (const lx of [-1.0, 1.0]) {
-      const leg = new THREE.Mesh(this.barrierLegGeo, this.darkBaseMat);
-      leg.position.set(lx, -0.02, 0);
-      leg.castShadow = true;
-      group.add(leg);
-    }
-    return { group, radius: 1.25, halfH: 0.6, cash: 25 };
+    // Golden Riviera Straw Hay Bale (matching mockup_solar_riviera!)
+    const bale = new THREE.Mesh(this.hayBaleGeo, this.hayBaleMat);
+    bale.castShadow = true;
+    bale.receiveShadow = true;
+    group.add(bale);
+    return { group, radius: 1.28, halfH: 0.56, cash: 25 };
   }
 
   private addProp(
@@ -256,9 +260,7 @@ export class PropsAndPedsManager {
     baseElevation = 0,
   ): void {
     if (this.insideAnyCollider(x, z, 0.7, colliders)) return;
-    // Keep exact player spawn spot (112, -180) spotless!
     if (Math.hypot(x - 112, z - -180) < 10) return;
-    // Keep all 8 stunt jump ramp approach & launch decks clear!
     for (const ramp of JUMP_RAMPS) {
       if (Math.hypot(x - ramp.x, z - ramp.z) < 14) return;
     }
@@ -301,21 +303,27 @@ export class PropsAndPedsManager {
     const rcx = HERO_ROUNDABOUT.x;
     const rcz = HERO_ROUNDABOUT.z;
 
-    // 1. TRAFFIC CONES lining the Cherry Blossom Roundabout inner & outer curves (photo-3!)
+    // 1. Coral & cream GP racing cones around Piazza del Sole roundabout
     for (let i = 0; i < 12; i++) {
       const a = (i / 12) * Math.PI * 2 + 0.14;
       this.addProp('cone', rcx + Math.cos(a) * 27.6, rcz + Math.sin(a) * 27.6, a, colliders);
     }
+    // Golden Riviera hay bales lining the outer curve of Piazza del Sole (just like the mockup!)
     for (let i = 0; i < 16; i++) {
       const a = (i / 16) * Math.PI * 2 + 0.22;
       const modQ = Math.abs(((a + Math.PI / 4) % (Math.PI / 2)) - Math.PI / 4);
       if (modQ < 0.28) continue;
-      this.addProp('cone', rcx + Math.cos(a) * 59.8, rcz + Math.sin(a) * 59.8, a, colliders);
+      this.addProp(
+        i % 2 === 0 ? 'barrier' : 'cone',
+        rcx + Math.cos(a) * 60.2,
+        rcz + Math.sin(a) * 60.2,
+        -a + Math.PI * 0.5,
+        colliders,
+      );
     }
 
-    // 2. TRAFFIC CONES along the Spawn Approach Boulevard & Downtown corners
+    // 2. Cones along Approach Boulevard, Villa Quarter corners & Amalfi Corniche
     const coneCoords: Array<[number, number]> = [
-      // Right beside spawn approach for instant gratifying smashes!
       [96, -192],
       [92, -192],
       [88, -192],
@@ -323,7 +331,6 @@ export class PropsAndPedsManager {
       [66, -168],
       [40, -192],
       [36, -192],
-      // Downtown intersection apexes
       [-167, -193],
       [-167, -167],
       [-193, -193],
@@ -337,7 +344,6 @@ export class PropsAndPedsManager {
       [-16, -167],
       [16, -16],
       [-16, -16],
-      // Coastal Highway sweeping apex cones
       [-257, 250],
       [-253, 254],
       [-248, 258],
@@ -348,7 +354,6 @@ export class PropsAndPedsManager {
       [-50, 276],
       [-257, 168],
       [-257, 163],
-      // Industrial Docks Drift Donut inner ring cones
       [DOCKS_DRIFT_DONUT.x + 17.5, DOCKS_DRIFT_DONUT.z],
       [DOCKS_DRIFT_DONUT.x - 17.5, DOCKS_DRIFT_DONUT.z],
       [DOCKS_DRIFT_DONUT.x, DOCKS_DRIFT_DONUT.z + 17.5],
@@ -360,7 +365,7 @@ export class PropsAndPedsManager {
       this.addProp('cone', cx, cz, 0, colliders);
     }
 
-    // 3. WOODEN CRATES clustered in Industrial Docks & alleys (super fun to plow through!)
+    // 3. Mediterranean wine & harbor wooden crates in Porto Vecchio
     const crateCoords: Array<[number, number]> = [
       [58, 56],
       [60, 58],
@@ -389,8 +394,8 @@ export class PropsAndPedsManager {
       this.addProp('crate', crateCoords[i][0], crateCoords[i][1], i * 0.4, colliders);
     }
 
-    // 4. RED FIRE HYDRANTS along Downtown & Cherry Blossom Plaza sidewalk edges
-    const hydrantCoords: Array<[number, number]> = [
+    // 4. Terracotta potted citrus planters along Villa Quarter & Piazza sidewalks
+    const potCoords: Array<[number, number]> = [
       [-196, -162],
       [-164, -196],
       [-104, -162],
@@ -404,12 +409,12 @@ export class PropsAndPedsManager {
       [-164, -256],
       [-76, -256],
     ];
-    for (const [hx, hz] of hydrantCoords) {
+    for (const [hx, hz] of potCoords) {
       this.addProp('hydrant', hx, hz, 0, colliders, 0.28);
     }
 
-    // 5. YELLOW/BLACK STREET BARRIERS along Docks & roadwork shoulders
-    const barrierSpecs: Array<[number, number, number]> = [
+    // 5. Golden Riviera Hay Bales along Corniche bends & Porto Vecchio shoulders!
+    const haySpecs: Array<[number, number, number]> = [
       [16, 46, Math.PI * 0.5],
       [16, 50, Math.PI * 0.5],
       [280, 250, Math.PI * 0.5],
@@ -418,18 +423,23 @@ export class PropsAndPedsManager {
       [168, 282, 0],
       [-282, 120, Math.PI * 0.5],
       [-282, 124, Math.PI * 0.5],
+      [-214, 276, 0],
+      [-210, 276, 0],
+      [-80, 276, 0],
+      [-76, 276, 0],
       [-310, -140, Math.PI * 0.5],
       [308, -140, Math.PI * 0.5],
     ];
-    for (const [bx, bz, rot] of barrierSpecs) {
+    for (const [bx, bz, rot] of haySpecs) {
       this.addProp('barrier', bx, bz, rot, colliders);
     }
   }
 
-  // ---------------------------------------------------------------------------
-  // STYLIZED CEL-SHADED SIDEWALK PEDESTRIANS
-  // ---------------------------------------------------------------------------
-  private buildPedestrianMesh(shirtHex: number, hairHex: number): {
+  private buildPedestrianMesh(
+    shirtHex: number,
+    hairHex: number,
+    hasSunHat: boolean,
+  ): {
     group: THREE.Group;
     leftLeg: THREE.Mesh;
     rightLeg: THREE.Mesh;
@@ -437,64 +447,71 @@ export class PropsAndPedsManager {
     const group = new THREE.Group();
 
     const shirtMat = createToonMaterial(shirtHex);
-    const pantsMat = createToonMaterial(0x283244);
-    const skinMat = createToonMaterial(0xf5c8a8);
+    const pantsMat = createToonMaterial(0x4f4338); // Warm linen-khaki/espresso trousers
+    const skinMat = createToonMaterial(0xf2c29d);
     const hairMat = createToonMaterial(hairHex);
 
     const legGeo = new THREE.BoxGeometry(0.24, 0.72, 0.24);
     const leftLeg = new THREE.Mesh(legGeo, pantsMat);
     leftLeg.position.set(-0.15, 0.36, 0);
     leftLeg.castShadow = true;
-    addInvertedOutline(leftLeg, 1.15, INK_COLOR);
     group.add(leftLeg);
 
     const rightLeg = new THREE.Mesh(legGeo, pantsMat);
     rightLeg.position.set(0.15, 0.36, 0);
     rightLeg.castShadow = true;
-    addInvertedOutline(rightLeg, 1.15, INK_COLOR);
     group.add(rightLeg);
 
     const torsoGeo = new THREE.BoxGeometry(0.66, 0.85, 0.42);
     const torso = new THREE.Mesh(torsoGeo, shirtMat);
     torso.position.y = 1.12;
     torso.castShadow = true;
-    addInvertedOutline(torso, [1.12, 1.09, 1.16], INK_COLOR);
     group.add(torso);
 
     const headGeo = new THREE.SphereGeometry(0.32, 10, 8);
     const head = new THREE.Mesh(headGeo, skinMat);
     head.position.y = 1.82;
     head.castShadow = true;
-    addInvertedOutline(head, 1.13, INK_COLOR);
     group.add(head);
 
-    const hairGeo = new THREE.SphereGeometry(0.34, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.58);
-    const hair = new THREE.Mesh(hairGeo, hairMat);
-    hair.position.set(0, 1.85, -0.02);
-    group.add(hair);
+    if (hasSunHat) {
+      const brimGeo = new THREE.CylinderGeometry(0.56, 0.58, 0.06, 12);
+      const crownGeo = new THREE.CylinderGeometry(0.28, 0.34, 0.22, 10);
+      const hatMat = createToonMaterial(0xebd29b);
+      const brim = new THREE.Mesh(brimGeo, hatMat);
+      brim.position.y = 2.04;
+      brim.castShadow = true;
+      group.add(brim);
+      const crown = new THREE.Mesh(crownGeo, hatMat);
+      crown.position.y = 2.15;
+      group.add(crown);
+    } else {
+      const hairGeo = new THREE.SphereGeometry(0.34, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.58);
+      const hair = new THREE.Mesh(hairGeo, hairMat);
+      hair.position.set(0, 1.85, -0.02);
+      group.add(hair);
+    }
 
     return { group, leftLeg, rightLeg };
   }
 
   private spawnAllPedestrians(colliders: BoxCollider[]): void {
     const shirtColors = [
-      0x26a69a, // teal sweater (photo-3!)
-      0xf2b729, // yellow jacket (photo-3!)
-      0xe04f5f, // crimson hoodie
-      0x5c80bc, // denim blue
-      0xff8fab, // sakura cardigan
-      0x6bc47d, // mint pullover
-      0x9b72cf, // violet top
-      0xf28444, // tangerine coat
+      0xf5ecd9, // Sunlit Riviera linen
+      0x2c66a3, // Riviera cobalt polo
+      0xd95f48, // Terracotta coral shirt
+      0x5d8264, // Olive sage linen
+      0xedb84c, // Lemon ochre cardigan
+      0x41a6b3, // Mediterranean aqua
+      0xd9738c, // Bougainvillea rose
+      0x8c6244, // Warm espresso knit
     ];
-    const hairColors = [0x222026, 0x4f3524, 0x734a2e, 0x1b1d24, 0x9c6e3b];
+    const hairColors = [0x3d2a1d, 0x5c3c24, 0x8a5e36, 0x2c221b, 0xb88b52];
 
     const rcx = HERO_ROUNDABOUT.x;
     const rcz = HERO_ROUNDABOUT.z;
 
-    // Patrol routes (ax, az) <-> (bx, bz) along safe sidewalks in all 4 districts!
     const routes: Array<{ ax: number; az: number; bx: number; bz: number; y: number }> = [
-      // Cherry Blossom Roundabout Outer Sidewalk (instant life on spawn & during drifts!)
       { ax: rcx - 66, az: rcz - 18, bx: rcx - 48, bz: rcz - 48, y: 0.28 },
       { ax: rcx - 48, az: rcz - 48, bx: rcx - 18, bz: rcz - 66, y: 0.28 },
       { ax: rcx + 18, az: rcz - 66, bx: rcx + 48, bz: rcz - 48, y: 0.28 },
@@ -504,7 +521,6 @@ export class PropsAndPedsManager {
       { ax: rcx - 18, az: rcz + 66, bx: rcx - 48, bz: rcz + 48, y: 0.28 },
       { ax: rcx - 48, az: rcz + 48, bx: rcx - 66, bz: rcz + 18, y: 0.28 },
 
-      // Spawn Boulevard sidewalks (z = -180, both north & south sides!)
       { ax: 24, az: -199, bx: 102, bz: -199, y: 0.28 },
       { ax: 100, az: -161, bx: 24, bz: -161, y: 0.28 },
       { ax: 62, az: -199, bx: 108, bz: -199, y: 0.28 },
@@ -512,7 +528,6 @@ export class PropsAndPedsManager {
       { ax: 201, az: -24, bx: 201, bz: -108, y: 0.28 },
       { ax: 159, az: -335, bx: 159, bz: -252, y: 0.28 },
 
-      // Downtown bustling sidewalks
       { ax: -198, az: -162, bx: -292, bz: -162, y: 0.28 },
       { ax: -198, az: -198, bx: -292, bz: -198, y: 0.28 },
       { ax: -162, az: -162, bx: -106, bz: -162, y: 0.28 },
@@ -526,7 +541,6 @@ export class PropsAndPedsManager {
       { ax: -198, az: -74, bx: -290, bz: -74, y: 0.28 },
       { ax: -162, az: -286, bx: -106, bz: -286, y: 0.28 },
 
-      // Coastal Highway beachgoers & boardwalk walkers
       { ax: -242, az: 284, bx: -196, bz: 284, y: 0 },
       { ax: -164, az: 284, bx: -108, bz: 284, y: 0 },
       { ax: -96, az: 284, bx: -32, bz: 284, y: 0 },
@@ -534,7 +548,6 @@ export class PropsAndPedsManager {
       { ax: -290, az: 54, bx: -290, bz: 110, y: 0 },
       { ax: -290, az: 168, bx: -290, bz: 222, y: 0 },
 
-      // Industrial Docks workers near quay & warehouses
       { ax: 312, az: 36, bx: 312, bz: 112, y: 0 },
       { ax: 312, az: 172, bx: 312, bz: 262, y: 0 },
       { ax: 64, az: 312, bx: 152, bz: 312, y: 0 },
@@ -550,6 +563,7 @@ export class PropsAndPedsManager {
       const built = this.buildPedestrianMesh(
         shirtColors[i % shirtColors.length],
         hairColors[i % hairColors.length],
+        i % 3 === 0,
       );
       const tInit = (i * 0.37) % 1;
       const startX = r.ax + (r.bx - r.ax) * tInit;
@@ -592,9 +606,6 @@ export class PropsAndPedsManager {
     let smashCash = 0;
     const smashPositions: Array<{ x: number; z: number }> = [];
 
-    // -------------------------------------------------------------------------
-    // 1. UPDATE SMASHABLE PROPS
-    // -------------------------------------------------------------------------
     const carRadius = 2.25;
     for (let i = 0; i < this.props.length; i++) {
       const p = this.props[i];
@@ -604,7 +615,6 @@ export class PropsAndPedsManager {
         const dz = p.z - player.z;
         const hitDist = carRadius + p.radius;
         if (dx * dx + dz * dz < hitDist * hitDist && player.speed > 1.8) {
-          // SMASH! Launch prop with energetic arcade physics
           const d = Math.hypot(dx, dz) || 1;
           const nx = dx / d;
           const nz = dz / d;
@@ -633,7 +643,6 @@ export class PropsAndPedsManager {
         p.ry += p.vry * safeDt;
         p.rz += p.vrz * safeDt;
 
-        // Ground bounce
         if (p.y < p.halfH) {
           p.y = p.halfH;
           if (Math.abs(p.vy) > 2.2) {
@@ -652,7 +661,6 @@ export class PropsAndPedsManager {
           }
         }
 
-        // Smooth shrink-out before hiding
         const fadeStart = 3.6;
         const hideAt = 4.3;
         if (p.timer > fadeStart) {
@@ -671,7 +679,6 @@ export class PropsAndPedsManager {
       } else if (p.state === 'waiting') {
         p.timer += safeDt;
         if (p.timer >= RESPAWN_SECONDS - 4.3) {
-          // Don't pop back directly underneath the player's car
           if (Math.hypot(p.homeX - player.x, p.homeZ - player.z) > 6.5) {
             p.state = 'spawning';
             p.timer = 0;
@@ -690,7 +697,6 @@ export class PropsAndPedsManager {
       } else if (p.state === 'spawning') {
         p.timer += safeDt;
         const k = Math.min(1, p.timer / 0.35);
-        // Overshoot bounce pop-in
         const s = k < 0.7 ? (k / 0.7) * 1.15 : 1.15 - ((k - 0.7) / 0.3) * 0.15;
         p.mesh.scale.setScalar(s);
         if (k >= 1) {
@@ -700,9 +706,6 @@ export class PropsAndPedsManager {
       }
     }
 
-    // -------------------------------------------------------------------------
-    // 2. UPDATE PEDESTRIANS & CHEEKY SPEECH BUBBLES
-    // -------------------------------------------------------------------------
     if (this.globalBubbleCooldown > 0) {
       this.globalBubbleCooldown = Math.max(0, this.globalBubbleCooldown - safeDt);
     }
@@ -718,7 +721,6 @@ export class PropsAndPedsManager {
       const ped = this.peds[i];
       if (ped.bubbleCooldown > 0) ped.bubbleCooldown = Math.max(0, ped.bubbleCooldown - safeDt);
 
-      // Patrol walk
       const segLen = Math.hypot(ped.bx - ped.ax, ped.bz - ped.az) || 1;
       ped.t += (ped.dir * ped.walkSpeed * safeDt) / segLen;
       if (ped.t >= 1) {
@@ -732,12 +734,10 @@ export class PropsAndPedsManager {
       const routeX = ped.ax + (ped.bx - ped.ax) * ped.t;
       const routeZ = ped.az + (ped.bz - ped.az) * ped.t;
 
-      // Decay dodge offset smoothly back toward sidewalk patrol line
       const decay = Math.exp(-3.2 * safeDt);
       ped.dodgeX *= decay;
       ped.dodgeZ *= decay;
 
-      // Hop gravity
       if (ped.hopY > 0 || ped.hopVel !== 0) {
         ped.hopVel -= 26 * safeDt;
         ped.hopY += ped.hopVel * safeDt;
@@ -754,7 +754,6 @@ export class PropsAndPedsManager {
       const dzPlayer = ped.z - player.z;
       const distPlayer = Math.hypot(dxPlayer, dzPlayer);
 
-      // Dodge away safely if car gets close!
       if (distPlayer < 10.5 && player.speed > 3) {
         const inv = 1 / (distPlayer || 1);
         const push = (10.5 - distPlayer) * 0.45;
@@ -763,7 +762,6 @@ export class PropsAndPedsManager {
         if (ped.hopY === 0) ped.hopVel = 6.2;
       }
 
-      // Trigger cheeky comic speech bubbles (paced cleanly one-by-one!)
       if (
         ped.bubbleText === null &&
         ped.bubbleCooldown <= 0 &&
@@ -772,7 +770,6 @@ export class PropsAndPedsManager {
       ) {
         let triggeredQuote: string | null = null;
 
-        // Priority 1: Prop smashed nearby! ("cones have families"!)
         if (smashPositions.length > 0) {
           for (const sp of smashPositions) {
             if (Math.hypot(ped.x - sp.x, ped.z - sp.z) < 34) {
@@ -784,14 +781,12 @@ export class PropsAndPedsManager {
           }
         }
 
-        // Priority 2: Stylish drift nearby!
         if (!triggeredQuote && player.isDrifting && player.driftAngleDeg > 16 && distPlayer < 29) {
           triggeredQuote = DRIFT_QUOTES[this.driftQuoteIdx % DRIFT_QUOTES.length];
           this.driftQuoteIdx++;
           if (ped.hopY === 0) ped.hopVel = 5.2;
         }
 
-        // Priority 3: Fast close fly-by!
         if (!triggeredQuote && player.speed > 17 && distPlayer < 16) {
           triggeredQuote = SPEED_QUOTES[this.speedQuoteIdx % SPEED_QUOTES.length];
           this.speedQuoteIdx++;
@@ -808,14 +803,12 @@ export class PropsAndPedsManager {
         }
       }
 
-      // Face walking direction (or look at player while reacting!)
       if (ped.bubbleText !== null && distPlayer < 36) {
         ped.heading = Math.atan2(player.x - ped.x, player.z - ped.z);
       } else {
         ped.heading = Math.atan2((ped.bx - ped.ax) * ped.dir, (ped.bz - ped.az) * ped.dir);
       }
 
-      // Cute bouncy walk animation
       ped.walkPhase += safeDt * (ped.walkSpeed * 3.4);
       const stride = Math.sin(ped.walkPhase) * 0.45;
       ped.leftLeg.rotation.x = stride;
@@ -825,7 +818,6 @@ export class PropsAndPedsManager {
       ped.group.position.set(ped.x, ped.baseY + ped.hopY + walkBob, ped.z);
       ped.group.rotation.y = ped.heading;
 
-      // Update active speech bubble opacity
       if (ped.bubbleText !== null) {
         ped.bubbleAge += safeDt;
         if (ped.bubbleAge >= ped.bubbleDuration) {

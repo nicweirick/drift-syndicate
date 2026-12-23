@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import type { SmokeStyle, VehicleState } from '../types';
-import { getVehicleToonGradient } from './CarMeshBuilder';
 
 const MAX_PUFFS = 320;
 const MAX_SKIDS = 640;
@@ -52,65 +51,66 @@ interface SparkParticle {
   b: number;
 }
 
-// Curated smoke palettes (all 6 SmokeStyles)
+// Solar Riviera signature lush warm golden-cream & sunlit ivory clouds (mockup_solar_riviera!)
 const CLASSIC_COLORS = [
-  new THREE.Color(0xffffff),
-  new THREE.Color(0xf6f8fc),
-  new THREE.Color(0xeef3fa),
+  new THREE.Color(0xf6e9cc), // Warm sunlit cream
+  new THREE.Color(0xebd6ae), // Golden-cream cloud
+  new THREE.Color(0xdec292), // Warm honey sand
+  new THREE.Color(0xf8efd8), // Sunlit ivory
 ];
 
 const IRIDESCENT_COLORS = [
-  new THREE.Color(0xff84c4), // Cotton-candy pink
-  new THREE.Color(0xffb494), // Warm pastel peach
-  new THREE.Color(0xc287ff), // Pastel lavender violet
-  new THREE.Color(0x8ae8ff), // Icy pastel cyan
-  new THREE.Color(0xffcfa8), // Soft apricot cream
-  new THREE.Color(0xe09eff), // Orchid mist
+  new THREE.Color(0xffb48e), // Tuscan sunlit peach
+  new THREE.Color(0xf786b4), // Bougainvillea rose
+  new THREE.Color(0x76e2ea), // Mediterranean turquoise mist
+  new THREE.Color(0xc996ff), // Sunset Riviera lilac
+  new THREE.Color(0xf7d29c), // Warm apricot cream
+  new THREE.Color(0xff9cc0), // Soft Riviera coral-pink
 ];
 
 const GOLDEN_LOW_COLORS = [
-  new THREE.Color(0xfff0be),
-  new THREE.Color(0xffe184),
-  new THREE.Color(0xfff7dc),
+  new THREE.Color(0xf8e5b4),
+  new THREE.Color(0xf2d184),
+  new THREE.Color(0xfbf0d0),
 ];
 
 const GOLDEN_HIGH_COLORS = [
-  new THREE.Color(0xffd23f), // Shimmering gold
-  new THREE.Color(0xff8566), // Hot coral
-  new THREE.Color(0xff8ad4), // Prism pink
-  new THREE.Color(0x8cf0ff), // Prism cyan
-  new THREE.Color(0xffe57f), // Warm champagne gold
+  new THREE.Color(0xf5c249), // Sunlit Grand Prix gold
+  new THREE.Color(0xf28763), // Warm terracotta coral
+  new THREE.Color(0xff92c2), // Bougainvillea blush
+  new THREE.Color(0x6ad9e0), // Riviera turquoise shimmer
+  new THREE.Color(0xf9dd82), // Champagne gold
 ];
 
 const SAKURA_COLORS = [
-  new THREE.Color(0xff72b4), // Cherry blossom pink
-  new THREE.Color(0xff9ac9), // Cotton-candy rose
-  new THREE.Color(0xffbddb), // Soft petal pink
-  new THREE.Color(0xff5298), // Deep sakura magenta
-  new THREE.Color(0xffd2e8), // Blush sakura cream
+  new THREE.Color(0xf06ca8), // Bougainvillea pink
+  new THREE.Color(0xff99c4), // Rose petal
+  new THREE.Color(0xffbdd9), // Soft blush pink
+  new THREE.Color(0xe04f8c), // Deep Mediterranean rose
+  new THREE.Color(0xffd4e6), // Cream-rose mist
 ];
 
 const CYBER_COLORS = [
-  new THREE.Color(0x00f0ff), // Electric cyan
-  new THREE.Color(0x38d6ff), // Plasma sky
-  new THREE.Color(0x00a8ff), // Neon azure
-  new THREE.Color(0x7ef7ff), // Ice glow
-  new THREE.Color(0x5682ff), // Electric cobalt
+  new THREE.Color(0x28e2f0), // Electric Riviera cyan
+  new THREE.Color(0x45c8f5), // Azure sea spray
+  new THREE.Color(0x2492e8), // Deep cobalt glow
+  new THREE.Color(0x88f2fa), // Pale seafoam glow
+  new THREE.Color(0x52b6ff), // Bright sky blue
 ];
 
 const INFERNO_COLORS = [
-  new THREE.Color(0xff5a1f), // Molten orange
-  new THREE.Color(0xff8c24), // Blazing amber
-  new THREE.Color(0xff2c49), // Hot crimson
-  new THREE.Color(0xffbb33), // Flame gold
-  new THREE.Color(0xff6b35), // Ember coral
+  new THREE.Color(0xe85a2a), // Molten terracotta-orange
+  new THREE.Color(0xf58e28), // Blazing amber
+  new THREE.Color(0xd9383a), // Fiery coral-crimson
+  new THREE.Color(0xf5ba38), // Sun-flame gold
+  new THREE.Color(0xf06e3e), // Hot ember
 ];
 
-const CLOUD_WHITE = new THREE.Color(0xf6f8fd);
-const WARM_CLOUD_WHITE = new THREE.Color(0xfcf9f0);
-const SAKURA_CLOUD_WHITE = new THREE.Color(0xfff1f7);
-const CYBER_CLOUD_WHITE = new THREE.Color(0xe8fbff);
-const INFERNO_CLOUD_WHITE = new THREE.Color(0xf2e8e2);
+const RIVIERA_CREAM_CLOUD = new THREE.Color(0xf2e3c4);
+const WARM_IVORY_CLOUD = new THREE.Color(0xf7eed8);
+const SAKURA_CLOUD_WHITE = new THREE.Color(0xfcf0f4);
+const CYBER_CLOUD_WHITE = new THREE.Color(0xe8f9fb);
+const INFERNO_CLOUD_WHITE = new THREE.Color(0xf0e4d8);
 
 // Reusable scratch math objects (zero per-frame GC allocations!)
 const _mat4 = new THREE.Matrix4();
@@ -131,10 +131,10 @@ function createLumpyCloudGeo(): THREE.BufferGeometry {
     const vz = posAttr.getZ(i);
     const n =
       1.0 +
-      0.11 * Math.sin(vx * 3.7 + vy * 2.3) +
+      0.12 * Math.sin(vx * 3.7 + vy * 2.3) +
       0.08 * Math.cos(vy * 4.1 - vz * 3.1) +
       0.06 * Math.sin(vz * 3.3 + vx * 2.9);
-    posAttr.setXYZ(i, vx * n, vy * n * 0.92, vz * n);
+    posAttr.setXYZ(i, vx * n, vy * n * 0.9, vz * n);
   }
   geo.computeVertexNormals();
   return geo;
@@ -144,10 +144,8 @@ export class DriftVFX {
   public readonly group: THREE.Group;
 
   private readonly puffGeo: THREE.BufferGeometry;
-  private readonly smokeMat: THREE.MeshToonMaterial;
-  private readonly smokeOutlineMat: THREE.MeshBasicMaterial;
+  private readonly smokeMat: THREE.MeshLambertMaterial;
   private readonly smokeMesh: THREE.InstancedMesh;
-  private readonly smokeOutlineMesh: THREE.InstancedMesh;
 
   private readonly skidGeo: THREE.BufferGeometry;
   private readonly skidMat: THREE.MeshBasicMaterial;
@@ -184,30 +182,16 @@ export class DriftVFX {
     this.group = new THREE.Group();
     this.group.name = 'drift-vfx';
 
-    // 1. Pooled Billowy Cel-Shaded Tire Smoke (2 draw calls total: puffs + subtle unified outline)
+    // 1. Pooled Smooth Sunlit Gouache/Clay Tire Smoke (1 draw call, ZERO harsh black outlines!)
     this.puffGeo = createLumpyCloudGeo();
-    this.smokeMat = new THREE.MeshToonMaterial({
+    this.smokeMat = new THREE.MeshLambertMaterial({
       color: 0xffffff,
-      gradientMap: getVehicleToonGradient(),
-    });
-    this.smokeOutlineMat = new THREE.MeshBasicMaterial({
-      color: 0x353e52,
-      side: THREE.BackSide,
     });
 
     this.smokeMesh = new THREE.InstancedMesh(this.puffGeo, this.smokeMat, MAX_PUFFS);
     this.smokeMesh.frustumCulled = false;
     this.smokeMesh.castShadow = false;
     this.smokeMesh.receiveShadow = false;
-
-    this.smokeOutlineMesh = new THREE.InstancedMesh(
-      this.puffGeo,
-      this.smokeOutlineMat,
-      MAX_PUFFS
-    );
-    this.smokeOutlineMesh.frustumCulled = false;
-    this.smokeOutlineMesh.castShadow = false;
-    this.smokeOutlineMesh.receiveShadow = false;
 
     for (let i = 0; i < MAX_PUFFS; i++) {
       this.puffs.push({
@@ -235,23 +219,19 @@ export class DriftVFX {
         eb: 1,
       });
       this.smokeMesh.setMatrixAt(i, _zeroMat);
-      this.smokeMesh.setColorAt(i, CLOUD_WHITE);
-      this.smokeOutlineMesh.setMatrixAt(i, _zeroMat);
+      this.smokeMesh.setColorAt(i, RIVIERA_CREAM_CLOUD);
     }
     this.smokeMesh.instanceMatrix.needsUpdate = true;
     if (this.smokeMesh.instanceColor) this.smokeMesh.instanceColor.needsUpdate = true;
-    this.smokeOutlineMesh.instanceMatrix.needsUpdate = true;
-
     this.group.add(this.smokeMesh);
-    this.group.add(this.smokeOutlineMesh);
 
-    // 2. Pooled Persistent Dark Tire Skid Marks (ring buffer, 1 draw call)
+    // 2. Pooled Warm Charcoal-Espresso Tire Skid Marks (ring buffer, 1 draw call)
     this.skidGeo = new THREE.PlaneGeometry(1, 1);
     this.skidGeo.rotateX(-Math.PI / 2);
     this.skidMat = new THREE.MeshBasicMaterial({
-      color: 0x181b24,
+      color: 0x3b322b,
       transparent: true,
-      opacity: 0.54,
+      opacity: 0.44,
       depthWrite: false,
       polygonOffset: true,
       polygonOffsetFactor: -3,
@@ -290,7 +270,7 @@ export class DriftVFX {
         b: 1,
       });
       this.sparkMesh.setMatrixAt(i, _zeroMat);
-      this.sparkMesh.setColorAt(i, CLOUD_WHITE);
+      this.sparkMesh.setColorAt(i, WARM_IVORY_CLOUD);
     }
     this.sparkMesh.instanceMatrix.needsUpdate = true;
     if (this.sparkMesh.instanceColor) this.sparkMesh.instanceColor.needsUpdate = true;
@@ -316,10 +296,8 @@ export class DriftVFX {
     for (let i = 0; i < MAX_PUFFS; i++) {
       this.puffs[i].active = false;
       this.smokeMesh.setMatrixAt(i, _zeroMat);
-      this.smokeOutlineMesh.setMatrixAt(i, _zeroMat);
     }
     this.smokeMesh.instanceMatrix.needsUpdate = true;
-    this.smokeOutlineMesh.instanceMatrix.needsUpdate = true;
 
     for (let i = 0; i < MAX_SKIDS; i++) {
       this.skidMesh.setMatrixAt(i, _zeroMat);
@@ -369,7 +347,7 @@ export class DriftVFX {
   }
 
   /**
-   * Directional fiery spark spray for building/wall/traffic/cop collisions.
+   * Directional fiery spark spray for wall/traffic/cop collisions.
    */
   public spawnCollisionSparks(
     x: number,
@@ -389,8 +367,8 @@ export class DriftVFX {
 
       const t = Math.random();
       const r = 1.0;
-      const g = t < 0.35 ? 0.98 : t < 0.75 ? 0.74 : 0.42;
-      const b = t < 0.35 ? 0.82 : 0.14;
+      const g = t < 0.35 ? 0.96 : t < 0.75 ? 0.74 : 0.44;
+      const b = t < 0.35 ? 0.78 : 0.16;
 
       this.allocSpark(
         x,
@@ -429,7 +407,7 @@ export class DriftVFX {
     const rightWheelX = rearCenterX - leftX * this.rearTrackHalf;
     const rightWheelZ = rearCenterZ - leftZ * this.rearTrackHalf;
 
-    // 1. Emit billowy tire smoke & lay dark skid marks ONLY when grounded!
+    // 1. Emit lush warm billowing tire smoke & espresso skid marks ONLY when grounded!
     const grounded = !state.isAirborne && state.y < 0.28;
     const slidingHard =
       grounded && (state.isDrifting || (state.speed > 7.5 && state.driftAngleDeg >= 10.5));
@@ -439,7 +417,7 @@ export class DriftVFX {
         1.45,
         0.45 + (state.driftAngleDeg / 44) * 0.65 + (state.speed / 45) * 0.35
       );
-      const puffsPerSec = 32 + intensity * 30;
+      const puffsPerSec = 34 + intensity * 30;
       this.smokeAccumulator += puffsPerSec * dt;
 
       let spawnedThisFrame = 0;
@@ -456,26 +434,27 @@ export class DriftVFX {
 
       this.updateSkidMarks(leftWheelX, leftWheelZ, rightWheelX, rightWheelZ);
 
+      // Warm gold & terracotta coral drift-zone sparks off rear tires
       if (state.inDriftZone) {
-        this.zoneSparkAccumulator += (18 + state.driftMultiplier * 6) * dt;
+        this.zoneSparkAccumulator += (16 + state.driftMultiplier * 5) * dt;
         while (this.zoneSparkAccumulator >= 1) {
           this.zoneSparkAccumulator -= 1;
           const useLeft = Math.random() > 0.5;
           const sx = useLeft ? leftWheelX : rightWheelX;
           const sz = useLeft ? leftWheelZ : rightWheelZ;
-          const isPink = Math.random() > 0.35;
+          const isCoral = Math.random() > 0.45;
           this.allocSpark(
             sx + (Math.random() - 0.5) * 0.4,
             0.22,
             sz + (Math.random() - 0.5) * 0.4,
-            -state.vx * 0.18 + (Math.random() - 0.5) * 5.5,
-            2.2 + Math.random() * 4.5,
-            -state.vz * 0.18 + (Math.random() - 0.5) * 5.5,
+            -state.vx * 0.18 + (Math.random() - 0.5) * 5.2,
+            2.2 + Math.random() * 4.4,
+            -state.vz * 0.18 + (Math.random() - 0.5) * 5.2,
             0.24 + Math.random() * 0.2,
-            0.6 + Math.random() * 0.55,
-            1.0,
-            isPink ? 0.32 : 0.78,
-            isPink ? 0.68 : 0.25
+            0.55 + Math.random() * 0.5,
+            isCoral ? 0.92 : 0.98,
+            isCoral ? 0.39 : 0.78,
+            isCoral ? 0.29 : 0.28
           );
         }
       }
@@ -494,30 +473,30 @@ export class DriftVFX {
       while (this.nitroSparkAccumulator >= 1) {
         this.nitroSparkAccumulator -= 1;
         const sideJitter = (Math.random() - 0.5) * 1.1;
-        const isGold = smokeStyle === 'golden';
+        const isGold = smokeStyle === 'golden' || smokeStyle === 'classic';
         const isInferno = smokeStyle === 'inferno';
         const isSakura = smokeStyle === 'sakura';
-        const isCyan = !isGold && !isInferno && !isSakura && Math.random() > 0.35;
+        const isCyan = smokeStyle === 'cyber' || (!isGold && !isInferno && !isSakura && Math.random() > 0.45);
 
         let r = 1.0;
-        let g = 0.65;
-        let b = 0.22;
+        let g = 0.72;
+        let b = 0.26;
         if (isGold) {
-          r = 1.0;
-          g = 0.85;
-          b = 0.25;
+          r = 0.98;
+          g = 0.78;
+          b = 0.28;
         } else if (isInferno) {
-          r = 1.0;
+          r = 0.96;
           g = 0.38;
-          b = 0.14;
+          b = 0.18;
         } else if (isSakura) {
-          r = 1.0;
+          r = 0.98;
           g = 0.48;
-          b = 0.78;
+          b = 0.72;
         } else if (isCyan) {
-          r = 0.2;
-          g = 0.94;
-          b = 1.0;
+          r = 0.22;
+          g = 0.88;
+          b = 0.96;
         }
 
         this.allocSpark(
@@ -560,24 +539,24 @@ export class DriftVFX {
     p.y = 0.34 + Math.random() * 0.22;
     p.z = wz + (Math.random() - 0.5) * jitter;
 
-    p.vx = state.vx * 0.14 + (Math.random() - 0.5) * 2.6;
-    p.vy = 1.15 + Math.random() * 1.35 + intensity * 0.45;
-    p.vz = state.vz * 0.14 + (Math.random() - 0.5) * 2.6;
+    p.vx = state.vx * 0.14 + (Math.random() - 0.5) * 2.5;
+    p.vy = 1.1 + Math.random() * 1.25 + intensity * 0.42;
+    p.vz = state.vz * 0.14 + (Math.random() - 0.5) * 2.5;
 
     p.rotX = Math.random() * Math.PI * 2;
     p.rotY = Math.random() * Math.PI * 2;
     p.rotZ = Math.random() * Math.PI * 2;
-    p.rotSpeedX = (Math.random() - 0.5) * 1.4;
-    p.rotSpeedY = (Math.random() - 0.5) * 1.6;
+    p.rotSpeedX = (Math.random() - 0.5) * 1.3;
+    p.rotSpeedY = (Math.random() - 0.5) * 1.5;
 
     p.age = 0;
-    p.maxAge = 1.08 + Math.random() * 0.52;
-    p.startScale = 0.36 + Math.random() * 0.24;
-    p.peakScale = (1.18 + Math.random() * 0.78) * (0.85 + intensity * 0.32);
+    p.maxAge = 1.12 + Math.random() * 0.54;
+    p.startScale = 0.38 + Math.random() * 0.24;
+    p.peakScale = (1.2 + Math.random() * 0.78) * (0.85 + intensity * 0.32);
 
-    // Pick signature color progression across all 6 SmokeStyles
+    // Smooth, vibrant, outline-free smoke palettes matching Solar Riviera!
     let birthColor: THREE.Color;
-    let endColor = CLOUD_WHITE;
+    let endColor = RIVIERA_CREAM_CLOUD;
 
     if (smokeStyle === 'sakura') {
       endColor = SAKURA_CLOUD_WHITE;
@@ -601,7 +580,7 @@ export class DriftVFX {
       _color.copy(INFERNO_CLOUD_WHITE).lerp(INFERNO_COLORS[palIdx], satMix);
       birthColor = _color;
     } else if (smokeStyle === 'golden') {
-      endColor = WARM_CLOUD_WHITE;
+      endColor = WARM_IVORY_CLOUD;
       if (state.driftMultiplier >= 3) {
         const palIdx =
           Math.floor(this.colorPhase + Math.random() * 1.6) % GOLDEN_HIGH_COLORS.length;
@@ -611,13 +590,16 @@ export class DriftVFX {
         birthColor = GOLDEN_LOW_COLORS[palIdx];
       }
     } else if (smokeStyle === 'iridescent' && state.driftMultiplier >= 3) {
+      endColor = WARM_IVORY_CLOUD;
       const palIdx =
         Math.floor(this.colorPhase + Math.random() * 1.8) % IRIDESCENT_COLORS.length;
       const rawPastel = IRIDESCENT_COLORS[palIdx];
-      const satMix = state.driftMultiplier >= 4 ? 1.0 : 0.76;
-      _color.copy(CLOUD_WHITE).lerp(rawPastel, satMix);
+      const satMix = state.driftMultiplier >= 4 ? 0.96 : 0.74;
+      _color.copy(WARM_IVORY_CLOUD).lerp(rawPastel, satMix);
       birthColor = _color;
     } else {
+      // Classic default (and 1x-2x iridescent): lush warm golden-cream & sunlit ivory plumes!
+      endColor = RIVIERA_CREAM_CLOUD;
       const palIdx = Math.floor(Math.random() * CLASSIC_COLORS.length);
       birthColor = CLASSIC_COLORS[palIdx];
     }
@@ -644,7 +626,6 @@ export class DriftVFX {
       if (p.age >= p.maxAge) {
         p.active = false;
         this.smokeMesh.setMatrixAt(i, _zeroMat);
-        this.smokeOutlineMesh.setMatrixAt(i, _zeroMat);
         continue;
       }
 
@@ -687,17 +668,11 @@ export class DriftVFX {
       _scale.set(s, s * 0.9, s);
       _mat4.compose(_pos, _quat, _scale);
       this.smokeMesh.setMatrixAt(i, _mat4);
-
-      const outS = s * 1.065;
-      _scale.set(outS, outS * 0.9, outS);
-      _mat4.compose(_pos, _quat, _scale);
-      this.smokeOutlineMesh.setMatrixAt(i, _mat4);
     }
 
     if (anyChanged) {
       this.smokeMesh.instanceMatrix.needsUpdate = true;
       if (this.smokeMesh.instanceColor) this.smokeMesh.instanceColor.needsUpdate = true;
-      this.smokeOutlineMesh.instanceMatrix.needsUpdate = true;
     }
   }
 
@@ -846,7 +821,6 @@ export class DriftVFX {
   public dispose(): void {
     this.puffGeo.dispose();
     this.smokeMat.dispose();
-    this.smokeOutlineMat.dispose();
     this.skidGeo.dispose();
     this.skidMat.dispose();
     this.sparkGeo.dispose();

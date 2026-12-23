@@ -72,13 +72,15 @@ export class MinimapRenderer {
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     ctx.clearRect(0, 0, size, size);
 
-    // 1. Four color-coded district quadrants
-    ctx.fillStyle = '#3b4459';
+    // 1. Four warm sunlit Solar Riviera district quadrants
+    // NW (x < 0, z < 0): Villa Quarter — sunlit ochre sandstone
+    ctx.fillStyle = '#e5cfa9';
     ctx.fillRect(0, 0, half, half);
 
-    ctx.fillStyle = '#4e5d52';
+    // NE (x >= 0, z < 0): Piazza del Sole — warm travertine & citrus grove
+    ctx.fillStyle = '#dfd2ad';
     ctx.fillRect(half, 0, half, half);
-    const sakuraGrad = ctx.createRadialGradient(
+    const piazzaGrad = ctx.createRadialGradient(
       this.worldToMap(180),
       this.worldToMap(-180),
       4,
@@ -86,18 +88,21 @@ export class MinimapRenderer {
       this.worldToMap(-180),
       46
     );
-    sakuraGrad.addColorStop(0, 'rgba(255, 132, 178, 0.32)');
-    sakuraGrad.addColorStop(1, 'rgba(255, 132, 178, 0)');
-    ctx.fillStyle = sakuraGrad;
+    piazzaGrad.addColorStop(0, 'rgba(217, 98, 72, 0.24)');
+    piazzaGrad.addColorStop(1, 'rgba(217, 98, 72, 0)');
+    ctx.fillStyle = piazzaGrad;
     ctx.fillRect(half, 0, half, half);
 
-    ctx.fillStyle = '#6f6c4f';
+    // SW (x < 0, z >= 0): Amalfi Corniche — warm coastal golden sand
+    ctx.fillStyle = '#ebd7af';
     ctx.fillRect(0, half, half, half);
 
-    ctx.fillStyle = '#464d57';
+    // SE (x >= 0, z >= 0): Porto Vecchio — sunlit limestone harbor
+    ctx.fillStyle = '#d8c8af';
     ctx.fillRect(half, half, half, half);
 
-    ctx.strokeStyle = 'rgba(20, 24, 36, 0.35)';
+    // Subtle vintage map grid dividers in soft warm sepia
+    ctx.strokeStyle = 'rgba(74, 53, 37, 0.22)';
     ctx.lineWidth = 1;
     ctx.setLineDash([3, 3]);
     ctx.beginPath();
@@ -108,7 +113,7 @@ export class MinimapRenderer {
     ctx.stroke();
     ctx.setLineDash([]);
 
-    // 2. Coastal / Dock turquoise water zones
+    // 2. Mediterranean turquoise coastal coves & harbor
     const waterRects = data.waterZones.map((wz) => {
       const isCenter =
         wz.x + wz.w > WORLD_HALF_SIZE + 4 || wz.z + wz.h > WORLD_HALF_SIZE + 4;
@@ -122,20 +127,22 @@ export class MinimapRenderer {
       };
     });
 
-    ctx.fillStyle = '#141824';
+    // Warm stone seawall rim + cream seafoam edge + Mediterranean turquoise fill
+    ctx.fillStyle = '#735a43';
     for (const r of waterRects) {
       ctx.fillRect(r.rx - 2.6, r.ry - 2.6, r.rw + 5.2, r.rh + 5.2);
     }
-    ctx.fillStyle = '#9cf5f8';
+    ctx.fillStyle = '#f7eedc';
     for (const r of waterRects) {
-      ctx.fillRect(r.rx - 1.4, r.ry - 1.4, r.rw + 2.8, r.rh + 2.8);
+      ctx.fillRect(r.rx - 1.5, r.ry - 1.5, r.rw + 3, r.rh + 3);
     }
-    ctx.fillStyle = '#17b9d6';
+    ctx.fillStyle = '#39a8b8';
     for (const r of waterRects) {
       ctx.fillRect(r.rx, r.ry, r.rw, r.rh);
     }
 
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.28)';
+    // Gentle sunlit turquoise wave ripples
+    ctx.strokeStyle = 'rgba(247, 238, 220, 0.42)';
     ctx.lineWidth = 1;
     ctx.lineCap = 'round';
     for (const r of waterRects) {
@@ -152,7 +159,7 @@ export class MinimapRenderer {
       }
     }
 
-    // 3. Road network — dark ink underpass + gray asphalt
+    // 3. Road network — warm espresso edging + sun-bleached taupe-gray asphalt
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     for (const road of data.roads) {
@@ -162,8 +169,8 @@ export class MinimapRenderer {
       const y2 = this.worldToMap(road.z2);
       const w = Math.max(2.4, this.worldScale(road.width));
 
-      ctx.strokeStyle = '#161b29';
-      ctx.lineWidth = w + 2.2;
+      ctx.strokeStyle = '#5c4635';
+      ctx.lineWidth = w + 2.0;
       ctx.beginPath();
       ctx.moveTo(x1, y1);
       ctx.lineTo(x2, y2);
@@ -177,7 +184,7 @@ export class MinimapRenderer {
       const y2 = this.worldToMap(road.z2);
       const w = Math.max(2.2, this.worldScale(road.width));
 
-      ctx.strokeStyle = '#9aa3b2';
+      ctx.strokeStyle = '#978d82';
       ctx.lineWidth = w;
       ctx.beginPath();
       ctx.moveTo(x1, y1);
@@ -185,7 +192,7 @@ export class MinimapRenderer {
       ctx.stroke();
     }
 
-    // 4. Roundabouts
+    // 4. Roundabouts (Piazza del Sole Solstice Fountain & Porto Vecchio Donut)
     for (const rb of data.roundabouts) {
       const cx = this.worldToMap(rb.x);
       const cy = this.worldToMap(rb.z);
@@ -193,47 +200,51 @@ export class MinimapRenderer {
       const innerR = Math.max(2.5, this.worldScale(rb.innerR));
 
       ctx.beginPath();
-      ctx.arc(cx, cy, outerR + 1.2, 0, Math.PI * 2);
-      ctx.fillStyle = '#161b29';
+      ctx.arc(cx, cy, outerR + 1.1, 0, Math.PI * 2);
+      ctx.fillStyle = '#5c4635';
       ctx.fill();
 
       ctx.beginPath();
       ctx.arc(cx, cy, outerR, 0, Math.PI * 2);
-      ctx.fillStyle = '#9aa3b2';
+      ctx.fillStyle = '#978d82';
       ctx.fill();
 
+      // Warm terracotta-coral drift strip around outer curve
       const driftR = innerR + (outerR - innerR) * 0.74;
       ctx.beginPath();
       ctx.arc(cx, cy, driftR, 0, Math.PI * 2);
-      ctx.strokeStyle = '#e03e7b';
+      ctx.strokeStyle = '#d96248';
       ctx.lineWidth = Math.max(1.8, (outerR - innerR) * 0.24);
       ctx.stroke();
 
+      // Solstice Fountain center island: turquoise pool + sunlit olive grass
       ctx.beginPath();
       ctx.arc(cx, cy, innerR, 0, Math.PI * 2);
-      ctx.fillStyle = '#1997b3';
+      ctx.fillStyle = '#39a8b8';
       ctx.fill();
 
       ctx.beginPath();
-      ctx.arc(cx, cy, Math.max(1.5, innerR * 0.65), 0, Math.PI * 2);
-      ctx.fillStyle = '#73c64f';
+      ctx.arc(cx, cy, Math.max(1.5, innerR * 0.62), 0, Math.PI * 2);
+      ctx.fillStyle = '#6f9c5d';
       ctx.fill();
 
+      // Coral-red & cream Grand Prix inner curb
       ctx.beginPath();
       ctx.arc(cx, cy, innerR, 0, Math.PI * 2);
-      ctx.strokeStyle = '#e63946';
+      ctx.strokeStyle = '#d4533b';
       ctx.lineWidth = 2;
       ctx.stroke();
 
       ctx.beginPath();
       ctx.arc(cx, cy, innerR, 0, Math.PI * 2);
-      ctx.strokeStyle = '#ffffff';
+      ctx.strokeStyle = '#f7eedc';
       ctx.lineWidth = 1.4;
       ctx.setLineDash([2.2, 2.2]);
       ctx.stroke();
       ctx.setLineDash([]);
     }
 
+    // Warm parchment vintage inner bezel vignette
     const vig = ctx.createRadialGradient(
       half,
       half,
@@ -242,8 +253,8 @@ export class MinimapRenderer {
       half,
       size * 0.72
     );
-    vig.addColorStop(0, 'rgba(0,0,0,0)');
-    vig.addColorStop(1, 'rgba(14, 18, 28, 0.34)');
+    vig.addColorStop(0, 'rgba(58, 39, 24, 0)');
+    vig.addColorStop(1, 'rgba(58, 39, 24, 0.22)');
     ctx.fillStyle = vig;
     ctx.fillRect(0, 0, size, size);
 
@@ -270,31 +281,31 @@ export class MinimapRenderer {
 
     const pulse = 0.5 + 0.5 * Math.sin(timeMs * 0.0075);
 
-    // 1. Subtle power-up specks ONLY in free-roam (never draw cash stack clutter!)
+    // 1. Subtle power-up specks ONLY in free-roam
     if (!missionActive) {
       ctx.save();
-      ctx.globalAlpha = 0.5;
+      ctx.globalAlpha = 0.55;
       for (const c of data.collectibles) {
         if (c.kind !== 'powerup') continue;
         const cx = this.worldToMap(c.x);
         const cy = this.worldToMap(c.z);
         ctx.beginPath();
-        ctx.arc(cx, cy, 1.8, 0, Math.PI * 2);
-        ctx.fillStyle = c.color || '#00d9ff';
+        ctx.arc(cx, cy, 1.9, 0, Math.PI * 2);
+        ctx.fillStyle = c.color || '#2ea3b2';
         ctx.fill();
       }
       ctx.restore();
     }
 
-    // 2. Subtle tiny yellow jump chevrons (free-roam & stunt missions only)
+    // 2. Subtle sunlit gold jump chevrons (free-roam & stunt missions only)
     if (data.ramps && data.ramps.length > 0 && (!missionActive || missionType === 'stunt')) {
       ctx.save();
       const highlight = missionType === 'stunt';
-      ctx.globalAlpha = highlight ? 0.95 : 0.78;
+      ctx.globalAlpha = highlight ? 0.96 : 0.8;
       for (const ramp of data.ramps) {
         const rx = this.worldToMap(ramp.x);
         const ry = this.worldToMap(ramp.z);
-        const sz = highlight ? 3.5 : 2.7;
+        const sz = highlight ? 3.6 : 2.8;
 
         ctx.beginPath();
         ctx.moveTo(rx, ry - sz);
@@ -302,9 +313,9 @@ export class MinimapRenderer {
         ctx.lineTo(rx - sz, ry + sz * 0.85);
         ctx.closePath();
 
-        ctx.fillStyle = '#ffd23f';
+        ctx.fillStyle = '#f5c249';
         ctx.fill();
-        ctx.strokeStyle = '#141824';
+        ctx.strokeStyle = '#4a3525';
         ctx.lineWidth = 1.2;
         ctx.lineJoin = 'round';
         ctx.stroke();
@@ -312,7 +323,7 @@ export class MinimapRenderer {
       ctx.restore();
     }
 
-    // 3. Unified Gold Star Mission Pins in free-roam ONLY
+    // 3. Unified sunlit Gold Star Mission Pins in free-roam ONLY
     if (!missionActive) {
       for (const beacon of data.beacons) {
         if (!beacon.completed) continue;
@@ -321,9 +332,9 @@ export class MinimapRenderer {
 
         ctx.beginPath();
         ctx.arc(bx, by, 5.2, 0, Math.PI * 2);
-        ctx.fillStyle = '#22c55e';
+        ctx.fillStyle = '#4f7a5a';
         ctx.fill();
-        ctx.strokeStyle = '#141824';
+        ctx.strokeStyle = '#4a3525';
         ctx.lineWidth = 1.5;
         ctx.stroke();
 
@@ -331,7 +342,7 @@ export class MinimapRenderer {
         ctx.moveTo(bx - 2.3, by + 0.2);
         ctx.lineTo(bx - 0.5, by + 2.0);
         ctx.lineTo(bx + 2.6, by - 1.9);
-        ctx.strokeStyle = '#ffffff';
+        ctx.strokeStyle = '#fffaf0';
         ctx.lineWidth = 1.5;
         ctx.lineCap = 'round';
         ctx.lineJoin = 'round';
@@ -345,19 +356,19 @@ export class MinimapRenderer {
 
         ctx.beginPath();
         ctx.arc(bx, by, 8.2 + pulse * 3.0, 0, Math.PI * 2);
-        ctx.fillStyle = 'rgba(255, 210, 63, 0.26)';
+        ctx.fillStyle = 'rgba(245, 194, 73, 0.32)';
         ctx.fill();
 
         ctx.beginPath();
         ctx.arc(bx, by, 7.5, 0, Math.PI * 2);
-        ctx.fillStyle = '#ffd23f';
+        ctx.fillStyle = '#f5c249';
         ctx.fill();
-        ctx.strokeStyle = '#141824';
-        ctx.lineWidth = 1.8;
+        ctx.strokeStyle = '#4a3525';
+        ctx.lineWidth = 1.7;
         ctx.stroke();
 
         this.drawStarShape(ctx, bx, by, 4.6, 2.1);
-        ctx.fillStyle = '#141824';
+        ctx.fillStyle = '#3a2718';
         ctx.fill();
       }
     }
@@ -365,20 +376,20 @@ export class MinimapRenderer {
     const px = this.worldToMap(data.player.x);
     const py = this.worldToMap(data.player.z);
 
-    // 4. Active Zone Ring (e.g., Sakura Drift Showdown glowing pulsing pink ring)
+    // 4. Active Zone Ring (glowing pulsing terracotta-coral / gold drift ring)
     if (data.zoneRing) {
       const zr = data.zoneRing;
       const zx = this.worldToMap(zr.x);
       const zy = this.worldToMap(zr.z);
       const radius = Math.max(8, this.worldScale(zr.radius));
-      const ringColor = zr.color || '#ff3b8d';
+      const ringColor = '#d4533b';
       const wavePhase = (timeMs * 0.0012) % 1;
 
       ctx.save();
       ctx.beginPath();
       ctx.arc(zx, zy, radius, 0, Math.PI * 2);
-      ctx.strokeStyle = ringColor;
-      ctx.globalAlpha = 0.28 + pulse * 0.28;
+      ctx.strokeStyle = '#f5c249';
+      ctx.globalAlpha = 0.34 + pulse * 0.28;
       ctx.lineWidth = 6.5;
       ctx.stroke();
 
@@ -392,27 +403,34 @@ export class MinimapRenderer {
       ctx.globalAlpha = 1;
       ctx.beginPath();
       ctx.arc(zx, zy, radius, 0, Math.PI * 2);
-      ctx.strokeStyle = '#141824';
-      ctx.lineWidth = 4.2;
+      ctx.strokeStyle = '#4a3525';
+      ctx.lineWidth = 4.0;
       ctx.stroke();
 
       ctx.beginPath();
       ctx.arc(zx, zy, radius, 0, Math.PI * 2);
       ctx.strokeStyle = ringColor;
-      ctx.lineWidth = 2.6;
+      ctx.lineWidth = 2.5;
       ctx.stroke();
       ctx.restore();
     }
 
-    // 5. Active Physical Checkpoint / Ramp / Safehouse Waypoint + dashed route
+    // 5. Active Physical Checkpoint / Ramp / Safehouse Waypoint + warm cream-and-gold dashed route
     if (data.activeTarget) {
       const tx = this.worldToMap(data.activeTarget.x);
       const ty = this.worldToMap(data.activeTarget.z);
 
       ctx.save();
-      ctx.strokeStyle = 'rgba(255, 210, 63, 0.78)';
+      ctx.strokeStyle = '#4a3525';
+      ctx.lineWidth = 3.2;
+      ctx.setLineDash([4, 3.5]);
+      ctx.beginPath();
+      ctx.moveTo(px, py);
+      ctx.lineTo(tx, ty);
+      ctx.stroke();
+
+      ctx.strokeStyle = '#fff5d6';
       ctx.lineWidth = 1.8;
-      ctx.setLineDash([3.5, 3]);
       ctx.beginPath();
       ctx.moveTo(px, py);
       ctx.lineTo(tx, ty);
@@ -422,25 +440,25 @@ export class MinimapRenderer {
       const ringPhase = (timeMs * 0.0016) % 1;
       ctx.beginPath();
       ctx.arc(tx, ty, 5 + ringPhase * 11, 0, Math.PI * 2);
-      ctx.strokeStyle = `rgba(255, 210, 63, ${(1 - ringPhase) * 0.92})`;
+      ctx.strokeStyle = `rgba(245, 194, 73, ${(1 - ringPhase) * 0.92})`;
       ctx.lineWidth = 2.2;
       ctx.stroke();
 
       ctx.beginPath();
       ctx.arc(tx, ty, 5.2 + pulse * 0.8, 0, Math.PI * 2);
-      ctx.fillStyle = '#ffd23f';
+      ctx.fillStyle = '#f5c249';
       ctx.fill();
-      ctx.strokeStyle = '#141824';
+      ctx.strokeStyle = '#4a3525';
       ctx.lineWidth = 1.8;
       ctx.stroke();
 
       ctx.beginPath();
       ctx.arc(tx, ty, 2, 0, Math.PI * 2);
-      ctx.fillStyle = '#ffffff';
+      ctx.fillStyle = '#fffaf0';
       ctx.fill();
     }
 
-    // 6. Active AI Rival Racers (vivid directional arrows)
+    // 6. Active AI Rival Racers (vivid terracotta/cobalt directional arrows)
     if (data.rivals && data.rivals.length > 0) {
       for (const rival of data.rivals) {
         const rx = this.worldToMap(rival.x);
@@ -449,15 +467,15 @@ export class MinimapRenderer {
           Math.cos(rival.heading),
           Math.sin(rival.heading)
         );
-        const rColor = rival.color || '#ff8c00';
+        const rColor = rival.color || '#d4533b';
 
         ctx.save();
         ctx.translate(rx, ry);
         ctx.rotate(rAngle);
 
         ctx.beginPath();
-        ctx.arc(0, 0, 6.2, 0, Math.PI * 2);
-        ctx.fillStyle = 'rgba(255, 140, 0, 0.25)';
+        ctx.arc(0, 0, 6.0, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(212, 83, 59, 0.25)';
         ctx.fill();
 
         ctx.beginPath();
@@ -469,7 +487,7 @@ export class MinimapRenderer {
 
         ctx.fillStyle = rColor;
         ctx.fill();
-        ctx.strokeStyle = '#141824';
+        ctx.strokeStyle = '#4a3525';
         ctx.lineWidth = 1.6;
         ctx.lineJoin = 'round';
         ctx.stroke();
@@ -477,32 +495,32 @@ export class MinimapRenderer {
       }
     }
 
-    // 7. Flashing Red/Blue Police Dots
+    // 7. Flashing Riviera Police Dots (Sapphire Navy & Terracotta Coral)
     const sirenFlip = Math.floor(timeMs / 170) % 2 === 0;
     for (let i = 0; i < data.cops.length; i++) {
       const cop = data.cops[i];
       const cx = this.worldToMap(cop.x);
       const cy = this.worldToMap(cop.z);
-      const isRed = i % 2 === 0 ? sirenFlip : !sirenFlip;
-      const copColor = isRed ? '#ff2e55' : '#00b4ff';
+      const isCoral = i % 2 === 0 ? sirenFlip : !sirenFlip;
+      const copColor = isCoral ? '#d4533b' : '#2463a8';
 
       ctx.beginPath();
       ctx.arc(cx, cy, 6.2, 0, Math.PI * 2);
-      ctx.fillStyle = isRed
-        ? 'rgba(255, 46, 85, 0.36)'
-        : 'rgba(0, 180, 255, 0.36)';
+      ctx.fillStyle = isCoral
+        ? 'rgba(212, 83, 59, 0.34)'
+        : 'rgba(36, 99, 168, 0.34)';
       ctx.fill();
 
       ctx.beginPath();
-      ctx.arc(cx, cy, 3.2, 0, Math.PI * 2);
+      ctx.arc(cx, cy, 3.3, 0, Math.PI * 2);
       ctx.fillStyle = copColor;
       ctx.fill();
-      ctx.strokeStyle = '#141824';
+      ctx.strokeStyle = '#f7eedc';
       ctx.lineWidth = 1.4;
       ctx.stroke();
     }
 
-    // 8. Player Directional Arrow
+    // 8. Crisp Riviera Cobalt & Cream Player Directional Arrow
     const heading = data.player.heading;
     const arrowAngle = Math.atan2(Math.cos(heading), Math.sin(heading));
 
@@ -511,21 +529,21 @@ export class MinimapRenderer {
     ctx.rotate(arrowAngle);
 
     ctx.beginPath();
-    ctx.arc(0, 0, 8.5, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(0, 217, 255, 0.25)';
+    ctx.arc(0, 0, 8.8, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(247, 238, 220, 0.45)';
     ctx.fill();
 
     ctx.beginPath();
-    ctx.moveTo(7.2, 0);
+    ctx.moveTo(7.4, 0);
     ctx.lineTo(-4.8, -5.0);
     ctx.lineTo(-2.4, 0);
     ctx.lineTo(-4.8, 5.0);
     ctx.closePath();
 
-    ctx.fillStyle = '#ffffff';
+    ctx.fillStyle = '#2463a8';
     ctx.fill();
-    ctx.strokeStyle = '#141824';
-    ctx.lineWidth = 2;
+    ctx.strokeStyle = '#fffaf0';
+    ctx.lineWidth = 2.0;
     ctx.lineJoin = 'round';
     ctx.stroke();
     ctx.restore();

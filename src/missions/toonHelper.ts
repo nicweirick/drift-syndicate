@@ -1,28 +1,9 @@
 import * as THREE from 'three';
 
-let cachedGradientMap: THREE.DataTexture | null = null;
-
 /**
- * 4-step nearest-neighbor toon gradient texture matching Drift Syndicate's
- * crisp cel-shaded art direction.
+ * Creates a smooth, sunlit matte-clay / satin-gouache 3D material tailored to
+ * the Solar Riviera aesthetic (zero harsh comic outlines or muddy shadows).
  */
-export function getMissionToonGradient(): THREE.DataTexture {
-  if (cachedGradientMap) return cachedGradientMap;
-  const bands = new Uint8Array([
-    92, 92, 92, 255,
-    158, 158, 158, 255,
-    218, 218, 218, 255,
-    255, 255, 255, 255,
-  ]);
-  const tex = new THREE.DataTexture(bands, 4, 1, THREE.RGBAFormat);
-  tex.minFilter = THREE.NearestFilter;
-  tex.magFilter = THREE.NearestFilter;
-  tex.generateMipmaps = false;
-  tex.needsUpdate = true;
-  cachedGradientMap = tex;
-  return tex;
-}
-
 export function createMissionToonMaterial(
   color: THREE.ColorRepresentation,
   opts?: {
@@ -32,11 +13,14 @@ export function createMissionToonMaterial(
     opacity?: number;
     side?: THREE.Side;
     depthWrite?: boolean;
+    roughness?: number;
+    metalness?: number;
   }
-): THREE.MeshToonMaterial {
-  return new THREE.MeshToonMaterial({
+): THREE.MeshStandardMaterial {
+  return new THREE.MeshStandardMaterial({
     color,
-    gradientMap: getMissionToonGradient(),
+    roughness: opts?.roughness ?? 0.42,
+    metalness: opts?.metalness ?? 0.1,
     emissive: opts?.emissive ?? 0x000000,
     emissiveIntensity: opts?.emissiveIntensity ?? 0,
     transparent: opts?.transparent ?? false,
@@ -44,24 +28,6 @@ export function createMissionToonMaterial(
     side: opts?.side ?? THREE.FrontSide,
     depthWrite: opts?.depthWrite ?? true,
   });
-}
-
-const INK_COLOR = 0x141824;
-
-/**
- * Adds crisp dark comic ink edge lines to a mesh.
- */
-export function addInkOutline(
-  mesh: THREE.Mesh,
-  thresholdAngle = 24,
-  color = INK_COLOR
-): THREE.LineSegments {
-  const edges = new THREE.EdgesGeometry(mesh.geometry, thresholdAngle);
-  const lineMat = new THREE.LineBasicMaterial({ color });
-  const lines = new THREE.LineSegments(edges, lineMat);
-  lines.renderOrder = 2;
-  mesh.add(lines);
-  return lines;
 }
 
 /**
@@ -85,8 +51,7 @@ export function wrapAngle(angle: number): number {
 }
 
 /**
- * Safely disposes geometries and materials inside an Object3D subtree,
- * without disposing the shared toon gradient texture.
+ * Safely disposes geometries and materials inside an Object3D subtree.
  */
 export function disposeSubtree(root: THREE.Object3D): void {
   root.traverse((obj) => {

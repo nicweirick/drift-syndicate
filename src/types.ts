@@ -351,14 +351,14 @@ export interface HudSnapshot {
 }
 
 export const PAINT_SWATCHES: string[] = [
-  '#f5f7fa', // Pearl White
-  '#ff6b9d', // Sakura Pink
-  '#00d9ff', // Cyber Cyan
-  '#ffd23f', // Taxi Yellow
-  '#e63946', // Crimson Red
-  '#7ae582', // Acid Lime
-  '#8338ec', // Outrun Purple
-  '#232733', // Midnight Carbon
+  '#2463a8', // Riviera Cobalt
+  '#f5ecd9', // Racing Cream
+  '#c84b31', // Terracotta Red
+  '#3caea3', // Mediterranean Mint
+  '#f2c14e', // Lemon Zest
+  '#5c4033', // Espresso Bronze
+  '#c94c7c', // Bougainvillea Rose
+  '#1d2d44', // Midnight Navy
 ];
 
 export const UPGRADE_PRICES: number[] = [400, 900, 1800];

@@ -150,7 +150,7 @@ export class FloatingOverlay {
 
     const mult = Math.max(1, Math.min(5, Math.round(v.driftMultiplier)));
     const angle = Math.max(0, Math.min(99, Math.round(Math.abs(v.driftAngleDeg))));
-    const metaStr = `x${mult} ${angle}°`;
+    const metaStr = `DRIFT x${mult} · ${angle}°`;
     if (metaStr !== this.lastDriftMeta) {
       this.driftMetaText.textContent = metaStr;
       this.lastDriftMeta = metaStr;

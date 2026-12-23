@@ -13,7 +13,6 @@ import {
   isPointBlocked,
 } from './MissionDefinitions';
 import {
-  addInkOutline,
   createMissionToonMaterial,
   disposeSubtree,
   wrapAngle,
@@ -100,59 +99,56 @@ function clamp(v: number, min: number, max: number): number {
 }
 
 /**
- * Fallback cel-shaded police cruiser if no external factory is injected.
+ * Fallback sunlit Mediterranean Polizia interceptor if no external factory is injected.
  */
 function buildFallbackPoliceMesh(): PoliceMeshHandle {
   const group = new THREE.Group();
 
-  const whiteMat = createMissionToonMaterial('#f3f6fa');
-  const blackMat = createMissionToonMaterial('#1b1e29');
-  const glassMat = createMissionToonMaterial('#1e293b');
-  const redMat = new THREE.MeshBasicMaterial({ color: 0xff2244 });
-  const blueMat = new THREE.MeshBasicMaterial({ color: 0x2288ff });
+  const creamMat = createMissionToonMaterial('#f5ecd9', { roughness: 0.28, metalness: 0.2 });
+  const navyMat = createMissionToonMaterial('#1d3557', { roughness: 0.28, metalness: 0.22 });
+  const glassMat = createMissionToonMaterial('#2a3648', { roughness: 0.2, metalness: 0.35 });
+  const blueMat = new THREE.MeshBasicMaterial({ color: 0x3b9eff });
+  const whiteMat = new THREE.MeshBasicMaterial({ color: 0xfff8e7 });
 
-  const chassis = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.72, 4.7), blackMat);
+  const chassis = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.72, 4.7), navyMat);
   chassis.position.y = 0.65;
   chassis.castShadow = true;
-  addInkOutline(chassis, 20);
   group.add(chassis);
 
-  const doors = new THREE.Mesh(new THREE.BoxGeometry(2.24, 0.56, 2.0), whiteMat);
+  const doors = new THREE.Mesh(new THREE.BoxGeometry(2.24, 0.56, 2.0), creamMat);
   doors.position.set(0, 0.72, -0.1);
-  addInkOutline(doors, 20);
   group.add(doors);
 
   const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.85, 0.62, 2.15), glassMat);
   cabin.position.set(0, 1.25, -0.15);
   cabin.castShadow = true;
-  addInkOutline(cabin, 20);
   group.add(cabin);
 
-  const roof = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.14, 1.8), whiteMat);
+  const roof = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.14, 1.8), creamMat);
   roof.position.set(0, 1.58, -0.15);
   group.add(roof);
 
-  const redLight = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.24, 0.34), redMat);
-  redLight.position.set(-0.36, 1.74, -0.1);
-  group.add(redLight);
+  const leftLight = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.24, 0.34), blueMat);
+  leftLight.position.set(-0.36, 1.74, -0.1);
+  group.add(leftLight);
 
-  const blueLight = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.24, 0.34), blueMat);
-  blueLight.position.set(0.36, 1.74, -0.1);
-  group.add(blueLight);
+  const rightLight = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.24, 0.34), whiteMat);
+  rightLight.position.set(0.36, 1.74, -0.1);
+  group.add(rightLight);
 
   let flashClock = 0;
   return {
     group,
     updateVisuals: (dt: number, _speed: number, _steerAngle: number, sirenOn: boolean) => {
       if (!sirenOn) {
-        redMat.color.setHex(0x66111c);
-        blueMat.color.setHex(0x112a66);
+        blueMat.color.setHex(0x1a3a66);
+        whiteMat.color.setHex(0x888172);
         return;
       }
       flashClock += dt;
       const phase = Math.floor(flashClock * 9) % 2 === 0;
-      redMat.color.setHex(phase ? 0xff2244 : 0x55101c);
-      blueMat.color.setHex(phase ? 0x102855 : 0x2299ff);
+      blueMat.color.setHex(phase ? 0x3b9eff : 0x183a6e);
+      whiteMat.color.setHex(phase ? 0x777064 : 0xfff8e7);
     },
     dispose: () => {
       disposeSubtree(group);

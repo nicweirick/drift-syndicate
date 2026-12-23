@@ -33,10 +33,10 @@ const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
 const DISTRICT_COLORS: Record<DistrictId, string> = {
-  downtown: '#60a5fa',
-  sakura: '#ff6b9d',
-  coastal: '#00d9ff',
-  docks: '#fbbf24',
+  downtown: '#c65d3b',
+  sakura: '#e09f24',
+  coastal: '#2ea3b2',
+  docks: '#2463a8',
 };
 
 const SPEAKER_UNMUTED_SVG = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path><path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path></svg>`;
@@ -165,7 +165,7 @@ export class HudController {
     this.districtDot = document.createElement('span');
     this.districtDot.className = 'ds-district-dot';
     this.districtText = document.createElement('span');
-    this.districtText.textContent = 'CHERRY BLOSSOM PLAZA';
+    this.districtText.textContent = 'PIAZZA DEL SOLE';
     districtPill.append(this.districtDot, this.districtText);
     topLeftMeta.appendChild(districtPill);
 
@@ -330,12 +330,12 @@ export class HudController {
     const topRight = document.createElement('div');
     topRight.className = 'ds-top-right';
 
-    // In-Car Radio Tuner Widget
+    // In-Car Vintage Radio Dial Widget
     const radioWidget = document.createElement('div');
     radioWidget.className = 'ds-radio-widget';
 
     this.radioAccent = document.createElement('div');
-    this.radioAccent.className = 'ds-radio-accent';
+    this.radioAccent.className = 'ds-radio-dial-dot';
 
     const prevBtn = document.createElement('button');
     prevBtn.type = 'button';
@@ -354,15 +354,15 @@ export class HudController {
     radioTop.className = 'ds-radio-top';
     this.radioFreq = document.createElement('span');
     this.radioFreq.className = 'ds-radio-freq';
-    this.radioFreq.textContent = '104.7';
+    this.radioFreq.textContent = '94.6 FM';
     this.radioGenre = document.createElement('span');
     this.radioGenre.className = 'ds-radio-genre';
-    this.radioGenre.textContent = 'SYNTHWAVE';
+    this.radioGenre.textContent = 'SUNSET OUTRUN';
     radioTop.append(this.radioFreq, this.radioGenre);
 
     this.radioName = document.createElement('span');
     this.radioName.className = 'ds-radio-name';
-    this.radioName.textContent = 'NEON OUTRUN';
+    this.radioName.textContent = 'RIVIERA 94.6 FM';
     radioInfo.append(radioTop, this.radioName);
 
     const eqWrap = document.createElement('div');
@@ -491,7 +491,7 @@ export class HudController {
 
     const cashLabel = document.createElement('div');
     cashLabel.className = 'ds-cash-label';
-    cashLabel.textContent = 'burned so far';
+    cashLabel.textContent = 'RIVIERA EARNED';
 
     this.cashValueEl = document.createElement('div');
     this.cashValueEl.className = 'ds-cash-value';
@@ -510,7 +510,7 @@ export class HudController {
 
     cashBlock.append(cashLabel, this.cashValueEl, cashSub);
 
-    // ==================== BOTTOM-RIGHT (Exact Screenshot Speed + 4 Rings + Nitro) ====================
+    // ==================== BOTTOM-RIGHT (Solar Riviera Speed + 4 Gold Rings + NOS) ====================
     const speedBlock = document.createElement('div');
     speedBlock.className = 'ds-speed-block';
 
@@ -564,7 +564,7 @@ export class HudController {
     this.speedNumEl.textContent = '0';
     const speedUnit = document.createElement('span');
     speedUnit.className = 'ds-speed-unit';
-    speedUnit.textContent = 'km/h';
+    speedUnit.textContent = 'KM/H';
     speedRow.append(this.speedNumEl, speedUnit);
 
     this.nitroRowEl = document.createElement('div');
@@ -902,12 +902,12 @@ export class HudController {
     const r = snapshot.radio;
     if (r.stationId !== this.lastStationId) {
       this.lastStationId = r.stationId;
-      this.radioAccent.style.background = r.accentColor || '#ff4f8b';
+      this.radioAccent.style.background = r.accentColor || '#e09f24';
       this.radioFreq.textContent = r.freq || 'OFF';
       this.radioGenre.textContent = r.genre || 'SILENT';
       this.radioName.textContent = r.name || 'RADIO OFF';
       for (const bar of this.eqBars) {
-        bar.style.background = r.accentColor || '#ff4f8b';
+        bar.style.background = r.accentColor || '#e09f24';
       }
     }
 

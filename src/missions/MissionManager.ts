@@ -19,7 +19,6 @@ import {
   RivalMeshFactory,
 } from './RivalManager';
 import {
-  addInkOutline,
   createMissionToonMaterial,
   disposeSubtree,
   lerpAngle,
@@ -129,14 +128,16 @@ interface StuntRampTarget {
 const STICKY_PROMPT_GRACE_SEC = 2.5;
 const PER_MISSION_COOLDOWN_SEC = 4.5;
 const DRIFT_ZONE_RING_RADIUS = 52;
-const DRIFT_ZONE_COLOR = '#ff3b8d';
+const DRIFT_ZONE_COLOR = '#d96248';
 const DRIFT_ARROW_HIDE_RADIUS = 95;
-const GOLD_ACCENT = 0xffd23f;
+const GOLD_ACCENT = 0xf0b429;
+const GOLD_HEX = '#f0b429';
+const SAFEHOUSE_HEX = '#2ea3b2';
 
 const FALLBACK_STUNT_TARGETS: Array<{ id: string; name: string; x: number; z: number; heading: number }> = [
-  { id: 'fallback-docks-1', name: 'Harbor Pier Ramp', x: 180, z: 225, heading: 0 },
+  { id: 'fallback-docks-1', name: 'Porto Pier Ramp', x: 180, z: 225, heading: 0 },
   { id: 'fallback-docks-2', name: 'South Quay Ramp', x: 120, z: 295, heading: -Math.PI / 2 },
-  { id: 'fallback-coastal-1', name: 'Beachfront Mega-Ramp', x: -135, z: 264, heading: Math.PI / 2 },
+  { id: 'fallback-coastal-1', name: 'Corniche Seafront Ramp', x: -135, z: 264, heading: Math.PI / 2 },
 ];
 
 function formatOrdinal(n: number): string {
@@ -190,7 +191,7 @@ export class MissionManager {
   private checkpointBeamMat!: THREE.MeshBasicMaterial;
   private checkpointRingMat!: THREE.MeshBasicMaterial;
   private checkpointInnerRingMat!: THREE.MeshBasicMaterial;
-  private checkpointArchMat!: THREE.MeshToonMaterial;
+  private checkpointArchMat!: THREE.MeshStandardMaterial;
   private checkpointDiamond!: THREE.Mesh;
   private checkpointOuterRing!: THREE.Mesh;
   private lastCheckpointTint = '';
@@ -198,10 +199,10 @@ export class MissionManager {
   private readonly nextCheckpointGroup = new THREE.Group();
   private nextCheckpointMat!: THREE.MeshBasicMaterial;
 
-  // Floating 3D cel-shaded GPS arrow above the player car
+  // Floating 3D sunlit GPS arrow above the player car
   private readonly gpsGroup = new THREE.Group();
   private readonly gpsArrowPivot = new THREE.Group();
-  private gpsArrowMat!: THREE.MeshToonMaterial;
+  private gpsArrowMat!: THREE.MeshStandardMaterial;
   private currentArrowAngle = 0;
   private arrowInitialized = false;
 
@@ -452,22 +453,25 @@ export class MissionManager {
       outerRing.position.y = 0.1;
       group.add(outerRing);
 
-      // 6. Floating cel-shaded Gold 3D Star matching the minimap ★ pins!
+      // 6. Floating sunlit Gold 3D Star matching the minimap ★ pins (zero black outlines)
       const starGeo = createStarGeometry(1.85, 0.82, 0.5);
       const starMat = createMissionToonMaterial(GOLD_ACCENT, {
         emissive: GOLD_ACCENT,
-        emissiveIntensity: 0.45,
+        emissiveIntensity: 0.42,
+        roughness: 0.28,
+        metalness: 0.28,
       });
       const star = new THREE.Mesh(starGeo, starMat);
       star.position.y = 5.0;
-      addInkOutline(star, 20);
       group.add(star);
 
       // 7. Tilted orbiting mission-colored halo ring around the gold star
-      const haloGeo = new THREE.TorusGeometry(2.75, 0.19, 8, 28);
+      const haloGeo = new THREE.TorusGeometry(2.75, 0.19, 10, 28);
       const haloMat = createMissionToonMaterial(color, {
         emissive: color,
-        emissiveIntensity: 0.6,
+        emissiveIntensity: 0.45,
+        roughness: 0.34,
+        metalness: 0.16,
       });
       const halo = new THREE.Mesh(haloGeo, haloMat);
       halo.position.y = 5.0;
@@ -491,19 +495,19 @@ export class MissionManager {
   private buildCheckpointGate(): void {
     this.checkpointGroup.visible = false;
 
-    const defaultColor = new THREE.Color('#00d9ff');
+    const defaultColor = new THREE.Color(GOLD_HEX);
 
-    // Tall vertical target beam visible across districts
-    const beamGeo = new THREE.CylinderGeometry(4.4, 6.8, 42, 20, 1, true);
+    // Tall sunlit translucent target beam visible across quarters
+    const beamGeo = new THREE.CylinderGeometry(4.2, 6.6, 40, 20, 1, true);
     this.checkpointBeamMat = new THREE.MeshBasicMaterial({
       color: defaultColor,
       transparent: true,
-      opacity: 0.25,
+      opacity: 0.22,
       side: THREE.DoubleSide,
       depthWrite: false,
     });
     const beam = new THREE.Mesh(beamGeo, this.checkpointBeamMat);
-    beam.position.y = 21;
+    beam.position.y = 20;
     this.checkpointGroup.add(beam);
 
     // Bold pulsing outer ground target ring
@@ -511,7 +515,7 @@ export class MissionManager {
     this.checkpointRingMat = new THREE.MeshBasicMaterial({
       color: defaultColor,
       transparent: true,
-      opacity: 0.92,
+      opacity: 0.9,
       side: THREE.DoubleSide,
       depthWrite: false,
     });
@@ -520,7 +524,7 @@ export class MissionManager {
     this.checkpointOuterRing.position.y = 0.12;
     this.checkpointGroup.add(this.checkpointOuterRing);
 
-    // Inner bright gold bullseye ring
+    // Inner bright sunlit gold bullseye ring
     const innerRingGeo = new THREE.RingGeometry(4.4, 5.5, 28);
     this.checkpointInnerRingMat = new THREE.MeshBasicMaterial({
       color: GOLD_ACCENT,
@@ -539,7 +543,7 @@ export class MissionManager {
     const discMat = new THREE.MeshBasicMaterial({
       color: defaultColor,
       transparent: true,
-      opacity: 0.18,
+      opacity: 0.16,
       side: THREE.DoubleSide,
       depthWrite: false,
     });
@@ -549,35 +553,33 @@ export class MissionManager {
     this.checkpointGroup.add(disc);
     this.checkpointGroup.userData.discMat = discMat;
 
-    // Stylized cel-shaded gate arch (left pylon, right pylon, top crossbar)
+    // Smooth sunlit Grand Prix gate arch (left pylon, right pylon, top crossbar)
     this.checkpointArchMat = createMissionToonMaterial(defaultColor, {
       emissive: defaultColor,
-      emissiveIntensity: 0.48,
+      emissiveIntensity: 0.42,
+      roughness: 0.32,
+      metalness: 0.18,
     });
 
     const pylonGeo = new THREE.BoxGeometry(1.3, 10.0, 1.3);
     const leftPylon = new THREE.Mesh(pylonGeo, this.checkpointArchMat);
     leftPylon.position.set(-7.8, 5.0, 0);
-    addInkOutline(leftPylon, 20);
     this.checkpointGroup.add(leftPylon);
 
     const rightPylon = new THREE.Mesh(pylonGeo, this.checkpointArchMat);
     rightPylon.position.set(7.8, 5.0, 0);
-    addInkOutline(rightPylon, 20);
     this.checkpointGroup.add(rightPylon);
 
     const barGeo = new THREE.BoxGeometry(17.2, 1.35, 1.45);
     const topBar = new THREE.Mesh(barGeo, this.checkpointArchMat);
     topBar.position.set(0, 10.3, 0);
-    addInkOutline(topBar, 20);
     this.checkpointGroup.add(topBar);
 
-    // Floating overhead diamond
+    // Floating overhead faceted gem
     const diamGeo = new THREE.OctahedronGeometry(2.1, 0);
     this.checkpointDiamond = new THREE.Mesh(diamGeo, this.checkpointArchMat);
     this.checkpointDiamond.position.set(0, 13.4, 0);
     this.checkpointDiamond.scale.set(1, 1.35, 1);
-    addInkOutline(this.checkpointDiamond, 15);
     this.checkpointGroup.add(this.checkpointDiamond);
 
     this.rootGroup.add(this.checkpointGroup);
@@ -587,9 +589,9 @@ export class MissionManager {
     this.nextCheckpointGroup.visible = false;
     const geo = new THREE.RingGeometry(5.5, 6.8, 28);
     this.nextCheckpointMat = new THREE.MeshBasicMaterial({
-      color: 0xffffff,
+      color: 0xf7eedc,
       transparent: true,
-      opacity: 0.42,
+      opacity: 0.45,
       side: THREE.DoubleSide,
       depthWrite: false,
     });
@@ -602,9 +604,11 @@ export class MissionManager {
 
   private buildGpsArrow(): void {
     // Arrow points strictly along +Z in local space so rotation.y = atan2(dx, dz)
-    this.gpsArrowMat = createMissionToonMaterial('#ffd23f', {
-      emissive: '#ffd23f',
-      emissiveIntensity: 0.45,
+    this.gpsArrowMat = createMissionToonMaterial(GOLD_HEX, {
+      emissive: GOLD_HEX,
+      emissiveIntensity: 0.42,
+      roughness: 0.3,
+      metalness: 0.22,
       transparent: true,
       opacity: 0.95,
     });
@@ -630,7 +634,6 @@ export class MissionManager {
     extrudeGeo.translate(0, 0.22, 0);
 
     const arrowMesh = new THREE.Mesh(extrudeGeo, this.gpsArrowMat);
-    addInkOutline(arrowMesh, 22);
     this.gpsArrowPivot.add(arrowMesh);
 
     this.gpsArrowPivot.position.set(0, 0, 2.5);
@@ -758,7 +761,7 @@ export class MissionManager {
       return {
         x: m.safehousePoint.x,
         z: m.safehousePoint.z,
-        label: m.safehousePoint.label ?? 'Downtown Safehouse',
+        label: m.safehousePoint.label ?? 'Riviera Safehouse',
       };
     }
 
@@ -1066,13 +1069,13 @@ export class MissionManager {
       if (dx * dx + dz * dz > 1) {
         this.checkpointGroup.rotation.y = Math.atan2(dx, dz);
       }
-      this.setCheckpointTint(m.type === 'race' ? '#ffd23f' : m.color);
+      this.setCheckpointTint(m.type === 'race' ? GOLD_HEX : m.color);
 
       if (this.checkpointIndex + 1 < m.checkpoints.length) {
         const nextCp = m.checkpoints[this.checkpointIndex + 1];
         this.nextCheckpointGroup.visible = true;
         this.nextCheckpointGroup.position.set(nextCp.x, 0, nextCp.z);
-        this.nextCheckpointMat.color.set(m.type === 'race' ? '#ffd23f' : m.color);
+        this.nextCheckpointMat.color.set(m.type === 'race' ? GOLD_HEX : m.color);
       } else {
         this.nextCheckpointGroup.visible = false;
       }
@@ -1104,14 +1107,14 @@ export class MissionManager {
       }
     }
 
-    // Stunt mission: place glowing gold arch right over the next uncompleted jump ramp!
+    // Stunt mission: place glowing sunlit gold arch right over the next uncompleted jump ramp!
     if (m.type === 'stunt') {
       const nextRamp = this.getNextStuntTarget();
       if (nextRamp) {
         this.checkpointGroup.visible = true;
         this.checkpointGroup.position.set(nextRamp.x, 0, nextRamp.z);
         this.checkpointGroup.rotation.y = nextRamp.heading;
-        this.setCheckpointTint('#facc15');
+        this.setCheckpointTint(GOLD_HEX);
         this.nextCheckpointGroup.visible = false;
         return;
       }
@@ -1123,7 +1126,7 @@ export class MissionManager {
       this.checkpointGroup.visible = true;
       this.checkpointGroup.position.set(sp.x, 0, sp.z);
       this.checkpointGroup.rotation.y = 0;
-      this.setCheckpointTint('#10b981');
+      this.setCheckpointTint(SAFEHOUSE_HEX);
       this.nextCheckpointGroup.visible = false;
       return;
     }
@@ -1551,7 +1554,7 @@ export class MissionManager {
                   m,
                   3,
                   3,
-                  `STAGE 3/3 — LOSE COPS & DRIFT $${cfg.stage3DriftTarget}!`
+                  `STAGE 3/3 — LOSE POLIZIA & DRIFT $${cfg.stage3DriftTarget}!`
                 );
               } else {
                 this.syncCheckpointVisuals(
@@ -1647,7 +1650,7 @@ export class MissionManager {
       case 'smash': {
         const goal = m.smashTarget ?? 15;
         const cur = Math.min(goal, this.propsSmashed);
-        progressText = `Smash ${cur} / ${goal} cones, crates & hydrants!`;
+        progressText = `Smash ${cur} / ${goal} hay bales, cones & crates!`;
         progressRatio = Math.min(1, cur / Math.max(1, goal));
         targetPoint = null;
         targetKind = null;
@@ -1701,12 +1704,12 @@ export class MissionManager {
       case 'getaway': {
         const sp = m.safehousePoint;
         if (wantedStars > 0) {
-          progressText = `OUTRUN THE COPS FIRST! (${wantedStars}★)`;
+          progressText = `OUTRUN THE POLIZIA FIRST! (${wantedStars}★)`;
           progressRatio = 0.25;
           targetPoint = null;
           targetKind = null;
         } else {
-          progressText = 'GO TO DOWNTOWN SAFEHOUSE!';
+          progressText = 'GO TO RIVIERA SAFEHOUSE!';
           progressRatio = 0.72;
           if (sp) {
             targetPoint = { x: sp.x, z: sp.z };
@@ -1757,7 +1760,7 @@ export class MissionManager {
 
         if (this.chainStage === 1) {
           const cur = Math.min(cfg.stage1SmashTarget, this.propsSmashed);
-          subtitle = `Smash ${cfg.stage1SmashTarget} cones, crates & hydrants!`;
+          subtitle = `Smash ${cfg.stage1SmashTarget} hay bales, cones & crates!`;
           progressText = `Props Smashed: ${cur} / ${cfg.stage1SmashTarget}`;
           progressRatio = (cur / Math.max(1, cfg.stage1SmashTarget)) * 0.33;
           targetPoint = null;
@@ -1767,7 +1770,7 @@ export class MissionManager {
           const total = Math.max(1, cps.length);
           const cp = cps[this.checkpointIndex];
           const label = cp?.label ? ` · ${cp.label}` : '';
-          subtitle = `Blaze through ${total} gold gates under police pursuit!`;
+          subtitle = `Blaze through ${total} gold gates under Polizia pursuit!`;
           progressText = `Gates: ${this.checkpointIndex} / ${total}${label}`;
           progressRatio = 0.33 + (this.checkpointIndex / total) * 0.34;
           if (cp) {
@@ -1782,14 +1785,14 @@ export class MissionManager {
               ? ` (+$${this.liveDriftPending.toLocaleString()}!)`
               : '';
           if (wantedStars > 0 && effectiveDrift < goal) {
-            subtitle = `Lose the cops & drift $${goal} to seal the job!`;
-            progressText = `Lose cops (${wantedStars}★) · Drift $${cur}/$${goal}${slideTag}`;
+            subtitle = `Lose Polizia & drift $${goal} to seal the job!`;
+            progressText = `Lose Polizia (${wantedStars}★) · Drift $${cur}/$${goal}${slideTag}`;
           } else if (wantedStars === 0) {
             subtitle = `Heat clear! Drift $${goal} to finish the job!`;
             progressText = `Drift: $${cur} / $${goal}${slideTag}`;
           } else {
-            subtitle = 'Drift done! Lose the cops to finish!';
-            progressText = `Drift $${goal} ✓ · Outrun Police (${wantedStars}★)!`;
+            subtitle = 'Drift done! Lose the Polizia to finish!';
+            progressText = `Drift $${goal} ✓ · Outrun Polizia (${wantedStars}★)!`;
           }
           const driftFrac = Math.min(1, effectiveDrift / Math.max(1, goal));
           const heatFrac = wantedStars === 0 ? 1 : 0;
@@ -1833,7 +1836,7 @@ export class MissionManager {
     let targetX: number | null = null;
     let targetZ: number | null = null;
     let isFreeRoamHint = false;
-    let arrowColor = this.activeMission?.color ?? '#ffd23f';
+    let arrowColor = this.activeMission?.color ?? GOLD_HEX;
 
     if (this.activeMission) {
       if (physicalTarget) {
@@ -1841,12 +1844,12 @@ export class MissionManager {
         targetX = physicalTarget.x;
         targetZ = physicalTarget.z;
         if (this.activeMission.type === 'getaway' && wantedStars === 0) {
-          arrowColor = '#10b981';
+          arrowColor = SAFEHOUSE_HEX;
         } else if (this.activeMission.type === 'race' || this.activeMission.type === 'stunt') {
-          arrowColor = '#ffd23f';
+          arrowColor = GOLD_HEX;
         }
       } else if (this.activeMission.type === 'drift') {
-        // Guide player back toward the pink roundabout ring ONLY if far away (>95u)
+        // Guide player back toward the coral roundabout ring ONLY if far away (>95u)
         const dxC = playerX - ROUNDABOUT_CENTER.x;
         const dzC = playerZ - ROUNDABOUT_CENTER.z;
         const distC = Math.hypot(dxC, dzC);
@@ -1856,11 +1859,11 @@ export class MissionManager {
           arrowColor = DRIFT_ZONE_COLOR;
         }
       }
-      // Smash, Getaway while wanted, Chain Stage 1 & 3, and Drift inside Sakura Plaza -> arrow hidden!
+      // Smash, Getaway while wanted, Chain Stage 1 & 3, and Drift inside Piazza del Sole -> arrow hidden!
     } else if (globalNearest && globalNearestDist > 22) {
       targetX = globalNearest.startPoint.x;
       targetZ = globalNearest.startPoint.z;
-      arrowColor = '#ffd23f';
+      arrowColor = GOLD_HEX;
       isFreeRoamHint = true;
     }
 

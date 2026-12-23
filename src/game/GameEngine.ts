@@ -128,6 +128,12 @@ interface DriftDebugApi {
     rivalCount: number;
     inDriftZone: boolean;
     onRoad: boolean;
+    rendererInfo: {
+      calls: number;
+      triangles: number;
+      geometries: number;
+      textures: number;
+    };
   };
   startGame: () => void;
   startMission: (id: string) => boolean;
@@ -325,19 +331,19 @@ export class GameEngine {
     this.renderer.domElement.className = 'game-canvas';
     this.container.appendChild(this.renderer.domElement);
 
-    // 2. Scene & Stylized Dynamic Lighting (Day / Sunset / Night / Auto)
+    // 2. Scene & Stylized Dynamic Lighting (Solar Riviera Day / Sunset / Night / Auto)
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color('#c9e1f6');
-    this.scene.fog = new THREE.Fog('#c9e1f6', 250, 490);
+    this.scene.background = new THREE.Color('#89cce0');
+    this.scene.fog = new THREE.Fog('#c8e4ea', 260, 520);
 
-    this.hemiLight = new THREE.HemisphereLight(0xdceaff, 0x6779aa, 0.96);
+    this.hemiLight = new THREE.HemisphereLight(0xf6f0dc, 0xc9a97e, 1.05);
     this.scene.add(this.hemiLight);
 
-    this.ambientFill = new THREE.AmbientLight(0xd6e0ff, 0.16);
+    this.ambientFill = new THREE.AmbientLight(0xf5e8cf, 0.18);
     this.scene.add(this.ambientFill);
 
     const shadowRes = this.isMobile ? 1024 : 2048;
-    this.sunLight = new THREE.DirectionalLight(0xfff4e0, 1.52);
+    this.sunLight = new THREE.DirectionalLight(0xfff3d6, 1.65);
     this.sunLight.castShadow = true;
     this.sunLight.shadow.mapSize.set(shadowRes, shadowRes);
     this.sunLight.shadow.camera.left = -SHADOW_HALF_EXTENT;
@@ -599,8 +605,8 @@ export class GameEngine {
     this.syncLighting(0, v.x, v.z);
 
     const driftTip = this.ui.isTouchControlsVisible()
-      ? 'Welcome to Cherry Blossom Plaza! Hold DRIFT while steering to slide the pink ring or drive into a glowing ★ job.'
-      : 'Welcome to Cherry Blossom Plaza! Hold SPACE to slide the pink drift ring or drive into a glowing ★ job.';
+      ? 'Welcome to Piazza del Sole! Hold DRIFT while steering to carve the coral ring or drive into a glowing ★ job.'
+      : 'Welcome to Piazza del Sole! Hold SPACE to carve the coral drift ring or drive into a glowing ★ job.';
     this.ui.showFixerToast('SORA', driftTip, 5.5);
   }
 
@@ -1019,7 +1025,7 @@ export class GameEngine {
     this.chaseCamera.snapTo(spawn.x, spawn.z, spawn.heading);
     this.syncLighting(0, spawn.x, spawn.z);
     this.resetInput();
-    this.spawnPopup('CHERRY BLOSSOM PLAZA', spawn.x, 2.4, spawn.z, '#ff6b9d', 1.1);
+    this.spawnPopup('PIAZZA DEL SOLE', spawn.x, 2.4, spawn.z, '#e09f24', 1.1);
   }
 
   // ---------------------------------------------------------------------------
@@ -2131,6 +2137,12 @@ export class GameEngine {
           rivalCount: this.missions.getMinimapRivals().length,
           inDriftZone: this.world.isInDriftZone(v.x, v.z),
           onRoad: this.world.isOnRoad(v.x, v.z),
+          rendererInfo: {
+            calls: this.renderer.info.render.calls,
+            triangles: this.renderer.info.render.triangles,
+            geometries: this.renderer.info.memory.geometries,
+            textures: this.renderer.info.memory.textures,
+          },
         };
       },
       startGame: () => this.startGame(),

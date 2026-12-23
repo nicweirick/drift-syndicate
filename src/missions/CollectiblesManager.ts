@@ -70,27 +70,27 @@ interface PowerUpMeta {
 
 export const POWER_UP_META: Record<PowerUpType, PowerUpMeta> = {
   nitro: {
-    color: '#00e5ff',
+    color: '#2ea3b2',
     label: 'Nitro Surge',
     popupText: '+60 NITRO!',
   },
   magnet: {
-    color: '#ff2e97',
+    color: '#c94c7c',
     label: 'Cash Magnet',
     popupText: 'MAGNET 12s!',
   },
   shield: {
-    color: '#10b981',
+    color: '#4f9a6d',
     label: 'Drift Shield',
     popupText: 'SHIELD 12s!',
   },
   heatClear: {
-    color: '#a855f7',
+    color: '#2463a8',
     label: 'Bribe / Heat Clear',
     popupText: '-2 WANTED ★!',
   },
   doubleCash: {
-    color: '#fbbf24',
+    color: '#f0b429',
     label: '2X Cash Boost',
     popupText: '2X CASH 12s!',
   },
@@ -109,7 +109,7 @@ const POWERUP_PICKUP_RADIUS = 5.2;
 function buildCashSpawnCoords(): Array<{ x: number; z: number }> {
   const coords: Array<{ x: number; z: number }> = [];
 
-  // 8 cash stacks arcing smoothly around Cherry Blossom Roundabout (r = 47)
+  // 8 cash stacks arcing smoothly around Piazza del Sole Roundabout (r = 47)
   for (let i = 0; i < 8; i++) {
     const angle = (i / 8) * Math.PI * 2 + Math.PI / 8;
     coords.push({
@@ -118,7 +118,7 @@ function buildCashSpawnCoords(): Array<{ x: number; z: number }> {
     });
   }
 
-  // Sakura Plaza approaches (8)
+  // Piazza del Sole approaches (8)
   coords.push(
     { x: 45, z: -180 },
     { x: 82, z: -180 },
@@ -130,7 +130,7 @@ function buildCashSpawnCoords(): Array<{ x: number; z: number }> {
     { x: 180, z: -50 }
   );
 
-  // Downtown avenues (10)
+  // Villa Quarter avenues (10)
   coords.push(
     { x: -180, z: -290 },
     { x: -180, z: -225 },
@@ -144,32 +144,32 @@ function buildCashSpawnCoords(): Array<{ x: number; z: number }> {
     { x: -115, z: 0 }
   );
 
-  // Coastal Highway — beachfront drift strip, S-curves & avenues (10)
+  // Amalfi Corniche — seafront drift strip, S-curves & avenues (10)
   coords.push(
     { x: -245, z: 0 },
     { x: -55, z: 0 },
-    { x: -225, z: 135 }, // coastal-scurve-1
-    { x: -225, z: 222 }, // coastal-scurve-2 magenta drift hairpin
-    { x: -180, z: 264 }, // beachfront west
-    { x: -115, z: 264 }, // beachfront magenta drift strip
-    { x: -50, z: 264 },  // beachfront east
+    { x: -225, z: 135 },
+    { x: -225, z: 222 },
+    { x: -180, z: 264 },
+    { x: -115, z: 264 },
+    { x: -50, z: 264 },
     { x: -130, z: 180 },
-    { x: -45, z: 135 },  // coastal-scurve-3
+    { x: -45, z: 135 },
     { x: 0, z: 140 }
   );
 
-  // Industrial Docks — Docks Drift Donut (90,90 r=32), South Quay & avenues (10)
+  // Porto Vecchio — Drift Ring (90,90 r=32), South Quay & avenues (10)
   coords.push(
-    { x: 90, z: 58 },    // Docks Donut north
-    { x: 122, z: 90 },   // Docks Donut east
-    { x: 90, z: 122 },   // Docks Donut south
-    { x: 58, z: 90 },    // Docks Donut west
+    { x: 90, z: 58 },
+    { x: 122, z: 90 },
+    { x: 90, z: 122 },
+    { x: 58, z: 90 },
     { x: 180, z: 55 },
     { x: 180, z: 125 },
     { x: 180, z: 245 },
-    { x: 95, z: 295 },   // South Quay drift straight
+    { x: 95, z: 295 },
     { x: 245, z: 180 },
-    { x: 245, z: 295 }   // South Quay east
+    { x: 245, z: 295 }
   );
 
   return coords;
@@ -177,22 +177,22 @@ function buildCashSpawnCoords(): Array<{ x: number; z: number }> {
 
 function buildPowerUpSpawns(): Array<{ x: number; z: number; type: PowerUpType }> {
   return [
-    // Sakura Plaza (4)
+    // Piazza del Sole (4)
     { x: 134, z: -180, type: 'nitro' },
     { x: 226, z: -180, type: 'magnet' },
     { x: 180, z: -226, type: 'doubleCash' },
     { x: 180, z: -20, type: 'shield' },
-    // Downtown (4)
+    // Villa Quarter (4)
     { x: -180, z: -100, type: 'nitro' },
     { x: -100, z: -180, type: 'heatClear' },
     { x: -250, z: -180, type: 'shield' },
     { x: 0, z: -85, type: 'doubleCash' },
-    // Coastal Highway (4)
+    // Amalfi Corniche (4)
     { x: -145, z: 180, type: 'nitro' },
     { x: -40, z: 180, type: 'magnet' },
     { x: -180, z: 20, type: 'doubleCash' },
     { x: -215, z: 0, type: 'heatClear' },
-    // Industrial Docks (4)
+    // Porto Vecchio (4)
     { x: 90, z: 180, type: 'nitro' },
     { x: 180, z: 90, type: 'shield' },
     { x: 260, z: 180, type: 'heatClear' },
@@ -244,29 +244,29 @@ export class CollectiblesManager {
 
   private buildCashStacks(): void {
     const billGeo = this.trackGeo(new THREE.BoxGeometry(1.75, 0.72, 1.05));
-    const billEdges = this.trackGeo(new THREE.EdgesGeometry(billGeo, 20));
     const bandGeo = this.trackGeo(new THREE.BoxGeometry(0.46, 0.78, 1.11));
-    const bandEdges = this.trackGeo(new THREE.EdgesGeometry(bandGeo, 20));
     const shadowGeo = this.trackGeo(new THREE.CircleGeometry(1.35, 16));
 
     const billMat = this.trackMat(
-      createMissionToonMaterial('#22c55e', {
-        emissive: '#16a34a',
-        emissiveIntensity: 0.28,
+      createMissionToonMaterial('#3ca370', {
+        emissive: '#2d7d55',
+        emissiveIntensity: 0.25,
+        roughness: 0.38,
       })
     );
     const bandMat = this.trackMat(
-      createMissionToonMaterial('#fbbf24', {
-        emissive: '#f59e0b',
+      createMissionToonMaterial('#f0b429', {
+        emissive: '#d99a1e',
         emissiveIntensity: 0.35,
+        roughness: 0.28,
+        metalness: 0.25,
       })
     );
-    const inkMat = this.trackMat(new THREE.LineBasicMaterial({ color: 0x141824 }));
     const haloMat = this.trackMat(
       new THREE.MeshBasicMaterial({
-        color: '#4ade80',
+        color: '#f5c249',
         transparent: true,
-        opacity: 0.3,
+        opacity: 0.28,
         side: THREE.DoubleSide,
         depthWrite: false,
       })
@@ -287,14 +287,11 @@ export class CollectiblesManager {
       body.position.y = 1.45;
 
       const billMesh = new THREE.Mesh(billGeo, billMat);
-      billMesh.add(new THREE.LineSegments(billEdges, inkMat));
       body.add(billMesh);
 
       const bandMesh = new THREE.Mesh(bandGeo, bandMat);
-      bandMesh.add(new THREE.LineSegments(bandEdges, inkMat));
       body.add(bandMesh);
 
-      // Slight stylized tilt
       body.rotation.z = 0.16;
       group.add(body);
       this.rootGroup.add(group);
@@ -318,36 +315,27 @@ export class CollectiblesManager {
     const orbGeo = this.trackGeo(new THREE.SphereGeometry(1.65, 16, 12));
     const ringGeo = this.trackGeo(new THREE.TorusGeometry(2.1, 0.14, 8, 24));
     const padGeo = this.trackGeo(new THREE.RingGeometry(1.5, 2.3, 24));
-    const inkMat = this.trackMat(new THREE.LineBasicMaterial({ color: 0x141824 }));
 
-    // Distinct icon geometries per power-up kind
-    const nitroGeo = this.trackGeo(new THREE.ConeGeometry(0.62, 1.9, 5));
-    const nitroEdges = this.trackGeo(new THREE.EdgesGeometry(nitroGeo, 18));
-
+    const nitroGeo = this.trackGeo(new THREE.ConeGeometry(0.62, 1.9, 6));
     const magnetArcGeo = this.trackGeo(
       new THREE.TorusGeometry(0.68, 0.22, 8, 16, Math.PI)
     );
     const magnetTipGeo = this.trackGeo(new THREE.BoxGeometry(0.42, 0.45, 0.42));
-    const magnetTipEdges = this.trackGeo(new THREE.EdgesGeometry(magnetTipGeo, 20));
-
     const shieldGeo = this.trackGeo(new THREE.OctahedronGeometry(0.95, 0));
-    const shieldEdges = this.trackGeo(new THREE.EdgesGeometry(shieldGeo, 15));
-
     const starGeo = this.trackGeo(new THREE.IcosahedronGeometry(0.88, 0));
-    const starEdges = this.trackGeo(new THREE.EdgesGeometry(starGeo, 15));
+    const coinGeo = this.trackGeo(new THREE.CylinderGeometry(0.92, 0.92, 0.3, 16));
 
-    const coinGeo = this.trackGeo(new THREE.CylinderGeometry(0.92, 0.92, 0.3, 12));
-    const coinEdges = this.trackGeo(new THREE.EdgesGeometry(coinGeo, 20));
-
-    const silverMat = this.trackMat(
-      createMissionToonMaterial('#e2e8f0', {
-        emissive: '#ffffff',
+    const creamMat = this.trackMat(
+      createMissionToonMaterial('#f7eedc', {
+        emissive: '#f5e8cf',
         emissiveIntensity: 0.2,
+        roughness: 0.3,
+        metalness: 0.15,
       })
     );
 
     const orbMats = {} as Record<PowerUpType, THREE.MeshBasicMaterial>;
-    const iconMats = {} as Record<PowerUpType, THREE.MeshToonMaterial>;
+    const iconMats = {} as Record<PowerUpType, THREE.MeshStandardMaterial>;
     const ringMats = {} as Record<PowerUpType, THREE.MeshBasicMaterial>;
 
     (Object.keys(POWER_UP_META) as PowerUpType[]).forEach((type) => {
@@ -363,14 +351,16 @@ export class CollectiblesManager {
       iconMats[type] = this.trackMat(
         createMissionToonMaterial(col, {
           emissive: col,
-          emissiveIntensity: 0.55,
+          emissiveIntensity: 0.48,
+          roughness: 0.3,
+          metalness: 0.18,
         })
       );
       ringMats[type] = this.trackMat(
         new THREE.MeshBasicMaterial({
           color: col,
           transparent: true,
-          opacity: 0.78,
+          opacity: 0.82,
           side: THREE.DoubleSide,
           depthWrite: false,
         })
@@ -383,69 +373,57 @@ export class CollectiblesManager {
       const group = new THREE.Group();
       group.position.set(sp.x, 0, sp.z);
 
-      // Ground glow ring
       const pad = new THREE.Mesh(padGeo, ringMats[sp.type]);
       pad.rotation.x = -Math.PI / 2;
       pad.position.y = 0.08;
       group.add(pad);
 
-      // Floating outer bubble
       const orb = new THREE.Mesh(orbGeo, orbMats[sp.type]);
       orb.position.y = 2.2;
       group.add(orb);
 
-      // Spinning halo ring
       const ring = new THREE.Mesh(ringGeo, ringMats[sp.type]);
       ring.position.y = 2.2;
       ring.rotation.x = Math.PI * 0.35;
       group.add(ring);
 
-      // Distinct recognizable 3D icon inside the orb
       const icon = new THREE.Group();
       icon.position.y = 2.2;
 
       switch (sp.type) {
         case 'nitro': {
-          // Twin stacked lightning/turbo cones
           const top = new THREE.Mesh(nitroGeo, iconMats.nitro);
           top.position.y = 0.15;
           top.rotation.z = -0.22;
-          top.add(new THREE.LineSegments(nitroEdges, inkMat));
           icon.add(top);
           break;
         }
         case 'magnet': {
-          // Classic horseshoe U-magnet with silver poles
           const uArc = new THREE.Mesh(magnetArcGeo, iconMats.magnet);
           uArc.rotation.z = Math.PI;
           uArc.position.y = 0.15;
           icon.add(uArc);
-          const leftTip = new THREE.Mesh(magnetTipGeo, silverMat);
+          const leftTip = new THREE.Mesh(magnetTipGeo, creamMat);
           leftTip.position.set(-0.68, 0.32, 0);
-          leftTip.add(new THREE.LineSegments(magnetTipEdges, inkMat));
-          const rightTip = new THREE.Mesh(magnetTipGeo, silverMat);
+          const rightTip = new THREE.Mesh(magnetTipGeo, creamMat);
           rightTip.position.set(0.68, 0.32, 0);
-          rightTip.add(new THREE.LineSegments(magnetTipEdges, inkMat));
           icon.add(leftTip, rightTip);
           break;
         }
         case 'shield': {
           const crest = new THREE.Mesh(shieldGeo, iconMats.shield);
           crest.scale.set(0.95, 1.25, 0.65);
-          crest.add(new THREE.LineSegments(shieldEdges, inkMat));
           icon.add(crest);
           break;
         }
         case 'heatClear': {
           const badge = new THREE.Mesh(starGeo, iconMats.heatClear);
-          badge.add(new THREE.LineSegments(starEdges, inkMat));
           icon.add(badge);
           break;
         }
         case 'doubleCash': {
           const coin = new THREE.Mesh(coinGeo, iconMats.doubleCash);
           coin.rotation.x = Math.PI / 2;
-          coin.add(new THREE.LineSegments(coinEdges, inkMat));
           icon.add(coin);
           break;
         }

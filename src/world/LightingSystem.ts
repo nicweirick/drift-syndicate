@@ -18,43 +18,54 @@ interface LightingPreset {
   darkness: number;
 }
 
+/**
+ * Solar Riviera Daylight: warm golden-cream Mediterranean sunlight,
+ * crisp azure sky, warm honey-sandstone ground bounce (no muddy gray shadows!).
+ */
 const DAY_PRESET: LightingPreset = {
-  sky: new THREE.Color('#c9e1f6'),
-  fog: new THREE.Color('#c9e1f6'),
-  sunColor: new THREE.Color(0xfff4e0),
-  sunIntensity: 1.52,
-  sunOffset: new THREE.Vector3(-56, 94, 42),
-  hemiSky: new THREE.Color(0xdceaff),
-  hemiGround: new THREE.Color(0x6779aa),
-  hemiIntensity: 0.96,
+  sky: new THREE.Color('#89cce0'),
+  fog: new THREE.Color('#d7e8ea'),
+  sunColor: new THREE.Color(0xfff3d6),
+  sunIntensity: 1.56,
+  sunOffset: new THREE.Vector3(-58, 92, 44),
+  hemiSky: new THREE.Color(0xedf6fc),
+  hemiGround: new THREE.Color(0xd9b88f),
+  hemiIntensity: 1.02,
   darkness: 0,
 };
 
+/**
+ * Tuscan Riviera Sunset: molten peach-gold low-angle sun, warm rosé-apricot horizon,
+ * rich plum-terracotta shadow bounce & glowing amber café streetlamps.
+ */
 const SUNSET_PRESET: LightingPreset = {
-  sky: new THREE.Color('#e89476'),
-  fog: new THREE.Color('#e38d74'),
-  sunColor: new THREE.Color(0xffad60),
-  sunIntensity: 1.4,
-  sunOffset: new THREE.Vector3(-96, 52, 62),
-  hemiSky: new THREE.Color(0xffb494),
-  hemiGround: new THREE.Color(0x4d3f7a),
-  hemiIntensity: 0.86,
+  sky: new THREE.Color('#eb9a78'),
+  fog: new THREE.Color('#e89e82'),
+  sunColor: new THREE.Color(0xffaa5c),
+  sunIntensity: 1.48,
+  sunOffset: new THREE.Vector3(-98, 48, 60),
+  hemiSky: new THREE.Color(0xffcba6),
+  hemiGround: new THREE.Color(0x6e4c6d),
+  hemiIntensity: 0.9,
   darkness: 0.55,
 };
 
+/**
+ * Mediterranean Midnight: deep navy-indigo coastal sky, crisp silver-blue moonlight,
+ * lifted harbor bounce so warm amber café pools, villa windows & lighthouse beam pop!
+ */
 const NIGHT_PRESET: LightingPreset = {
-  sky: new THREE.Color('#131a34'),
-  fog: new THREE.Color('#161f3d'),
-  sunColor: new THREE.Color(0x8bb6ff),
-  sunIntensity: 0.82,
+  sky: new THREE.Color('#142038'),
+  fog: new THREE.Color('#1a2946'),
+  sunColor: new THREE.Color(0x98bdf5),
+  sunIntensity: 0.86,
   sunOffset: new THREE.Vector3(-48, 86, 48),
-  hemiSky: new THREE.Color(0x455ea6),
-  hemiGround: new THREE.Color(0x22294e),
-  hemiIntensity: 0.72,
+  hemiSky: new THREE.Color(0x4c6aa8),
+  hemiGround: new THREE.Color(0x2d385c),
+  hemiIntensity: 0.76,
   darkness: 1.0,
 };
 
-// Full auto cycle duration in seconds: Day -> Sunset -> Night -> Dawn -> Day
 const AUTO_CYCLE_SECONDS = 150;
 
 function smoothstep(edge0: number, edge1: number, x: number): number {
@@ -63,15 +74,14 @@ function smoothstep(edge0: number, edge1: number, x: number): number {
 }
 
 /**
- * Smooth Day / Sunset / Night / Auto cel-shaded lighting controller.
- * Zero per-frame heap allocations; keeps mobile shadow camera aligned around sunLight.target.
+ * Smooth Day / Sunset / Night / Auto Solar Riviera lighting controller.
+ * Zero per-frame heap allocations; keeps shadow camera cleanly centered on sunLight.target.
  */
 export class LightingSystem {
   private mode: TimeOfDay = 'day';
   private autoClock = 0;
   private initialized = false;
 
-  // Current smoothed state (pre-allocated!)
   private readonly curSky = DAY_PRESET.sky.clone();
   private readonly curFog = DAY_PRESET.fog.clone();
   private readonly curSunColor = DAY_PRESET.sunColor.clone();
@@ -83,7 +93,6 @@ export class LightingSystem {
   private curDarkness = 0;
   private curPhaseLabel = 'DAY';
 
-  // Target scratch values (pre-allocated!)
   private readonly tgtSky = new THREE.Color();
   private readonly tgtFog = new THREE.Color();
   private readonly tgtSunColor = new THREE.Color();
@@ -162,7 +171,6 @@ export class LightingSystem {
       this.copyPreset(NIGHT_PRESET);
       this.curPhaseLabel = 'NIGHT';
     } else {
-      // Smooth continuous cycle: 0..0.34 Day -> 0.34..0.52 Sunset -> 0.52..0.82 Night -> 0.82..1.0 Dawn/Day
       this.autoClock = (this.autoClock + safeDt) % AUTO_CYCLE_SECONDS;
       const p = this.autoClock / AUTO_CYCLE_SECONDS;
       if (p < 0.28) {
@@ -190,7 +198,6 @@ export class LightingSystem {
       }
     }
 
-    // Snap cleanly on first update; smoothly ease on subsequent mode switches
     const alpha = !this.initialized ? 1 : 1 - Math.exp(-3.8 * safeDt);
     this.initialized = true;
 
@@ -204,7 +211,6 @@ export class LightingSystem {
     this.curHemiIntensity += (this.tgtHemiIntensity - this.curHemiIntensity) * alpha;
     this.curDarkness += (this.tgtDarkness - this.curDarkness) * alpha;
 
-    // Apply cleanly to Three.js lights, background, and fog
     sunLight.color.copy(this.curSunColor);
     sunLight.intensity = this.curSunIntensity;
     sunLight.position.set(

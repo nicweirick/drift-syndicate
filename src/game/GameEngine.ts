@@ -32,7 +32,7 @@ import {
   MissionPoint,
   PoliceManager,
 } from '../missions';
-import { AudioManager } from '../audio';
+import { AudioManager, AudioStatus } from '../audio';
 import { TouchSteeringMode, UICallbacks, UISystem } from '../ui';
 
 const MAX_DT = 0.05;
@@ -62,6 +62,7 @@ interface DriftDebugApi {
     mission: MissionHudState;
     police: PoliceHudState;
     radio: RadioState;
+    audioStatus: AudioStatus;
     buffs: ActiveBuffs;
     speechBubbleCount: number;
     popupCount: number;
@@ -361,8 +362,22 @@ export class GameEngine {
     window.addEventListener('keydown', this.handleKeyDownBound);
     window.addEventListener('keyup', this.handleKeyUpBound);
     window.addEventListener('blur', this.handleBlurBound);
-    window.addEventListener('pointerdown', this.handleGestureUnlockBound, { passive: true });
-    window.addEventListener('touchstart', this.handleGestureUnlockBound, { passive: true });
+    window.addEventListener('touchstart', this.handleGestureUnlockBound, {
+      capture: true,
+      passive: true,
+    });
+    window.addEventListener('touchend', this.handleGestureUnlockBound, {
+      capture: true,
+      passive: true,
+    });
+    window.addEventListener('pointerdown', this.handleGestureUnlockBound, {
+      capture: true,
+      passive: true,
+    });
+    window.addEventListener('click', this.handleGestureUnlockBound, {
+      capture: true,
+      passive: true,
+    });
 
     this.installDebugHook();
     this.lastDistrictId = this.world.getDistrictAt(spawn.x, spawn.z).id;
@@ -412,8 +427,10 @@ export class GameEngine {
     window.removeEventListener('keydown', this.handleKeyDownBound);
     window.removeEventListener('keyup', this.handleKeyUpBound);
     window.removeEventListener('blur', this.handleBlurBound);
-    window.removeEventListener('pointerdown', this.handleGestureUnlockBound);
-    window.removeEventListener('touchstart', this.handleGestureUnlockBound);
+    window.removeEventListener('touchstart', this.handleGestureUnlockBound, { capture: true });
+    window.removeEventListener('touchend', this.handleGestureUnlockBound, { capture: true });
+    window.removeEventListener('pointerdown', this.handleGestureUnlockBound, { capture: true });
+    window.removeEventListener('click', this.handleGestureUnlockBound, { capture: true });
 
     if (window.__DRIFT_GAME__) {
       delete window.__DRIFT_GAME__;
@@ -1337,9 +1354,7 @@ export class GameEngine {
         this.audio.toggleMute();
       }
     }
-    if (this.mode === 'playing') {
-      this.audio.unlock();
-    }
+    this.audio.unlock();
     this.onResize();
   }
 
@@ -1383,6 +1398,7 @@ export class GameEngine {
           mission: { ...this.lastMissionHud },
           police: { ...this.lastPoliceHud },
           radio: this.audio.getRadioState(),
+          audioStatus: this.audio.getAudioStatus(),
           buffs: { ...this.lastBuffs },
           speechBubbleCount: this.lastSpeechBubbles.length,
           popupCount: this.popups.length,

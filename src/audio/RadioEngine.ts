@@ -539,9 +539,15 @@ export class RadioEngine {
       this.stopPlayback();
       return;
     }
-    if (!this.isPlaying) {
+    if (!this.isPlaying || !this.stationBus || this.schedulerTimer === null) {
       this.switchPlayback(0.03);
+      return;
     }
+    // Recovering from iOS 'interrupted' / background: immediately kick scheduler
+    const now = this.ctx.currentTime;
+    this.stationBus.gain.cancelScheduledValues(now);
+    this.stationBus.gain.setTargetAtTime(1.0, now, 0.02);
+    this.scheduleLoop();
   }
 
   public getRadioState(): RadioState {
@@ -790,15 +796,19 @@ export class RadioEngine {
     const stepDur = 60 / meta.bpm / 4; // 16th note duration
     const now = this.ctx.currentTime;
 
-    // Guard against tab suspension catch-up burst
-    if (this.nextStepTime < now - 0.35) {
-      this.nextStepTime = now + 0.05;
+    // Guard against tab suspension catch-up burst or iOS interruption clock jump
+    if (
+      !Number.isFinite(this.nextStepTime) ||
+      this.nextStepTime < now - 0.35 ||
+      this.nextStepTime > now + 1.0
+    ) {
+      this.nextStepTime = now + 0.04;
     }
 
     while (this.nextStepTime < now + this.lookaheadSec) {
       const swing = this.getStationSwing(this.currentStationId);
       const swingOffset = this.currentStep % 2 === 1 ? stepDur * swing : 0;
-      const t = this.nextStepTime + swingOffset;
+      const t = Math.max(now + 0.005, this.nextStepTime + swingOffset);
 
       this.scheduleStep(this.currentStationId, this.currentStep, t, stepDur, this.stationBus);
 

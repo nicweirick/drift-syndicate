@@ -96,6 +96,7 @@ export class SfxEngine {
   // Rate-limiting timestamps for rapid collisions/smashes
   private lastSmashTime = -1;
   private lastCrashTime = -1;
+  private continuousStarted = false;
 
   public init(ctx: AudioContext, destination: AudioNode): void {
     if (this.ctx) return;
@@ -108,10 +109,30 @@ export class SfxEngine {
     this.whiteNoise = createNoiseBuffer(ctx, 2.0, false);
     this.pinkNoise = createNoiseBuffer(ctx, 2.0, true);
 
-    this.setupContinuousEngine(ctx, this.outputNode);
-    this.setupContinuousTireScreech(ctx, this.outputNode);
-    this.setupContinuousNitro(ctx, this.outputNode);
-    this.setupContinuousSiren(ctx, this.outputNode);
+    if (ctx.state === 'running') {
+      this.ensureContinuousStarted();
+    }
+  }
+
+  /**
+   * Starts continuous engine/screech/nitro/siren sources once AudioContext is running.
+   * Deferring start until running avoids iOS Safari silently stalling pre-resume oscillators.
+   */
+  public ensureContinuousStarted(): void {
+    if (!this.ctx || !this.outputNode || this.ctx.state !== 'running') return;
+    if (this.continuousStarted) {
+      if (this.engineGain) {
+        const now = this.ctx.currentTime;
+        this.engineGain.gain.setTargetAtTime(this.muted ? 0.0 : 0.048, now, 0.04);
+      }
+      return;
+    }
+
+    this.continuousStarted = true;
+    this.setupContinuousEngine(this.ctx, this.outputNode);
+    this.setupContinuousTireScreech(this.ctx, this.outputNode);
+    this.setupContinuousNitro(this.ctx, this.outputNode);
+    this.setupContinuousSiren(this.ctx, this.outputNode);
   }
 
   public setMuted(muted: boolean): void {
@@ -149,6 +170,9 @@ export class SfxEngine {
 
     const gain = ctx.createGain();
     gain.gain.setValueAtTime(0.0001, now);
+    if (!this.muted) {
+      gain.gain.setTargetAtTime(0.048, now, 0.04);
+    }
 
     saw.connect(shaper);
     sub.connect(subGain);
@@ -280,6 +304,9 @@ export class SfxEngine {
     carEnginePitch: number,
   ): void {
     if (!this.ctx || this.ctx.state !== 'running') return;
+    if (!this.continuousStarted) {
+      this.ensureContinuousStarted();
+    }
 
     const safeDt = clamp(dt, 0.001, 0.1);
     const now = this.ctx.currentTime;
@@ -1001,5 +1028,6 @@ export class SfxEngine {
     this.sirenGain = null;
     this.outputNode = null;
     this.ctx = null;
+    this.continuousStarted = false;
   }
 }

@@ -325,7 +325,13 @@ export class UISystem {
     this.modals.syncTitleStory(save, snapshot.nextStoryMission);
 
     if (!this.titleVisible) {
-      this.floating.update(snapshot, camera, width, height);
+      this.floating.update(
+        snapshot,
+        camera,
+        width,
+        height,
+        this.touchControls.isVisible()
+      );
       const completedCount = availableMissions.reduce(
         (acc, m) => acc + (m.completed ? 1 : 0),
         0

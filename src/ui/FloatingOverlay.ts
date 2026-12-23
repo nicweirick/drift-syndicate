@@ -110,12 +110,19 @@ export class FloatingOverlay {
     snapshot: HudSnapshot,
     camera: THREE.Camera,
     width: number,
-    height: number
+    height: number,
+    touchActive = false
   ): void {
     if (width <= 0 || height <= 0) return;
     camera.updateMatrixWorld();
     this.updateDriftPill(snapshot, camera, width, height);
-    this.updateSpeechBubbles(snapshot.speechBubbles, camera, width, height);
+    this.updateSpeechBubbles(
+      snapshot.speechBubbles,
+      camera,
+      width,
+      height,
+      touchActive
+    );
     this.updatePopups(snapshot.popups, camera, width, height);
   }
 
@@ -198,13 +205,16 @@ export class FloatingOverlay {
     bubbles: SpeechBubbleData[],
     camera: THREE.Camera,
     width: number,
-    height: number
+    height: number,
+    touchActive: boolean
   ): void {
     this.seenIds.clear();
 
     const marginX = Math.min(82, Math.max(64, width * 0.2));
     const baseMinY = width <= 640 ? 156 : 118;
-    const maxY = Math.max(baseMinY + 40, height - 110);
+    const defaultMaxY = Math.max(baseMinY + 40, height - 110);
+    const touchCornerClearance = height <= 500 ? 160 : 220;
+    const touchCornerMaxY = Math.max(baseMinY + 24, height - touchCornerClearance);
 
     for (const b of bubbles) {
       if (b.opacity <= 0.02) continue;
@@ -234,6 +244,9 @@ export class FloatingOverlay {
       const bx = Math.max(marginX, Math.min(width - marginX, proj.x));
       // Extra top clearance under top-left minimap + district pill zone
       const minY = bx < 215 ? Math.max(baseMinY, 158) : baseMinY;
+      // Keep speech bubbles cleanly above bottom-left/right touch thumbstick & pedals
+      const inTouchCorner = touchActive && (bx < 205 || bx > width - 210);
+      const maxY = inTouchCorner ? touchCornerMaxY : defaultMaxY;
       let by = Math.max(minY, Math.min(maxY, proj.y - 10));
       // Nudge upward if overlapping the car's active floating drift pill
       if (

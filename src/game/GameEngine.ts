@@ -2140,9 +2140,10 @@ export class GameEngine {
       ? this.missions.getPromptBeacon()
       : null;
 
-    const promptPrefix = this.ui.isTouchControlsVisible() ? 'TAP' : 'PRESS [F]';
     const nearbyMissionPrompt = nearBeacon
-      ? `${promptPrefix} — ${nearBeacon.title.toUpperCase()} ($${nearBeacon.reward.toLocaleString()})`
+      ? this.ui.isTouchControlsVisible()
+        ? `${nearBeacon.title.toUpperCase()} ($${nearBeacon.reward.toLocaleString()})`
+        : `PRESS [F] — ${nearBeacon.title.toUpperCase()} ($${nearBeacon.reward.toLocaleString()})`
       : null;
 
     const nextStory = getNextStoryMission(this.save.completedMissions);

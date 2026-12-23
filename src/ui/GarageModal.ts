@@ -752,7 +752,7 @@ export class GarageModal {
     header.className = 'ds-modal-header';
     const title = document.createElement('h2');
     title.className = 'ds-modal-title';
-    title.textContent = '⚙ SETTINGS & CONTROLS';
+    title.textContent = '⏸ PAUSED · SETTINGS';
     const closeBtn = document.createElement('button');
     closeBtn.type = 'button';
     closeBtn.className = 'ds-modal-close';

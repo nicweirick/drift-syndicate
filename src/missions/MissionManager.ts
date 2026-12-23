@@ -1721,6 +1721,7 @@ export class MissionManager {
     let racePosition: number | undefined;
     let raceTotal: number | undefined;
     let stageText: string | undefined;
+    let suppressSplit = false;
 
     switch (m.type) {
       case 'drift': {
@@ -1774,10 +1775,15 @@ export class MissionManager {
             : '';
 
         if (this.checkpointIndex >= cps.length && effectiveDrift < driftGoal) {
+          subtitle = `All ${total}/${total} arches cleared! Hold DRIFT + steer to finish!`;
           progressText = `Gates clear! Drift $${driftCur.toLocaleString()} / $${driftGoal.toLocaleString()}${slideTag}`;
           targetPoint = null;
           targetKind = 'drift-zone';
+          suppressSplit = true;
         } else {
+          if (effectiveDrift >= driftGoal) {
+            subtitle = `Drift $${driftGoal} ✓! Hit remaining gold arches (${this.checkpointIndex}/${total})!`;
+          }
           progressText = `Gates ${this.checkpointIndex}/${total} · Drift $${driftCur}/$${driftGoal}${slideTag}`;
           if (cp) {
             targetPoint = { x: cp.x, z: cp.z };
@@ -1793,11 +1799,13 @@ export class MissionManager {
       case 'getaway': {
         const sp = m.safehousePoint;
         if (wantedStars > 0) {
+          subtitle = 'Shake the Polizia first to unlock ⌂ Safehouse!';
           progressText = `OUTRUN POLIZIA (${wantedStars}★) · Safehouse locked (⌂ on map)`;
           progressRatio = 0.25;
           targetPoint = null;
           targetKind = null;
         } else {
+          subtitle = 'Polizia lost! Sprint to the glowing ⌂ Safehouse!';
           progressText = 'SAFEHOUSE UNLOCKED! Drive to ⌂ in Villa Quarter!';
           progressRatio = 0.72;
           if (sp) {
@@ -1877,7 +1885,7 @@ export class MissionManager {
             subtitle = `Lose Polizia & drift $${goal} to seal the job!`;
             progressText = `Lose Polizia (${wantedStars}★) · Drift $${cur}/$${goal}${slideTag}`;
           } else if (wantedStars === 0) {
-            subtitle = `Heat clear! Drift $${goal} to finish the job!`;
+            subtitle = `Heat clear! Hold DRIFT + steer to hit $${goal}!`;
             progressText = `Drift: $${cur} / $${goal}${slideTag}`;
           } else {
             subtitle = 'Drift done! Lose the Polizia to finish!';
@@ -1909,7 +1917,7 @@ export class MissionManager {
       racePosition,
       raceTotal,
       stageText,
-      splitDeltaSec: this.ghost.getSplitDeltaSec(),
+      splitDeltaSec: suppressSplit ? null : this.ghost.getSplitDeltaSec(),
       chapterNumber: m.chapter,
       difficulty: m.difficulty,
       ghostActive: this.ghost.isGhostActive(),

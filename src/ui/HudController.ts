@@ -545,10 +545,11 @@ export class HudController {
 
     const helpBtn = document.createElement('button');
     helpBtn.type = 'button';
-    helpBtn.className = 'ds-hud-btn ds-hud-btn-icon ds-hud-btn-settings';
-    helpBtn.title = 'Settings & Controls (ESC)';
-    helpBtn.setAttribute('aria-label', 'Settings and Controls');
-    helpBtn.textContent = '⚙';
+    helpBtn.className = 'ds-hud-btn ds-hud-btn-icon ds-hud-btn-pause ds-hud-btn-settings';
+    helpBtn.title = 'Pause & Settings (Esc / P)';
+    helpBtn.setAttribute('aria-label', 'Pause Game');
+    helpBtn.innerHTML =
+      '<svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><rect x="3" y="2.5" width="3.8" height="11" rx="1.2"></rect><rect x="9.2" y="2.5" width="3.8" height="11" rx="1.2"></rect></svg>';
     helpBtn.addEventListener('click', (e) => {
       e.stopPropagation();
       helpBtn.blur();
@@ -951,7 +952,9 @@ export class HudController {
         this.nearbyMissionId = nearBeacon?.id ?? beacon?.id ?? null;
         let label = snapshot.nearbyMissionPrompt;
         if (label) {
-          label = label.replace(/^PRESS\s*\[?F\]?\s*[-—:]?\s*/i, '');
+          label = label
+            .replace(/^PRESS\s*\[?F\]?\s*[-—:]?\s*/i, '')
+            .replace(/^TAP\s*[-—:]?\s*/i, '');
         } else if (nearBeacon) {
           label = `${nearBeacon.title.toUpperCase()} ($${Math.floor(nearBeacon.reward).toLocaleString()})`;
         }

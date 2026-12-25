@@ -90,6 +90,7 @@ export interface ModalCallbacks {
   onRestartMission: () => void;
   onQuitToMap: () => void;
   onSelectStage: (stageId: StageId) => void;
+  onToggleTitleMusic?: () => { playing: boolean; muted: boolean } | boolean | void;
   onResetCar: () => void;
   onResume: () => void;
   onCloseGarage: () => void;
@@ -277,6 +278,7 @@ export class GarageModal {
   private readonly missionsLogCountPill: HTMLSpanElement;
   private readonly missionsLogBody: HTMLDivElement;
   private titleStageBtn!: HTMLButtonElement;
+  private titleMusicBtn!: HTMLButtonElement;
   private activeStageId: StageId = DEFAULT_STAGE_ID;
   private missionsLogOpen = false;
   private lastLogSig = '';
@@ -435,6 +437,17 @@ export class GarageModal {
     const linksRow = document.createElement('div');
     linksRow.className = 'ds-title-links-row';
 
+    this.titleStageBtn = document.createElement('button');
+    this.titleStageBtn.type = 'button';
+    this.titleStageBtn.className = 'ds-title-link-btn ds-stage-chip';
+    this.titleStageBtn.textContent = '🗺 STAGE I · SOLAR RIVIERA';
+    this.titleStageBtn.title = 'Open Stage Select & Missions Log';
+    this.titleStageBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.titleStageBtn.blur();
+      this.openMissionsLog();
+    });
+
     const titleLogBtn = document.createElement('button');
     titleLogBtn.type = 'button';
     titleLogBtn.className = 'ds-title-link-btn';
@@ -455,7 +468,29 @@ export class GarageModal {
       this.openGuide();
     });
 
-    linksRow.append(titleLogBtn, titleGuideBtn);
+    this.titleMusicBtn = document.createElement('button');
+    this.titleMusicBtn.type = 'button';
+    this.titleMusicBtn.className = 'ds-title-link-btn ds-title-music-btn';
+    this.titleMusicBtn.textContent = '♪ MUSIC';
+    this.titleMusicBtn.title = 'Play or Mute Title Screen Music';
+    this.titleMusicBtn.setAttribute('aria-label', 'Toggle Title Screen Music');
+    this.titleMusicBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.titleMusicBtn.blur();
+      const res = this.callbacks.onToggleTitleMusic?.();
+      if (typeof res === 'boolean') {
+        this.setTitleMusicState(res, !res);
+      } else if (res && typeof res === 'object') {
+        this.setTitleMusicState(res.playing, res.muted);
+      }
+    });
+
+    linksRow.append(
+      this.titleStageBtn,
+      titleLogBtn,
+      titleGuideBtn,
+      this.titleMusicBtn
+    );
 
     const desktopControls = document.createElement('div');
     desktopControls.className = 'ds-controls-strip ds-desktop-only';
@@ -528,6 +563,22 @@ export class GarageModal {
           this.titleContinueBtn.textContent = label;
         }
       }
+    }
+  }
+
+  public setTitleMusicState(playing: boolean, muted: boolean): void {
+    if (!this.titleMusicBtn) return;
+    if (muted) {
+      this.titleMusicBtn.textContent = '♪ OFF';
+      this.titleMusicBtn.classList.remove('music-on');
+      this.titleMusicBtn.classList.add('music-off');
+    } else if (playing) {
+      this.titleMusicBtn.textContent = '♪ ON';
+      this.titleMusicBtn.classList.add('music-on');
+      this.titleMusicBtn.classList.remove('music-off');
+    } else {
+      this.titleMusicBtn.textContent = '♪ MUSIC';
+      this.titleMusicBtn.classList.remove('music-on', 'music-off');
     }
   }
 
@@ -1757,7 +1808,7 @@ export class GarageModal {
       topTags.className = 'ds-car-tags-row';
       const classTag = document.createElement('span');
       classTag.className = 'ds-car-class-tag';
-      classTag.textContent = car.bodyStyle.toUpperCase();
+      classTag.textContent = formatBodyStyle(car.bodyStyle);
       topTags.appendChild(classTag);
       if (totalLvl > 0) {
         const tuneBadge = document.createElement('span');

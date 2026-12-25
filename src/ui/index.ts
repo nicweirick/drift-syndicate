@@ -44,6 +44,7 @@ export interface UICallbacks {
   onRestartMission?: () => void;
   onQuitToMap?: () => void;
   onSelectStage?: (stageId: StageId) => void;
+  onToggleTitleMusic?: () => { playing: boolean; muted: boolean } | boolean | void;
   onResetCar: () => void;
   onResume: () => void;
   onUpdateSettings?: (partial: Partial<GameSettings>) => void;
@@ -208,6 +209,7 @@ export class UISystem {
         this.syncTouchState();
         callbacks.onSelectStage?.(stageId);
       },
+      onToggleTitleMusic: callbacks.onToggleTitleMusic,
       onResetCar: callbacks.onResetCar,
       onResume: () => {
         this.setPaused(false);
@@ -479,6 +481,10 @@ export class UISystem {
 
   public getActiveStageId(): StageId {
     return this.modals.getActiveStageId();
+  }
+
+  public setTitleMusicState(playing: boolean, muted: boolean): void {
+    this.modals.setTitleMusicState(playing, muted);
   }
 
   public closeMissionsDrawer(): void {

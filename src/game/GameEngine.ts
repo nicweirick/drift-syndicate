@@ -565,6 +565,7 @@ export class GameEngine {
         this.audio.unlock();
         this.audio.toggleMute();
       },
+      onToggleTitleMusic: () => this.audio.toggleTitleMusic(),
       onStartMission: (missionId) => this.startMissionFromUI(missionId),
       onSelectStage: (stageId) => {
         this.setStage(stageId);
@@ -603,6 +604,7 @@ export class GameEngine {
     this.ui = new UISystem(this.container, uiCallbacks);
     this.ui.setSettings(this.settings);
     this.ui.showTitleScreen();
+    this.audio.tryAutoStartTitleMusic();
 
     // 7. Native Capacitor Shell (iOS/Android status bar, appStateChange & Android backButton)
     void initNativeShell(
@@ -2293,6 +2295,8 @@ export class GameEngine {
     this.audio.update(dt, idleVehicle, ZERO_POLICE_HUD, this.activeSpec.tuning.enginePitch,
         this.activeSpec.tuning.supercharged
       );
+    const audioStatus = this.audio.getAudioStatus();
+    this.ui.setTitleMusicState(audioStatus.titleMusicPlaying, audioStatus.muted);
     this.pushHudSnapshot();
   }
 

@@ -5857,6 +5857,16 @@
   background: #f9cf63;
 }
 
+.ds-title-music-btn.music-on {
+  background: var(--ds-turq);
+  color: var(--ds-ivory);
+}
+
+.ds-title-music-btn.music-off {
+  background: var(--ds-cream-alt);
+  color: var(--ds-muted);
+}
+
 .ds-stage-select-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

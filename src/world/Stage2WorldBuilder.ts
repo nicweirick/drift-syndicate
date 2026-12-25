@@ -48,7 +48,7 @@ export const STAGE_2_SPAWN_POINT = {
 } as const;
 
 export function getStage2DistrictAt(x: number, z: number): { id: DistrictId; label: string } {
-  if (Math.hypot(x - ROUNDABOUT_CENTER.x, z - ROUNDABOUT_CENTER.z) <= 64) {
+  if (Math.hypot(x - ROUNDABOUT_CENTER.x, z - ROUNDABOUT_CENTER.z) <= 78) {
     return { id: 'sakura', label: 'Piazza San Marco' };
   }
   let id: DistrictId;

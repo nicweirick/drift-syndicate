@@ -11,6 +11,7 @@ import { TitleThemeEngine } from './TitleThemeEngine';
 
 const DEFAULT_MASTER_VOLUME = 0.85;
 const RADIO_BUS_BASE_VOLUME = 0.48;
+const TITLE_THEME_BUS_GAIN = 1.35;
 const SFX_BUS_BASE_VOLUME = 0.78;
 const DEFAULT_CROSSFADE_SEC = 0.9;
 
@@ -312,9 +313,9 @@ export class AudioManager {
         this.titleBusGain.gain.cancelScheduledValues(now);
         if (!alreadyActive) {
           this.titleBusGain.gain.setValueAtTime(0.0001, now);
-          this.titleBusGain.gain.linearRampToValueAtTime(1.0, now + 0.24);
+          this.titleBusGain.gain.linearRampToValueAtTime(TITLE_THEME_BUS_GAIN, now + 0.24);
         } else {
-          this.titleBusGain.gain.setTargetAtTime(1.0, now, 0.03);
+          this.titleBusGain.gain.setTargetAtTime(TITLE_THEME_BUS_GAIN, now, 0.03);
         }
       }
       this.titleTheme.ensurePlaying();
@@ -332,6 +333,52 @@ export class AudioManager {
   }
 
   // ---------- TITLE SCREEN MUSIC & CROSSFADE ----------
+
+  /**
+   * Best-effort autoplay attempt on Title Screen mount.
+   * Silently succeeds in browsers/PWAs that permit autoplay, and quietly waits
+   * for the first gesture/tap (or the Title Screen music pill) otherwise.
+   */
+  public tryAutoStartTitleMusic(): void {
+    if (this.disposed || this.musicMode !== 'title') return;
+    this.unlock();
+  }
+
+  /**
+   * Toggles Title Screen music cleanly from the Title Screen `♪ MUSIC` pill
+   * without launching gameplay: unlocks audio & starts La Dolce Fuga if not yet
+   * running, or toggles mute once active.
+   */
+  public toggleTitleMusic(): { playing: boolean; muted: boolean } {
+    if (this.disposed) {
+      return { playing: false, muted: this.muted };
+    }
+    this.musicMode = 'title';
+    const wasRunning = Boolean(this.ctx && this.ctx.state === 'running');
+    if (!wasRunning) {
+      // First tap on the pill: always unmute & start the theme immediately
+      if (this.muted) {
+        this.muted = false;
+        this.titleTheme.setMuted(false);
+        this.radio.setMuted(false);
+        this.sfx.setMuted(false);
+      }
+      this.unlock();
+      this.startTitleMusic(0.25);
+      return { playing: true, muted: false };
+    }
+    if (this.muted) {
+      this.toggleMute();
+      this.startTitleMusic(0.25);
+      return { playing: true, muted: false };
+    }
+    if (!this.titleTheme.isActive()) {
+      this.startTitleMusic(0.25);
+      return { playing: true, muted: false };
+    }
+    const nowMuted = this.toggleMute();
+    return { playing: !nowMuted, muted: nowMuted };
+  }
 
   /**
    * Enters Title Screen mode and starts (or crossfades into) the original
@@ -357,7 +404,7 @@ export class AudioManager {
         Math.max(0.0001, this.titleBusGain.gain.value),
         now,
       );
-      this.titleBusGain.gain.linearRampToValueAtTime(1.0, now + dur);
+      this.titleBusGain.gain.linearRampToValueAtTime(TITLE_THEME_BUS_GAIN, now + dur);
     }
 
     if (this.radioBusGain) {

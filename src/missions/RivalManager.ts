@@ -262,7 +262,7 @@ export class RivalManager {
     checkpoints: MissionPoint[],
     startPoint: { x: number; z: number },
     colliders: BoxCollider[] = [],
-    launchHoldSec = 0.0
+    launchHoldSec = 0.9
   ): void {
     this.stopRace();
 
@@ -694,7 +694,7 @@ export class RivalManager {
       headingErr += wrapAngle(sepHeading - r.heading) * 0.4;
     }
 
-    // Fair arcade rubber-banding so duels stay close & dramatic
+    // Fair arcade rubber-banding so duels stay close, dramatic & winnable in starter cars
     const rivalMetric = this.computeProgressMetric(
       r.x,
       r.z,
@@ -704,15 +704,19 @@ export class RivalManager {
     );
     const metricDiff = rivalMetric - playerMetric;
     let rubberMult = 1.0;
-    if (metricDiff < -60) {
-      // Rival behind -> mild catch-up boost
-      rubberMult = 1.13;
-    } else if (metricDiff > 75) {
-      // Rival way ahead -> mild ease-off so player can reel them in with nitro/drifts
-      rubberMult = 0.87;
+    if (metricDiff < -35) {
+      // Rival behind -> mild smooth catch-up boost (up to 1.09x)
+      const t = clamp((-35 - metricDiff) / 110, 0, 1);
+      rubberMult = 1.0 + t * 0.09;
+    } else if (metricDiff > 25) {
+      // Rival ahead -> strong smooth ease-off (down to 0.68x) so they never park 50s ahead
+      const t = clamp((metricDiff - 25) / 115, 0, 1);
+      rubberMult = 1.0 - t * 0.32;
     }
 
-    const specPace = clamp(r.spec.tuning.maxSpeed * 0.78, 43, 53);
+    // Calibrated arcade cruise pace (~56-71 km/h before corners/rubber-banding),
+    // targeting ~40-52s on neon-duel and ~60-74s on midnight-gp (aligned to Gold/Silver medals).
+    const specPace = clamp(r.spec.tuning.maxSpeed * 0.56, 26, 33);
     const baseCruise = specPace * r.profile.skill * rubberMult;
     let lateralSlide = 0;
 

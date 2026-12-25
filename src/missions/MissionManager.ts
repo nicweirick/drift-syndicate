@@ -935,7 +935,7 @@ export class MissionManager {
         mission.checkpoints,
         mission.startPoint,
         this.colliders,
-        0.0
+        0.9
       );
       this.raceCountdownStep = 3;
       this.raceCountdownClock = 0.3;

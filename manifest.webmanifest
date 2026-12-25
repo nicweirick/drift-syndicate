@@ -1,0 +1,25 @@
+{
+  "name": "Drift Syndicate: Solar Riviera",
+  "short_name": "Drift Syndicate",
+  "description": "Sunlit Mediterranean Grand Prix 3D arcade drift & street mission racer.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "any",
+  "background_color": "#f6eedc",
+  "theme_color": "#2463a8",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./apple-touch-icon.png",
+      "sizes": "180x180",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}

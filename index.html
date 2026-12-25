@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#2463a8" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Drift Syndicate: Solar Riviera" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <title>Drift Syndicate: Solar Riviera</title>
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+    <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png" />
+    <style>
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+        -webkit-tap-highlight-color: transparent;
+      }
+
+      html,
+      body,
+      #app {
+        width: 100%;
+        height: 100%;
+        height: 100dvh;
+        overflow: hidden;
+        overscroll-behavior: none;
+        touch-action: none;
+        background: #89cce0;
+        color: #3a2718;
+        font-family: 'Avenir Next', 'Space Grotesk', 'Segoe UI', system-ui, -apple-system, Roboto, sans-serif;
+        user-select: none;
+        -webkit-user-select: none;
+        -webkit-touch-callout: none;
+      }
+
+      #app {
+        position: relative;
+      }
+
+      #app canvas.game-canvas {
+        display: block;
+        width: 100%;
+        height: 100%;
+        touch-action: none;
+      }
+    </style>
+    <script type="module" crossorigin src="./assets/index-Ca5sHWYz.js"></script>
+    <link rel="modulepreload" crossorigin href="./assets/three-BzH3n9Oc.js">
+    <link rel="stylesheet" crossorigin href="./assets/index-BxwVp_Au.css">
+  </head>
+  <body>
+    <div id="app"></div>
+  </body>
+</html>

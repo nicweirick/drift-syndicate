@@ -547,16 +547,26 @@ export class WorldBuilder {
       const dx = r.x2 - r.x1;
       const dz = r.z2 - r.z1;
       const len = Math.hypot(dx, dz);
+      const ux = dx / (len || 1);
+      const uz = dz / (len || 1);
       const isHoriz = Math.abs(dz) < 0.01;
       const isVert = Math.abs(dx) < 0.01;
 
-      const extLen = len + r.width;
+      const touchesPiazza = (px: number, pz: number): boolean =>
+        map.roundabouts.some((rb) => Math.hypot(px - rb.x, pz - rb.z) <= rb.outerR + 6);
+
+      // Only extend endpoints that do NOT terminate inside a piazza roundabout!
+      const extStart = touchesPiazza(r.x1, r.z1) ? 0 : r.width * 0.5;
+      const extEnd = touchesPiazza(r.x2, r.z2) ? 0 : r.width * 0.5;
+      const extLen = len + extStart + extEnd;
+      const shift = (extEnd - extStart) * 0.5;
+
       const geo = new THREE.PlaneGeometry(r.width, extLen);
       geo.rotateX(-Math.PI / 2);
 
       const yOffset = isHoriz ? 0.0 : isVert ? 0.008 : 0.014;
       const mesh = new THREE.Mesh(geo, makeAsphaltMat(r.width / 28, extLen / 28));
-      mesh.position.set((r.x1 + r.x2) * 0.5, yOffset, (r.z1 + r.z2) * 0.5);
+      mesh.position.set((r.x1 + r.x2) * 0.5 + ux * shift, yOffset, (r.z1 + r.z2) * 0.5 + uz * shift);
       mesh.rotation.y = Math.atan2(dx, dz);
       mesh.receiveShadow = true;
       this.root.add(mesh);
@@ -580,11 +590,15 @@ export class WorldBuilder {
           transparent: true,
           alphaTest: 0.08,
           depthWrite: false,
+          polygonOffset: true,
+          polygonOffsetFactor: -2,
+          polygonOffsetUnits: -2,
+          noRim: true,
         });
         const mesh = new THREE.Mesh(ringGeo, mat);
-        mesh.position.set(dz.cx, 0.032, dz.cz);
+        mesh.position.set(dz.cx, 0.068, dz.cz);
         mesh.receiveShadow = true;
-        mesh.renderOrder = 1;
+        mesh.renderOrder = 2;
         this.root.add(mesh);
       } else {
         const dx = dz.x2 - dz.x1;
@@ -601,12 +615,16 @@ export class WorldBuilder {
           transparent: true,
           alphaTest: 0.08,
           depthWrite: false,
+          polygonOffset: true,
+          polygonOffsetFactor: -2,
+          polygonOffsetUnits: -2,
+          noRim: true,
         });
         const mesh = new THREE.Mesh(geo, mat);
-        mesh.position.set((dz.x1 + dz.x2) * 0.5, 0.032, (dz.z1 + dz.z2) * 0.5);
+        mesh.position.set((dz.x1 + dz.x2) * 0.5, 0.068, (dz.z1 + dz.z2) * 0.5);
         mesh.rotation.y = -Math.atan2(dzLen, dx);
         mesh.receiveShadow = true;
-        mesh.renderOrder = 1;
+        mesh.renderOrder = 2;
         this.root.add(mesh);
       }
     }
@@ -794,7 +812,7 @@ export class WorldBuilder {
         roadRingGeo,
         createToonMaterial(0xffffff, { map: cTex, noRim: true }),
       );
-      roadRing.position.y = 0.018;
+      roadRing.position.y = 0.024;
       roadRing.receiveShadow = true;
       group.add(roadRing);
 

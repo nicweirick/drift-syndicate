@@ -598,14 +598,17 @@ export class Stage2WorldBuilder {
         transparent: true,
         alphaTest: 0.08,
         depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2,
         noRim: true,
       });
       if (dz.kind === 'ring') {
         const geo = new THREE.RingGeometry(dz.innerR, dz.outerR, 72);
         geo.rotateX(-Math.PI / 2);
         const m = new THREE.Mesh(geo, mat);
-        m.position.set(dz.cx, 0.032, dz.cz);
-        m.renderOrder = 1;
+        m.position.set(dz.cx, 0.068, dz.cz);
+        m.renderOrder = 2;
         this.root.add(m);
       } else {
         const dx = dz.x2 - dz.x1;
@@ -615,9 +618,9 @@ export class Stage2WorldBuilder {
         const geo = new THREE.PlaneGeometry(len, dz.width);
         geo.rotateX(-Math.PI / 2);
         const m = new THREE.Mesh(geo, mat);
-        m.position.set((dz.x1 + dz.x2) * 0.5, 0.032, (dz.z1 + dz.z2) * 0.5);
+        m.position.set((dz.x1 + dz.x2) * 0.5, 0.068, (dz.z1 + dz.z2) * 0.5);
         m.rotation.y = -Math.atan2(dzLen, dx);
-        m.renderOrder = 1;
+        m.renderOrder = 2;
         this.root.add(m);
       }
     }

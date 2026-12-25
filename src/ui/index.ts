@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { StageId } from '../data/stages';
 import { DEFAULT_SETTINGS } from '../storage';
 import type {
   CarSpec,
@@ -42,6 +43,7 @@ export interface UICallbacks {
   onCancelMission: () => void;
   onRestartMission?: () => void;
   onQuitToMap?: () => void;
+  onSelectStage?: (stageId: StageId) => void;
   onResetCar: () => void;
   onResume: () => void;
   onUpdateSettings?: (partial: Partial<GameSettings>) => void;
@@ -199,6 +201,12 @@ export class UISystem {
           callbacks.onCancelMission();
           callbacks.onResume();
         }
+      },
+      onSelectStage: (stageId) => {
+        this.modals.closeMissionsLog();
+        this.modals.setPaused(false);
+        this.syncTouchState();
+        callbacks.onSelectStage?.(stageId);
       },
       onResetCar: callbacks.onResetCar,
       onResume: () => {
@@ -446,6 +454,10 @@ export class UISystem {
     this.syncTouchState();
   }
 
+  public isMissionsLogOpen(): boolean {
+    return this.modals.isMissionsLogOpen();
+  }
+
   public openGuide(): void {
     this.touchControls.resetInputs();
     this.modals.openGuide();
@@ -455,6 +467,18 @@ export class UISystem {
   public closeGuide(): void {
     this.modals.closeGuide();
     this.syncTouchState();
+  }
+
+  public isGuideOpen(): boolean {
+    return this.modals.isGuideOpen();
+  }
+
+  public setActiveStageId(stageId: StageId): void {
+    this.modals.setActiveStageId(stageId);
+  }
+
+  public getActiveStageId(): StageId {
+    return this.modals.getActiveStageId();
   }
 
   public closeMissionsDrawer(): void {

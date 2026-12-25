@@ -5,6 +5,7 @@ import {
   ROUNDABOUT_CENTER,
   WORLD_HALF_SIZE,
 } from '../types';
+import type { StageId } from '../data/stages';
 import {
   MAIN_ROAD_CORRIDORS,
   STAGE_1_PIAZZAS,
@@ -15,6 +16,15 @@ import {
   disposeSubtree,
   wrapAngle,
 } from './toonHelper';
+
+// Stage 2 (Dolomites & Venice) piazza rings matching Stage2WorldBuilder (#204)
+const STAGE_2_SPAWN_PIAZZAS = [
+  { x: 0, z: 0, drivableRadius: 40 },
+  { x: -180, z: -180, drivableRadius: 33 },
+  { x: 180, z: -180, drivableRadius: 33 },
+  { x: -180, z: 180, drivableRadius: 32 },
+  { x: 180, z: 180, drivableRadius: 32 },
+] as const;
 
 /**
  * Matches `@vehicles`'s `PoliceCarHandle` from `CarMeshBuilder.ts` directly,
@@ -168,6 +178,7 @@ export class PoliceManager {
   private readonly meshFactory: PoliceMeshFactory;
 
   private readonly pool: ActivePoliceUnit[] = [];
+  private stageId: StageId = 'stage-1';
 
   private heatLevel = 0; // Continuous 0..4 (floor = wantedStars)
   private calmTimer = 0;
@@ -350,6 +361,15 @@ export class PoliceManager {
     };
   }
 
+  public getStageId(): StageId {
+    return this.stageId;
+  }
+
+  public setStage(stageId: StageId): void {
+    this.stageId = stageId;
+    this.clearHeat();
+  }
+
   private trimExcessCops(maxActive: number): void {
     let kept = 0;
     for (const u of this.pool) {
@@ -423,9 +443,11 @@ export class PoliceManager {
       }
     }
 
-    // Sample all 5 grand piazza drivable rings
-    for (let p = 0; p < STAGE_1_PIAZZAS.length; p++) {
-      const pz = STAGE_1_PIAZZAS[p];
+    // Sample all 5 grand piazza drivable rings for the active stage
+    const activePiazzas =
+      this.stageId === 'stage-2' ? STAGE_2_SPAWN_PIAZZAS : STAGE_1_PIAZZAS;
+    for (let p = 0; p < activePiazzas.length; p++) {
+      const pz = activePiazzas[p];
       for (let k = 0; k < 8; k++) {
         const a = (k / 8) * Math.PI * 2;
         evaluateCandidate(

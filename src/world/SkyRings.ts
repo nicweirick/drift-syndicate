@@ -106,6 +106,10 @@ export class SkyRingsManager {
     }
   }
 
+  public setVisible(visible: boolean): void {
+    this.root.visible = visible;
+  }
+
   public setNightMode(darkness: number): void {
     const d = Math.max(0, Math.min(1, darkness));
     const nightBoost = Math.max(0, (d - 0.18) / 0.82);

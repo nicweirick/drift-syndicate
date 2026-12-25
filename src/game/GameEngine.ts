@@ -49,6 +49,7 @@ import {
   getNextStoryMission,
   maxMedalTier,
 } from '../data/chapters';
+import { STAGES, StageId, didJustUnlockStage2 } from '../data/stages';
 import {
   buildDailyPostcardState,
   loadSave,
@@ -136,6 +137,7 @@ interface DriftDebugApi {
     claimedChapters: number[];
     dailyPostcard: DailyPostcardState;
     testDrive: TestDriveState;
+    stageId: StageId;
     district: string;
     districtLabel: string;
     activeCarId: string;
@@ -171,6 +173,7 @@ interface DriftDebugApi {
   };
   startGame: () => void;
   startMission: (id: string) => boolean;
+  setStage: (stageId: StageId) => boolean;
   restartMission: () => boolean;
   quitToMap: () => void;
   getMissions: () => Array<{ id: string; title: string; type: string; reward: number }>;
@@ -270,8 +273,9 @@ export class GameEngine {
   private readonly ambientFill: THREE.AmbientLight;
 
   private readonly world: WorldSystem;
-  private readonly colliders: BoxCollider[];
-  private readonly jumpRamps: JumpRamp[];
+  private colliders: BoxCollider[];
+  private jumpRamps: JumpRamp[];
+  private stageId: StageId = 'stage-1';
   private readonly chaseCamera: ChaseCamera;
   private readonly driftVfx: DriftVFX;
   private readonly audio: AudioManager;
@@ -562,6 +566,9 @@ export class GameEngine {
         this.audio.toggleMute();
       },
       onStartMission: (missionId) => this.startMissionFromUI(missionId),
+      onSelectStage: (stageId) => {
+        this.setStage(stageId);
+      },
       onRestartMission: () => {
         this.restartMission();
       },
@@ -1281,6 +1288,62 @@ export class GameEngine {
     this.spawnPopup('FREE ROAM', v.x, 2.4, v.z, '#38c6d4', 1.1);
   }
 
+  public setStage(stageId: StageId): boolean {
+    if (stageId !== 'stage-1' && stageId !== 'stage-2') {
+      return false;
+    }
+
+    this.stageId = stageId;
+    this.audio.unlock();
+    this.audio.playUiClick();
+
+    this.ui.hideOutcomeModal();
+    if (this.ui.isPaused()) this.ui.setPaused(false);
+    if (this.ui.isGarageOpen()) this.ui.closeGarage();
+    if (this.ui.isMissionsOpen()) this.ui.closeMissionsDrawer();
+    if (this.ui.isMissionsLogOpen()) this.ui.closeMissionsLog();
+    if (this.ui.isGuideOpen()) this.ui.closeGuide();
+
+    this.suppressNextFailBanner = true;
+    this.missions.cancelMission();
+    this.suppressNextFailBanner = false;
+
+    this.world.setStage(stageId);
+    this.colliders = this.world.getColliders();
+    this.jumpRamps = this.world.getJumpRamps();
+
+    this.missions.setStage(stageId, this.colliders, this.jumpRamps);
+    this.collectibles.resetForStage(this.colliders);
+    this.police.setStage(stageId);
+    this.ui.setActiveStageId(stageId);
+
+    const spawn = this.world.getSpawnPoint();
+    this.carPhysics.reset(spawn.x, spawn.z, spawn.heading);
+    this.driftVfx.reset();
+    this.playerCar.updateVisuals(this.carPhysics.getState(), 0.016);
+    this.chaseCamera.snapTo(spawn.x, spawn.z, spawn.heading);
+    this.syncLighting(0, spawn.x, spawn.z);
+
+    this.lastMissionId = null;
+    this.lastMissionHud = this.missions.getHudState();
+    this.lastPoliceHud = this.police.getHudState();
+    this.lastMinimapCops = [];
+    this.lastMinimapCollectibles = this.collectibles.getMinimapMarkers();
+    this.lastDistrictId = this.world.getDistrictAt(spawn.x, spawn.z).id;
+    this.resetInput();
+
+    const meta = STAGES.find((s) => s.id === stageId);
+    if (meta) {
+      this.ui.showBanner(
+        `STAGE ${meta.number} · ${meta.title.toUpperCase()}`,
+        meta.subtitle.toUpperCase(),
+        '#f5c249',
+        3.2
+      );
+    }
+    return true;
+  }
+
   private retryLastMission(): void {
     this.audio.unlock();
     this.audio.playUiClick();
@@ -1475,9 +1538,23 @@ export class GameEngine {
     const finalReward = Math.round(reward * cashMult);
     this.addCash(finalReward);
 
-    const prevCompletedCount = this.save.completedMissions.length;
+    const prevCompletedIds = [...this.save.completedMissions];
+    const prevCompletedCount = prevCompletedIds.length;
     if (!this.save.completedMissions.includes(mission.id)) {
       this.save.completedMissions = [...this.save.completedMissions, mission.id];
+    }
+    const unlockedStage2 = didJustUnlockStage2(
+      prevCompletedIds,
+      this.save.completedMissions
+    );
+    if (unlockedStage2) {
+      this.audio.playPostcardStamp();
+      this.ui.showBanner(
+        'STAGE 2 UNLOCKED!',
+        'DOLOMITES & VENICE — OPEN MISSIONS LOG TO SWITCH!',
+        '#f5c249',
+        4.4
+      );
     }
     const nextCompletedCount = this.save.completedMissions.length;
     if (this.storyTimeMode && nextCompletedCount > prevCompletedCount) {
@@ -2529,6 +2606,18 @@ export class GameEngine {
   }
 
   private handleHardwareBackButton(): boolean {
+    if (this.ui.isMissionsLogOpen()) {
+      this.ui.closeMissionsLog();
+      this.audio.playUiClick();
+      this.resetInput();
+      return true;
+    }
+    if (this.ui.isGuideOpen()) {
+      this.ui.closeGuide();
+      this.audio.playUiClick();
+      this.resetInput();
+      return true;
+    }
     if (this.mode === 'title') {
       return false;
     }
@@ -2832,6 +2921,7 @@ export class GameEngine {
             usedThisSession: [...this.testDrive.usedThisSession],
             cooldowns: { ...(this.testDrive.cooldowns ?? {}) },
           },
+          stageId: this.stageId,
           district: district.id,
           districtLabel: district.label,
           activeCarId: this.baseSpec.id,
@@ -2874,6 +2964,7 @@ export class GameEngine {
         this.startMissionFromUI(id);
         return this.missions.isActive();
       },
+      setStage: (stageId: StageId) => this.setStage(stageId),
       restartMission: () => this.restartMission(),
       quitToMap: () => this.quitToMap(),
       getMissions: () =>

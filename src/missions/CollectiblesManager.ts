@@ -721,6 +721,17 @@ export class CollectiblesManager {
     }
   }
 
+  /**
+   * Resets buffs and all collectibles for a newly loaded stage, then nudges
+   * any overlapping bullion stacks or power-up orbs clear of the new colliders.
+   */
+  public resetForStage(colliders?: BoxCollider[]): void {
+    this.reset();
+    if (colliders && colliders.length > 0) {
+      this.ensureClearOfColliders(colliders);
+    }
+  }
+
   public dispose(): void {
     for (const g of this.ownedGeometries) g.dispose();
     for (const m of this.ownedMaterials) m.dispose();

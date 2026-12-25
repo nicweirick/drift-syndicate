@@ -10,6 +10,13 @@ import {
   STORY_CHAPTERS,
 } from '../data/chapters';
 import {
+  DEFAULT_STAGE_ID,
+  getStageSelectCards,
+  STAGE_2_MEDALS,
+  STAGES,
+  type StageId,
+} from '../data/stages';
+import {
   DEFAULT_SETTINGS,
   NPC_LEADERBOARD_BENCHMARKS,
   RIVIERA_POSTCARDS,
@@ -51,6 +58,11 @@ import {
 } from './GuideData';
 import type { TouchSteeringMode } from './TouchControls';
 
+function formatBodyStyle(style: string): string {
+  if (style === 'mini_sc') return 'MINI S/C';
+  return style.replace(/_/g, ' ').toUpperCase();
+}
+
 export interface AvailableMissionItem {
   id: string;
   title: string;
@@ -77,6 +89,7 @@ export interface ModalCallbacks {
   onCancelMission: () => void;
   onRestartMission: () => void;
   onQuitToMap: () => void;
+  onSelectStage: (stageId: StageId) => void;
   onResetCar: () => void;
   onResume: () => void;
   onCloseGarage: () => void;
@@ -263,6 +276,8 @@ export class GarageModal {
   private readonly missionsLogBackdrop: HTMLDivElement;
   private readonly missionsLogCountPill: HTMLSpanElement;
   private readonly missionsLogBody: HTMLDivElement;
+  private titleStageBtn!: HTMLButtonElement;
+  private activeStageId: StageId = DEFAULT_STAGE_ID;
   private missionsLogOpen = false;
   private lastLogSig = '';
 
@@ -690,7 +705,7 @@ export class GarageModal {
 
     const colorHex = save.carColors[car.id] ?? car.defaultColor;
     const custom = save.carCustom?.[car.id] ?? getDefaultCarCustomization(car);
-    this.showroomCarNameEl.textContent = `${car.name} · ${car.bodyStyle.toUpperCase()}`;
+    this.showroomCarNameEl.textContent = `${car.name} · ${formatBodyStyle(car.bodyStyle)}`;
 
     const sr = this.ensureShowroom();
     if (sr) {
@@ -1916,7 +1931,7 @@ export class GarageModal {
     carTitle.textContent = car.name;
     const carSub = document.createElement('div');
     carSub.className = 'ds-setting-desc';
-    carSub.textContent = `${car.bodyStyle.toUpperCase()} · Spoiler: ${custom.spoiler.toUpperCase()} · Smoke: ${custom.smokeStyle.toUpperCase()}`;
+    carSub.textContent = `${formatBodyStyle(car.bodyStyle)} · Spoiler: ${custom.spoiler.toUpperCase()} · Smoke: ${custom.smokeStyle.toUpperCase()}`;
     carText.append(carTitle, carSub);
     sumLeft.append(preview, carText);
 
@@ -2764,6 +2779,24 @@ export class GarageModal {
     return { backdrop, countPill, body };
   }
 
+  public setActiveStageId(stageId: StageId): void {
+    if (this.activeStageId === stageId) return;
+    this.activeStageId = stageId;
+    const def = STAGES.find((s) => s.id === stageId) ?? STAGES[0];
+    if (this.titleStageBtn) {
+      this.titleStageBtn.textContent = `🗺 STAGE ${def.roman} · ${def.title.toUpperCase()}`;
+    }
+    this.lastLogSig = '';
+    this.lastMissionsSig = '';
+    if (this.missionsLogOpen) {
+      this.renderMissionsLog();
+    }
+  }
+
+  public getActiveStageId(): StageId {
+    return this.activeStageId;
+  }
+
   public openMissionsLog(): void {
     this.missionsLogOpen = true;
     this.closeGuide();
@@ -2784,33 +2817,114 @@ export class GarageModal {
   private renderMissionsLog(): void {
     const missions = this.lastMissionsRef;
     const save = this.lastSaveRef;
+    const completedList = save?.completedMissions ?? [];
     const recSig = save
-      ? `${JSON.stringify(save.missionRecords ?? {})}|${(save.completedMissions ?? []).join(',')}|${(save.claimedChapters ?? []).join(',')}`
+      ? `${JSON.stringify(save.missionRecords ?? {})}|${completedList.join(',')}|${(save.claimedChapters ?? []).join(',')}`
       : '';
-    const sig = `${this.lastActiveMissionId ?? ''}|${missions.map((m) => `${m.id}:${m.completed ? 1 : 0}`).join(',')}|${recSig}`;
+    const sig = `${this.activeStageId}|${this.lastActiveMissionId ?? ''}|${missions.map((m) => `${m.id}:${m.completed ? 1 : 0}`).join(',')}|${recSig}`;
     if (sig === this.lastLogSig) return;
     this.lastLogSig = sig;
 
-    const completedSet = new Set(save?.completedMissions ?? []);
+    const activeStage = STAGES.find((s) => s.id === this.activeStageId) ?? STAGES[0];
+    const completedSet = new Set(completedList);
     const claimedSet = new Set(save?.claimedChapters ?? []);
-    const doneTotal = missions.reduce(
-      (a, m) => a + (m.completed || completedSet.has(m.id) ? 1 : 0),
-      0
-    );
-    const totalCount = missions.length || 10;
+    const doneTotal = activeStage.missionIds.filter((id) => {
+      if (completedSet.has(id)) return true;
+      return missions.some((m) => m.id === id && m.completed);
+    }).length;
+    const totalCount = activeStage.missionIds.length || 10;
     this.missionsLogCountPill.textContent = `${doneTotal}/${totalCount}`;
+
+    if (this.titleStageBtn) {
+      this.titleStageBtn.textContent = `🗺 STAGE ${activeStage.roman} · ${activeStage.title.toUpperCase()}`;
+    }
 
     this.missionsLogBody.innerHTML = '';
 
-    // Overall progress summary bar
+    // 1. Stages 1–4 Selector Grid
+    const stageSectionLabel = document.createElement('div');
+    stageSectionLabel.className = 'ds-section-label';
+    stageSectionLabel.textContent = 'SELECT STAGE (1–4)';
+    this.missionsLogBody.appendChild(stageSectionLabel);
+
+    const stageGrid = document.createElement('div');
+    stageGrid.className = 'ds-stage-select-grid';
+    const stageCards = getStageSelectCards(completedList, this.activeStageId);
+
+    for (const sc of stageCards) {
+      const card = document.createElement('div');
+      const stateCls = sc.comingSoon
+        ? 'coming-soon'
+        : sc.active
+        ? 'active'
+        : sc.unlocked
+        ? 'unlocked'
+        : 'locked';
+      card.className = `ds-stage-card ${stateCls}`;
+
+      const top = document.createElement('div');
+      top.className = 'ds-stage-card-top';
+      const roman = document.createElement('span');
+      roman.className = 'ds-stage-roman';
+      roman.textContent = `STAGE ${sc.stage.roman}`;
+      const status = document.createElement('span');
+      status.className = `ds-stage-status ${stateCls}`;
+      status.textContent = sc.comingSoon
+        ? 'COMING SOON'
+        : sc.active
+        ? 'ACTIVE'
+        : sc.unlocked
+        ? `${sc.completed}/${sc.total}`
+        : `LOCKED`;
+      top.append(roman, status);
+
+      const titleEl = document.createElement('div');
+      titleEl.className = 'ds-stage-card-title';
+      titleEl.textContent = sc.stage.title;
+
+      const subEl = document.createElement('div');
+      subEl.className = 'ds-stage-card-sub';
+      subEl.textContent = sc.comingSoon
+        ? sc.stage.regionLabel
+        : !sc.unlocked
+        ? sc.stage.unlockRequirement
+        : sc.stage.regionLabel;
+
+      card.append(top, titleEl, subEl);
+
+      if (!sc.comingSoon && sc.unlocked && !sc.active) {
+        const switchBtn = document.createElement('button');
+        switchBtn.type = 'button';
+        switchBtn.className = 'ds-stage-switch-btn';
+        switchBtn.textContent = `SWITCH TO STAGE ${sc.stage.number}`;
+        switchBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          switchBtn.blur();
+          this.setActiveStageId(sc.stage.id);
+          this.callbacks.onSelectStage(sc.stage.id);
+        });
+        card.appendChild(switchBtn);
+      } else if (sc.active) {
+        const activeTag = document.createElement('div');
+        activeTag.className = 'ds-stage-active-tag';
+        activeTag.textContent = `● PLAYING (${sc.completed}/${sc.total})`;
+        card.appendChild(activeTag);
+      }
+
+      stageGrid.appendChild(card);
+    }
+
+    this.missionsLogBody.appendChild(stageGrid);
+
+    // 2. Active Stage Overall Progress Bar
     const summary = document.createElement('div');
     summary.className = 'ds-log-summary';
     const sumText = document.createElement('div');
     sumText.className = 'ds-log-summary-text';
     sumText.textContent =
       doneTotal >= totalCount
-        ? `ALL ${totalCount} STAGE 1 JOBS CLEARED! CHASE ★ ACE MEDALS!`
-        : `STAGE 1 PROGRESS: ${doneTotal} / ${totalCount} MISSIONS COMPLETED`;
+        ? `ALL ${totalCount} STAGE ${activeStage.number} JOBS CLEARED! CHASE ★ ACE MEDALS!`
+        : `STAGE ${activeStage.number} (${activeStage.title.toUpperCase()}): ${doneTotal} / ${totalCount} COMPLETED`;
     const sumTrack = document.createElement('div');
     sumTrack.className = 'ds-daily-track';
     const sumFill = document.createElement('div');
@@ -2822,8 +2936,9 @@ export class GarageModal {
 
     const byId = new Map(missions.map((m) => [m.id, m]));
     const rendered = new Set<string>();
+    const activeChapters = activeStage.chapters.length > 0 ? activeStage.chapters : STORY_CHAPTERS;
 
-    for (const ch of STORY_CHAPTERS) {
+    for (const ch of activeChapters) {
       const chMissions = ch.missionIds
         .map((id) => byId.get(id))
         .filter((x): x is AvailableMissionItem => Boolean(x));
@@ -2862,7 +2977,7 @@ export class GarageModal {
         const rec = save?.missionRecords?.[m.id];
         const diff = getMissionDifficulty(m.id);
         const medal = rec?.medal && rec.medal !== 'none' ? MEDAL_DISPLAY[rec.medal] : null;
-        const medalCfg = getMissionMedalsConfig(m.id);
+        const medalCfg = STAGE_2_MEDALS[m.id] ?? getMissionMedalsConfig(m.id);
 
         const row = document.createElement('div');
         row.className = `ds-log-row${isDone ? ' done' : ''}${isActive ? ' active-job' : ''}`;

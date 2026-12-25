@@ -39,6 +39,16 @@ import {
   type UnderglowColor,
 } from '../types';
 import { ShowroomPreview } from '../vehicles/ShowroomPreview';
+import {
+  formatTestDriveCooldown,
+  getTestDriveCooldownRemainingMs,
+  getTestDriveCooldownSignature,
+} from '../vehicles/TestDriveCooldown';
+import {
+  GUIDE_CARDS,
+  GUIDE_TABS,
+  type GuideCategoryId,
+} from './GuideData';
 import type { TouchSteeringMode } from './TouchControls';
 
 export interface AvailableMissionItem {
@@ -65,6 +75,8 @@ export interface ModalCallbacks {
   onSelectSmoke: (carId: string, style: SmokeStyle) => void;
   onStartMission: (missionId: string) => void;
   onCancelMission: () => void;
+  onRestartMission: () => void;
+  onQuitToMap: () => void;
   onResetCar: () => void;
   onResume: () => void;
   onCloseGarage: () => void;
@@ -160,10 +172,10 @@ const CAMERA_OPTIONS: Array<{ value: CameraMode; label: string }> = [
 ];
 
 const DISTRICT_DISPLAY: Record<DistrictId, { label: string; emblem: string }> = {
-  sakura: { label: 'PIAZZA TREVI', emblem: '⛲' },
-  downtown: { label: 'VILLA QUARTER', emblem: '🏛' },
-  coastal: { label: 'AMALFI CORNICHE', emblem: '🌊' },
-  docks: { label: 'PORTO VECCHIO', emblem: '⚓' },
+  sakura: { label: 'ROME', emblem: '🏛' },
+  downtown: { label: 'FLORENCE', emblem: '⛪' },
+  coastal: { label: 'AMALFI COAST', emblem: '🍋' },
+  docks: { label: 'LAKE COMO', emblem: '⛵' },
 };
 
 const MEDAL_DISPLAY: Record<
@@ -240,6 +252,27 @@ export class GarageModal {
   private steerButtonsBtn!: HTMLButtonElement;
   private sensitivitySlider!: HTMLInputElement;
   private sensitivityValBadge!: HTMLSpanElement;
+  private pauseMissionBox!: HTMLDivElement;
+  private pauseMissionNameEl!: HTMLSpanElement;
+  private pauseConfirmRow!: HTMLDivElement;
+  private pauseMissionBtnsRow!: HTMLDivElement;
+  private activeMissionForPause = false;
+  private activeMissionTitleForPause = '';
+
+  // Missions Log modal (accessible from Title, Pause, Garage)
+  private readonly missionsLogBackdrop: HTMLDivElement;
+  private readonly missionsLogCountPill: HTMLSpanElement;
+  private readonly missionsLogBody: HTMLDivElement;
+  private missionsLogOpen = false;
+  private lastLogSig = '';
+
+  // Rules & Mechanics Guide modal (accessible from Title, Pause)
+  private readonly guideBackdrop: HTMLDivElement;
+  private readonly guideSearchInput: HTMLInputElement;
+  private readonly guideTabBtns: Array<{ btn: HTMLButtonElement; id: 'all' | GuideCategoryId }> = [];
+  private readonly guideList: HTMLDivElement;
+  private guideOpen = false;
+  private guideCategory: 'all' | GuideCategoryId = 'all';
 
   // Mission Failed / Busted Outcome modal
   private readonly outcomeBackdrop: HTMLDivElement;
@@ -299,6 +332,20 @@ export class GarageModal {
     this.outcomeActionsEl = outcome.actionsEl;
     parent.appendChild(this.outcomeBackdrop);
 
+    // 6. Missions Log Modal
+    const mLog = this.buildMissionsLogModal();
+    this.missionsLogBackdrop = mLog.backdrop;
+    this.missionsLogCountPill = mLog.countPill;
+    this.missionsLogBody = mLog.body;
+    parent.appendChild(this.missionsLogBackdrop);
+
+    // 7. Rules & Mechanics Guide Modal
+    const guide = this.buildGuideModal();
+    this.guideBackdrop = guide.backdrop;
+    this.guideSearchInput = guide.searchInput;
+    this.guideList = guide.list;
+    parent.appendChild(this.guideBackdrop);
+
     this.onWindowResizeBound = () => {
       if (this.garageOpen && this.showroom) {
         this.showroom.resize();
@@ -321,7 +368,7 @@ export class GarageModal {
 
     const kicker = document.createElement('div');
     kicker.className = 'ds-title-kicker';
-    kicker.textContent = 'SOLAR RIVIERA · THE PIAZZA JOB';
+    kicker.textContent = 'THE PIAZZA JOB · GRAND PRIX DRIFTING';
 
     const logo = document.createElement('div');
     logo.className = 'ds-title-logo';
@@ -331,11 +378,14 @@ export class GarageModal {
     const w2 = document.createElement('span');
     w2.className = 'ds-title-word-2';
     w2.textContent = 'SYNDICATE';
-    logo.append(w1, w2);
+    const w3 = document.createElement('span');
+    w3.className = 'ds-title-word-3';
+    w3.textContent = 'SOLAR RIVIERA';
+    logo.append(w1, w2, w3);
 
     const tagline = document.createElement('div');
     tagline.className = 'ds-title-tagline';
-    tagline.textContent = 'PIAZZA TREVI · GRAND PRIX DRIFTING · COASTAL HEISTS';
+    tagline.textContent = 'PIAZZA TREVI · COASTAL HEISTS · OPEN WORLD';
 
     header.append(kicker, logo, tagline);
 
@@ -366,6 +416,31 @@ export class GarageModal {
     });
 
     ctaRow.append(playBtn, continueBtn);
+
+    const linksRow = document.createElement('div');
+    linksRow.className = 'ds-title-links-row';
+
+    const titleLogBtn = document.createElement('button');
+    titleLogBtn.type = 'button';
+    titleLogBtn.className = 'ds-title-link-btn';
+    titleLogBtn.textContent = '📋 MISSIONS LOG';
+    titleLogBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      titleLogBtn.blur();
+      this.openMissionsLog();
+    });
+
+    const titleGuideBtn = document.createElement('button');
+    titleGuideBtn.type = 'button';
+    titleGuideBtn.className = 'ds-title-link-btn';
+    titleGuideBtn.textContent = '📖 RULES & GUIDE';
+    titleGuideBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      titleGuideBtn.blur();
+      this.openGuide();
+    });
+
+    linksRow.append(titleLogBtn, titleGuideBtn);
 
     const desktopControls = document.createElement('div');
     desktopControls.className = 'ds-controls-strip ds-desktop-only';
@@ -410,7 +485,7 @@ export class GarageModal {
       touchControlsStrip.appendChild(item);
     }
 
-    footer.append(ctaRow, desktopControls, touchControlsStrip);
+    footer.append(ctaRow, linksRow, desktopControls, touchControlsStrip);
     overlay.append(header, footer);
     return { overlay, continueBtn };
   }
@@ -503,6 +578,20 @@ export class GarageModal {
 
     tabs.append(tabCarsBtn, tabTuneBtn);
 
+    const headerRight = document.createElement('div');
+    headerRight.className = 'ds-garage-header-right';
+
+    const logBtn = document.createElement('button');
+    logBtn.type = 'button';
+    logBtn.className = 'ds-modal-close ds-garage-log-btn';
+    logBtn.textContent = '📋 LOG';
+    logBtn.title = 'Open Missions Log';
+    logBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      logBtn.blur();
+      this.openMissionsLog();
+    });
+
     const closeBtn = document.createElement('button');
     closeBtn.type = 'button';
     closeBtn.className = 'ds-modal-close';
@@ -514,7 +603,8 @@ export class GarageModal {
       this.callbacks.onCloseGarage();
     });
 
-    header.append(titleWrap, tabs, closeBtn);
+    headerRight.append(logBtn, closeBtn);
+    header.append(titleWrap, tabs, headerRight);
 
     // Live 3D Spinning Showroom Stage (shared across CARS & TUNE tabs)
     const showroomStage = document.createElement('div');
@@ -1102,6 +1192,114 @@ export class GarageModal {
       grid.appendChild(row);
     }
 
+    // Active Mission Quick Controls (Restart w/ Confirm + Quit to Map)
+    this.pauseMissionBox = document.createElement('div');
+    this.pauseMissionBox.className = 'ds-pause-mission-box ds-hidden';
+
+    const pmHead = document.createElement('div');
+    pmHead.className = 'ds-pause-mission-head';
+    const pmTag = document.createElement('span');
+    pmTag.className = 'ds-section-label';
+    pmTag.textContent = 'ACTIVE MISSION';
+    this.pauseMissionNameEl = document.createElement('span');
+    this.pauseMissionNameEl.className = 'ds-pause-mission-name';
+    pmHead.append(pmTag, this.pauseMissionNameEl);
+
+    this.pauseMissionBtnsRow = document.createElement('div');
+    this.pauseMissionBtnsRow.className = 'ds-pause-mission-btns';
+
+    const restartBtn = document.createElement('button');
+    restartBtn.type = 'button';
+    restartBtn.className = 'ds-btn-warn';
+    restartBtn.textContent = '↻ RESTART MISSION';
+    restartBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      restartBtn.blur();
+      this.pauseMissionBtnsRow.classList.add('ds-hidden');
+      this.pauseConfirmRow.classList.remove('ds-hidden');
+    });
+
+    const quitToMapBtn = document.createElement('button');
+    quitToMapBtn.type = 'button';
+    quitToMapBtn.className = 'ds-btn-secondary';
+    quitToMapBtn.textContent = 'QUIT TO MAP';
+    quitToMapBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      quitToMapBtn.blur();
+      this.setPaused(false);
+      this.callbacks.onQuitToMap();
+    });
+
+    this.pauseMissionBtnsRow.append(restartBtn, quitToMapBtn);
+
+    // Inline confirmation bar (no ugly browser confirm() popup)
+    this.pauseConfirmRow = document.createElement('div');
+    this.pauseConfirmRow.className = 'ds-pause-confirm-row ds-hidden';
+    const confirmTxt = document.createElement('span');
+    confirmTxt.className = 'ds-pause-confirm-text';
+    confirmTxt.textContent = 'Restart mission from the beginning?';
+    const confirmBtns = document.createElement('div');
+    confirmBtns.className = 'ds-pause-confirm-btns';
+
+    const confirmYesBtn = document.createElement('button');
+    confirmYesBtn.type = 'button';
+    confirmYesBtn.className = 'ds-btn-danger';
+    confirmYesBtn.textContent = 'YES, RESTART';
+    confirmYesBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      confirmYesBtn.blur();
+      this.pauseConfirmRow.classList.add('ds-hidden');
+      this.pauseMissionBtnsRow.classList.remove('ds-hidden');
+      this.setPaused(false);
+      this.callbacks.onRestartMission();
+    });
+
+    const confirmNoBtn = document.createElement('button');
+    confirmNoBtn.type = 'button';
+    confirmNoBtn.className = 'ds-btn-secondary';
+    confirmNoBtn.textContent = 'CANCEL';
+    confirmNoBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      confirmNoBtn.blur();
+      this.pauseConfirmRow.classList.add('ds-hidden');
+      this.pauseMissionBtnsRow.classList.remove('ds-hidden');
+    });
+
+    confirmBtns.append(confirmNoBtn, confirmYesBtn);
+    this.pauseConfirmRow.append(confirmTxt, confirmBtns);
+
+    this.pauseMissionBox.append(
+      pmHead,
+      this.pauseMissionBtnsRow,
+      this.pauseConfirmRow
+    );
+
+    // Quick-open row for Missions Log & Rules Guide
+    const infoLinks = document.createElement('div');
+    infoLinks.className = 'ds-pause-links';
+
+    const logLinkBtn = document.createElement('button');
+    logLinkBtn.type = 'button';
+    logLinkBtn.className = 'ds-btn-secondary';
+    logLinkBtn.textContent = '📋 MISSIONS LOG';
+    logLinkBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      logLinkBtn.blur();
+      this.openMissionsLog();
+    });
+
+    const guideLinkBtn = document.createElement('button');
+    guideLinkBtn.type = 'button';
+    guideLinkBtn.className = 'ds-btn-secondary';
+    guideLinkBtn.textContent = '📖 RULES & GUIDE';
+    guideLinkBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      guideLinkBtn.blur();
+      this.openGuide();
+    });
+
+    infoLinks.append(logLinkBtn, guideLinkBtn);
+
     const actions = document.createElement('div');
     actions.className = 'ds-pause-actions';
 
@@ -1130,7 +1328,7 @@ export class GarageModal {
     const resumeBtn = document.createElement('button');
     resumeBtn.type = 'button';
     resumeBtn.className = 'ds-btn-primary';
-    resumeBtn.textContent = 'RESUME DRIVING';
+    resumeBtn.textContent = 'RESUME';
     resumeBtn.addEventListener('click', (e) => {
       e.stopPropagation();
       resumeBtn.blur();
@@ -1138,7 +1336,15 @@ export class GarageModal {
     });
 
     actions.append(resetBtn, garageBtn, resumeBtn);
-    body.append(worldCard, settingsCard, legendCard, grid, actions);
+    body.append(
+      this.pauseMissionBox,
+      infoLinks,
+      worldCard,
+      settingsCard,
+      legendCard,
+      grid,
+      actions
+    );
     panel.append(header, body);
     backdrop.appendChild(panel);
     return backdrop;
@@ -1431,6 +1637,7 @@ export class GarageModal {
       (save.unlockedUnderglows ?? []).join(','),
       td?.active ? `${td.carId}:${Math.ceil(td.timeRemaining)}` : 'no-td',
       (td?.usedThisSession ?? []).join(','),
+      getTestDriveCooldownSignature(td?.cooldowns),
       cars.length,
     ].join('|');
 
@@ -1634,20 +1841,29 @@ export class GarageModal {
         const testBtn = document.createElement('button');
         testBtn.type = 'button';
         const isDrivingThis = Boolean(testDrive?.active && testDrive.carId === car.id);
-        const alreadyUsed = usedSet.has(car.id);
+        const cooldownMs = getTestDriveCooldownRemainingMs(
+          car.id,
+          testDrive?.cooldowns
+        );
+        const alreadyUsed = cooldownMs > 0 || usedSet.has(car.id);
 
         if (isDrivingThis) {
           testBtn.className = 'ds-car-test-btn active';
           testBtn.textContent = `${Math.ceil(testDrive?.timeRemaining ?? 0)}s`;
           testBtn.disabled = true;
+        } else if (cooldownMs > 0) {
+          testBtn.className = 'ds-car-test-btn used';
+          testBtn.textContent = formatTestDriveCooldown(cooldownMs);
+          testBtn.title = '60-minute cooldown per car after a test drive';
+          testBtn.disabled = true;
         } else if (alreadyUsed) {
           testBtn.className = 'ds-car-test-btn used';
-          testBtn.textContent = 'TESTED';
+          testBtn.textContent = 'Test again in 60m';
           testBtn.disabled = true;
         } else {
           testBtn.className = 'ds-car-test-btn';
           testBtn.textContent = 'TEST 60s';
-          testBtn.title = 'Free 60-second street test drive (1x per session)';
+          testBtn.title = 'Free 60-second street test drive (60m cooldown per car)';
           testBtn.addEventListener('click', (e) => {
             e.stopPropagation();
             testBtn.blur();
@@ -1970,6 +2186,10 @@ export class GarageModal {
     this.lastActiveMissionId = activeMissionId;
     if (save) this.lastSaveRef = save;
     if (dailyPostcard) this.lastDailyRef = dailyPostcard;
+
+    if (this.missionsLogOpen) {
+      this.renderMissionsLog();
+    }
 
     if (!this.missionsOpen) return;
 
@@ -2479,6 +2699,418 @@ export class GarageModal {
     this.recordsWrap.appendChild(missionCard);
   }
 
+  // ==================== ACTIVE MISSION SYNC FOR PAUSE ====================
+
+  public setActiveMissionState(active: boolean, title?: string): void {
+    this.activeMissionForPause = active;
+    this.activeMissionTitleForPause = title?.trim() || 'Active Job';
+    if (this.pauseMissionBox) {
+      this.pauseMissionBox.classList.toggle('ds-hidden', !active);
+      this.pauseMissionNameEl.textContent = this.activeMissionTitleForPause;
+      if (!active) {
+        this.pauseConfirmRow.classList.add('ds-hidden');
+        this.pauseMissionBtnsRow.classList.remove('ds-hidden');
+      }
+    }
+  }
+
+  // ==================== MISSIONS LOG MODAL (TITLE / PAUSE / GARAGE) ====================
+
+  private buildMissionsLogModal(): {
+    backdrop: HTMLDivElement;
+    countPill: HTMLSpanElement;
+    body: HTMLDivElement;
+  } {
+    const backdrop = document.createElement('div');
+    backdrop.className = 'ds-modal-backdrop ds-overlay-modal-backdrop ds-hidden';
+    backdrop.addEventListener('click', (e) => {
+      if (e.target === backdrop) {
+        this.closeMissionsLog();
+      }
+    });
+
+    const panel = document.createElement('div');
+    panel.className = 'ds-log-panel';
+
+    const header = document.createElement('div');
+    header.className = 'ds-modal-header';
+    const titleWrap = document.createElement('div');
+    titleWrap.className = 'ds-modal-title-wrap';
+    const title = document.createElement('h2');
+    title.className = 'ds-modal-title';
+    title.textContent = '📋 MISSIONS LOG';
+    const countPill = document.createElement('span');
+    countPill.className = 'ds-bank-pill';
+    countPill.textContent = '0/10';
+    titleWrap.append(title, countPill);
+
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'ds-modal-close';
+    closeBtn.textContent = 'BACK';
+    closeBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      closeBtn.blur();
+      this.closeMissionsLog();
+    });
+
+    header.append(titleWrap, closeBtn);
+
+    const body = document.createElement('div');
+    body.className = 'ds-log-body';
+
+    panel.append(header, body);
+    backdrop.appendChild(panel);
+    return { backdrop, countPill, body };
+  }
+
+  public openMissionsLog(): void {
+    this.missionsLogOpen = true;
+    this.closeGuide();
+    this.lastLogSig = '';
+    this.renderMissionsLog();
+    this.missionsLogBackdrop.classList.remove('ds-hidden');
+  }
+
+  public closeMissionsLog(): void {
+    this.missionsLogOpen = false;
+    this.missionsLogBackdrop.classList.add('ds-hidden');
+  }
+
+  public isMissionsLogOpen(): boolean {
+    return this.missionsLogOpen;
+  }
+
+  private renderMissionsLog(): void {
+    const missions = this.lastMissionsRef;
+    const save = this.lastSaveRef;
+    const recSig = save
+      ? `${JSON.stringify(save.missionRecords ?? {})}|${(save.completedMissions ?? []).join(',')}|${(save.claimedChapters ?? []).join(',')}`
+      : '';
+    const sig = `${this.lastActiveMissionId ?? ''}|${missions.map((m) => `${m.id}:${m.completed ? 1 : 0}`).join(',')}|${recSig}`;
+    if (sig === this.lastLogSig) return;
+    this.lastLogSig = sig;
+
+    const completedSet = new Set(save?.completedMissions ?? []);
+    const claimedSet = new Set(save?.claimedChapters ?? []);
+    const doneTotal = missions.reduce(
+      (a, m) => a + (m.completed || completedSet.has(m.id) ? 1 : 0),
+      0
+    );
+    const totalCount = missions.length || 10;
+    this.missionsLogCountPill.textContent = `${doneTotal}/${totalCount}`;
+
+    this.missionsLogBody.innerHTML = '';
+
+    // Overall progress summary bar
+    const summary = document.createElement('div');
+    summary.className = 'ds-log-summary';
+    const sumText = document.createElement('div');
+    sumText.className = 'ds-log-summary-text';
+    sumText.textContent =
+      doneTotal >= totalCount
+        ? `ALL ${totalCount} STAGE 1 JOBS CLEARED! CHASE ★ ACE MEDALS!`
+        : `STAGE 1 PROGRESS: ${doneTotal} / ${totalCount} MISSIONS COMPLETED`;
+    const sumTrack = document.createElement('div');
+    sumTrack.className = 'ds-daily-track';
+    const sumFill = document.createElement('div');
+    sumFill.className = 'ds-daily-fill';
+    sumFill.style.width = `${Math.min(100, Math.round((doneTotal / totalCount) * 100))}%`;
+    sumTrack.appendChild(sumFill);
+    summary.append(sumText, sumTrack);
+    this.missionsLogBody.appendChild(summary);
+
+    const byId = new Map(missions.map((m) => [m.id, m]));
+    const rendered = new Set<string>();
+
+    for (const ch of STORY_CHAPTERS) {
+      const chMissions = ch.missionIds
+        .map((id) => byId.get(id))
+        .filter((x): x is AvailableMissionItem => Boolean(x));
+
+      const chDone = ch.missionIds.filter((id) => {
+        const item = byId.get(id);
+        return Boolean(item?.completed || completedSet.has(id));
+      }).length;
+      const chCleared = claimedSet.has(ch.id) || chDone === ch.missionIds.length;
+
+      const block = document.createElement('div');
+      block.className = 'ds-log-chapter';
+
+      const chHead = document.createElement('div');
+      chHead.className = `ds-chapter-head${chCleared ? ' cleared' : ''}`;
+      const chLeft = document.createElement('div');
+      chLeft.className = 'ds-chapter-left';
+      const chTitle = document.createElement('div');
+      chTitle.className = 'ds-chapter-title';
+      chTitle.textContent = `CH. ${ch.roman} · ${ch.title}`;
+      const chSub = document.createElement('div');
+      chSub.className = 'ds-chapter-sub';
+      chSub.textContent = `${ch.fixer} · ${chDone}/${ch.missionIds.length} · ${ch.subtitle}`;
+      chLeft.append(chTitle, chSub);
+
+      const chBonus = document.createElement('span');
+      chBonus.className = `ds-chapter-bonus${chCleared ? ' claimed' : ''}`;
+      chBonus.textContent = chCleared ? '✓ CLEARED' : `+$${ch.reward.toLocaleString()}`;
+      chHead.append(chLeft, chBonus);
+      block.appendChild(chHead);
+
+      for (const m of chMissions) {
+        rendered.add(m.id);
+        const isDone = m.completed || completedSet.has(m.id);
+        const isActive = Boolean(this.lastActiveMissionId && this.lastActiveMissionId === m.id);
+        const rec = save?.missionRecords?.[m.id];
+        const diff = getMissionDifficulty(m.id);
+        const medal = rec?.medal && rec.medal !== 'none' ? MEDAL_DISPLAY[rec.medal] : null;
+        const medalCfg = getMissionMedalsConfig(m.id);
+
+        const row = document.createElement('div');
+        row.className = `ds-log-row${isDone ? ' done' : ''}${isActive ? ' active-job' : ''}`;
+
+        const statusIco = document.createElement('div');
+        statusIco.className = `ds-log-status${isDone ? ' done' : ''}`;
+        statusIco.textContent = isDone ? '✔' : '★';
+
+        const info = document.createElement('div');
+        info.className = 'ds-job-info';
+
+        const tags = document.createElement('div');
+        tags.className = 'ds-job-tags';
+        const typePill = document.createElement('span');
+        typePill.className = `ds-mission-type type-${m.type}`;
+        typePill.textContent = m.type.toUpperCase();
+        const diffStars = document.createElement('span');
+        diffStars.className = `ds-job-diff diff-${diff}`;
+        diffStars.textContent = '★'.repeat(diff);
+        tags.append(typePill, diffStars);
+        if (medal) {
+          const medPill = document.createElement('span');
+          medPill.className = `ds-medal-pill ${medal.cls}`;
+          medPill.textContent = medal.label;
+          tags.appendChild(medPill);
+        }
+
+        const nameEl = document.createElement('div');
+        nameEl.className = 'ds-job-name';
+        nameEl.textContent = m.title;
+
+        const metaEl = document.createElement('div');
+        metaEl.className = 'ds-log-meta';
+        if (isDone) {
+          const parts = [`📍 ${m.district}`];
+          if (rec?.bestTimeSec != null) parts.push(`Best ${rec.bestTimeSec.toFixed(1)}s`);
+          if (rec?.bestScore != null) parts.push(`Score ${rec.bestScore}`);
+          parts.push(medal?.label === '★ ACE' ? 'Max Medal!' : `Ace ≤${medalCfg.ace}s`);
+          metaEl.textContent = parts.join(' · ');
+        } else {
+          metaEl.textContent = `📍 ${m.district} · Open — drive to ★ or tap START · Gold ≤${medalCfg.gold}s`;
+        }
+
+        info.append(tags, nameEl, metaEl);
+
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `ds-job-btn${isActive ? ' cancel' : ''}`;
+        btn.textContent = isActive ? 'ACTIVE' : isDone ? 'REPLAY' : 'START';
+        btn.disabled = isActive;
+        if (!isActive) {
+          btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            btn.blur();
+            this.closeMissionsLog();
+            this.setPaused(false);
+            this.closeGarage();
+            this.closeMissionsDrawer();
+            this.callbacks.onStartMission(m.id);
+          });
+        }
+
+        row.append(statusIco, info, btn);
+        block.appendChild(row);
+      }
+
+      if (chMissions.length === 0) {
+        const placeholder = document.createElement('div');
+        placeholder.className = 'ds-log-meta';
+        placeholder.textContent = `Chapter ${ch.roman} · ${ch.missionIds.length} jobs available in free roam.`;
+        block.appendChild(placeholder);
+      }
+
+      this.missionsLogBody.appendChild(block);
+    }
+
+    // Any extra missions not mapped to chapters
+    for (const m of missions) {
+      if (rendered.has(m.id)) continue;
+      const isDone = m.completed || completedSet.has(m.id);
+      const row = document.createElement('div');
+      row.className = `ds-log-row${isDone ? ' done' : ''}`;
+      const info = document.createElement('div');
+      info.className = 'ds-job-info';
+      const nameEl = document.createElement('div');
+      nameEl.className = 'ds-job-name';
+      nameEl.textContent = m.title;
+      const metaEl = document.createElement('div');
+      metaEl.className = 'ds-log-meta';
+      metaEl.textContent = `📍 ${m.district} · $${Math.floor(m.reward).toLocaleString()}`;
+      info.append(nameEl, metaEl);
+      row.appendChild(info);
+      this.missionsLogBody.appendChild(row);
+    }
+  }
+
+  // ==================== RULES & MECHANICS GUIDE MODAL ====================
+
+  private buildGuideModal(): {
+    backdrop: HTMLDivElement;
+    searchInput: HTMLInputElement;
+    list: HTMLDivElement;
+  } {
+    const backdrop = document.createElement('div');
+    backdrop.className = 'ds-modal-backdrop ds-overlay-modal-backdrop ds-hidden';
+    backdrop.addEventListener('click', (e) => {
+      if (e.target === backdrop) {
+        this.closeGuide();
+      }
+    });
+
+    const panel = document.createElement('div');
+    panel.className = 'ds-guide-panel';
+
+    const header = document.createElement('div');
+    header.className = 'ds-modal-header';
+    const titleWrap = document.createElement('div');
+    titleWrap.className = 'ds-modal-title-wrap';
+    const title = document.createElement('h2');
+    title.className = 'ds-modal-title';
+    title.textContent = '📖 RULES & GUIDE';
+    titleWrap.append(title);
+
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'ds-modal-close';
+    closeBtn.textContent = 'BACK';
+    closeBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      closeBtn.blur();
+      this.closeGuide();
+    });
+    header.append(titleWrap, closeBtn);
+
+    const controls = document.createElement('div');
+    controls.className = 'ds-guide-controls';
+
+    const searchInput = document.createElement('input');
+    searchInput.type = 'search';
+    searchInput.className = 'ds-guide-search';
+    searchInput.placeholder = 'Search controls, drifting, polizia, medals...';
+    searchInput.setAttribute('aria-label', 'Search Rules and Mechanics Guide');
+    searchInput.addEventListener('input', () => {
+      this.renderGuideCards();
+    });
+
+    const tabsRow = document.createElement('div');
+    tabsRow.className = 'ds-guide-tabs';
+    this.guideTabBtns.length = 0;
+    for (const tab of GUIDE_TABS) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `ds-guide-tab${tab.id === this.guideCategory ? ' active' : ''}`;
+      btn.textContent = tab.label;
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        btn.blur();
+        this.guideCategory = tab.id;
+        for (const item of this.guideTabBtns) {
+          item.btn.classList.toggle('active', item.id === tab.id);
+        }
+        this.renderGuideCards();
+      });
+      this.guideTabBtns.push({ btn, id: tab.id });
+      tabsRow.appendChild(btn);
+    }
+
+    controls.append(searchInput, tabsRow);
+
+    const list = document.createElement('div');
+    list.className = 'ds-guide-list';
+
+    panel.append(header, controls, list);
+    backdrop.appendChild(panel);
+    return { backdrop, searchInput, list };
+  }
+
+  public openGuide(initialCategory: 'all' | GuideCategoryId = 'all'): void {
+    this.guideOpen = true;
+    this.closeMissionsLog();
+    this.guideCategory = initialCategory;
+    for (const item of this.guideTabBtns) {
+      item.btn.classList.toggle('active', item.id === initialCategory);
+    }
+    this.renderGuideCards();
+    this.guideBackdrop.classList.remove('ds-hidden');
+  }
+
+  public closeGuide(): void {
+    this.guideOpen = false;
+    this.guideBackdrop.classList.add('ds-hidden');
+  }
+
+  public isGuideOpen(): boolean {
+    return this.guideOpen;
+  }
+
+  private renderGuideCards(): void {
+    const query = this.guideSearchInput.value.trim().toLowerCase();
+    this.guideList.innerHTML = '';
+
+    const filtered = GUIDE_CARDS.filter((card) => {
+      if (this.guideCategory !== 'all' && card.category !== this.guideCategory) {
+        return false;
+      }
+      if (!query) return true;
+      const haystack = `${card.title} ${card.badge ?? ''} ${card.keywords} ${card.bullets.join(' ')}`.toLowerCase();
+      return haystack.includes(query);
+    });
+
+    if (filtered.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'ds-guide-empty';
+      empty.textContent = `No guide entries match "${this.guideSearchInput.value.trim()}".`;
+      this.guideList.appendChild(empty);
+      return;
+    }
+
+    for (const card of filtered) {
+      const el = document.createElement('div');
+      el.className = 'ds-guide-card';
+
+      const head = document.createElement('div');
+      head.className = 'ds-guide-card-head';
+      const title = document.createElement('div');
+      title.className = 'ds-guide-card-title';
+      title.textContent = card.title;
+      head.appendChild(title);
+      if (card.badge) {
+        const b = document.createElement('span');
+        b.className = 'ds-guide-badge';
+        b.textContent = card.badge;
+        head.appendChild(b);
+      }
+
+      const ul = document.createElement('ul');
+      ul.className = 'ds-guide-bullets';
+      for (const line of card.bullets) {
+        const li = document.createElement('li');
+        li.textContent = line;
+        ul.appendChild(li);
+      }
+
+      el.append(head, ul);
+      this.guideList.appendChild(el);
+    }
+  }
+
   // ==================== SETTINGS / PAUSE MODAL ====================
 
   public setPaused(paused: boolean): void {
@@ -2486,8 +3118,14 @@ export class GarageModal {
     if (paused) {
       this.closeMissionsDrawer();
       this.syncSettingsUI();
+      this.pauseConfirmRow.classList.add('ds-hidden');
+      this.pauseMissionBtnsRow.classList.remove('ds-hidden');
+      this.pauseMissionBox.classList.toggle('ds-hidden', !this.activeMissionForPause);
+      this.pauseMissionNameEl.textContent = this.activeMissionTitleForPause;
       this.pauseBackdrop.classList.remove('ds-hidden');
     } else {
+      this.pauseConfirmRow.classList.add('ds-hidden');
+      this.pauseMissionBtnsRow.classList.remove('ds-hidden');
       this.pauseBackdrop.classList.add('ds-hidden');
     }
   }
@@ -2504,6 +3142,8 @@ export class GarageModal {
     this.garageBackdrop.remove();
     this.missionsDrawer.remove();
     this.pauseBackdrop.remove();
+    this.missionsLogBackdrop.remove();
+    this.guideBackdrop.remove();
     this.outcomeBackdrop.remove();
   }
 }

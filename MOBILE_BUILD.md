@@ -2,14 +2,14 @@
 
 Drift Syndicate ships as a single codebase targeting **Web**, **iOS**, and **Android** (including **foldables, dual-screen devices, and punch-hole Android flagships**) using **Capacitor 8**.
 
-- **App Name:** `Drift Syndicate`
+- **App Name:** `Drift Syndicate: Solar Riviera`
 - **App ID (Bundle ID / Application ID):** `com.driftsyndicate.game`
 - **Web Assets Directory:** `dist/`
 - **Native Plugins:**
   - `@capacitor/haptics` — iOS Taptic Engine & Android vibration feedback
   - `@capacitor/status-bar` — dark style & full-screen status bar hiding
   - `@capacitor/app` — foreground/background lifecycle pause, audio suspend, and Android hardware back-button handling
-- **Web Safety:** `src/native/CapacitorBridge.ts` guards all native calls with `isNativeApp()`, falling back cleanly on web browsers (`navigator.vibrate` for haptics, no-op for native shell hooks) so browser builds run with zero errors.
+- **Web Safety & Adaptive Performance:** `src/native/CapacitorBridge.ts` guards all native calls with `isNativeApp()`, falling back cleanly on web browsers (`navigator.vibrate` for haptics, no-op for native shell hooks). `src/native/PerformanceTier.ts` auto-detects device GPU/RAM/viewport tier and dynamically scales rendering budgets to hold 60fps across iPhone, mid-range Android, and foldables.
 
 ---
 
@@ -126,7 +126,22 @@ Drift Syndicate's native Android configuration and `CapacitorBridge` are tuned f
 
 ---
 
-## 6. App Icons & Splash Screens
+## 6. Adaptive Quality Tiers & 60fps Mobile Performance Budgets
+
+`src/native/PerformanceTier.ts` exposes `Auto / Low / Medium / High` graphics quality tiers calibrated for locked **60fps (`≤ 16.67ms` frame time)** across iOS, mid-range Android, and foldables:
+
+| Tier | Auto-Selected Devices | Max DPR | Shadows | Rim Light | Anisotropy | Traffic / Petals / Smoke | Budget Ceilings (Calls / Tris / Tex) |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| **Low** | Budget Android (≤3 GB RAM, Adreno 5xx, Mali-G52/G57, software fallback) or auto-downgraded | `1.0×` | Off (`0`) | Off (`0.0`) | `1×` | `8` / `0` / `64` | `≤ 95` / `≤ 65k` / `≤ 24` |
+| **Medium** | Mid-range Android (Galaxy A54, Pixel 6a–8a, Adreno 6xx, Mali-G68/G78), older iPhones (A12–A13), Foldables (`768×720`, `820×720`) | `1.5×` | `1024²` (car/buildings only, `propCastShadow: false`) | Balanced (`0.35`) | `2×` | `12` / `45` / `112` | `≤ 145` / `≤ 120k` / `≤ 36` |
+| **High** | Modern iPhones (A14+ / 6+ cores), Flagship Android (Adreno 730+/8xx, Immortalis-G715+, Xclipse 930+), Desktop GPUs | `2.0×` | `2048²` (full shadows) | Full (`0.55`) | `4×` | `16` / `90` / `160` | `≤ 220` / `≤ 220k` / `≤ 48` |
+
+- **Dynamic Auto-Scaling (`AdaptiveQualityController`)**: When Quality is set to **`Auto`**, a zero-allocation 120-frame rolling monitor ignores background/pause spikes (`>250ms`), waits for a 90-frame warmup, steps down one tier automatically if sustained FPS drops below ~48fps (`avg > 21ms` or `p95 > 28ms`), and can recover upward once after 6 seconds of sustained `≥ 58fps`.
+- **Manual Override**: Choosing **Low**, **Medium**, or **High** in Settings pins the tier without automatic overrides.
+
+---
+
+## 7. App Icons & Splash Screens
 
 - **iOS Home Screen / PWA Icon:** A `180×180` full-bleed PNG is provided at `public/apple-touch-icon.png` alongside the scalable vector `public/icon.svg` so iOS Safari "Add to Home Screen" renders cleanly without black corners.
 - **Native Store Assets:** Capacitor's default placeholder icons and splash assets are currently included in `ios/App/App/Assets.xcassets/` and `android/app/src/main/res/`. Before public store submission, replace them with production artwork (1024×1024 icon + 2732×2732 splash) or generate all sizes automatically with `@capacitor/assets`:

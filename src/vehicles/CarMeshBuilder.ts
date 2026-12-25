@@ -1356,6 +1356,463 @@ function buildHatchStyle(
   };
 }
 
+function buildMiniScStyle(
+  ctx: BuildContext,
+  root: THREE.Group,
+  body: THREE.Group,
+  paintMat: THREE.MeshStandardMaterial,
+  accentMat: THREE.MeshStandardMaterial
+): BodyBuildResult {
+  // Mini Sovrano S/C: Bespoke Supercharged 60s Italian Job Mini Cooper S!
+  // Compact 60s rounded proportions, wide gold-dish Minilite wheels, contrast Racing Cream roof,
+  // vintage GP door roundels, quad chrome Monte Carlo fog lamps, gold bullion in the hatch,
+  // and an unmistakable EXPOSED CHROME & GOLD ROOTS SUPERCHARGER BLOWER with triple red butterflies!
+  const darkTrimMat = createTrimMat(ctx, 0x2d231d, 0.54, 0.16);
+  const interiorDarkMat = createTrimMat(ctx, 0x211914, 0.82, 0.05);
+  const chromeMat = createChromeMat(ctx);
+  const goldMat = createGoldMat(ctx);
+  const goldGlintMat = createBasicMat(ctx, { color: 0xffe478 });
+  const roundelMat = createPaintMat(ctx, 0xf7eedc, 0.36, 0.08);
+  const glassMat = createGlassMat(ctx, 0x1d2b3d);
+  const rearGlassMat = new THREE.MeshStandardMaterial({
+    color: 0x1d2b3d,
+    roughness: 0.14,
+    metalness: 0.28,
+    transparent: true,
+    opacity: 0.44,
+    depthWrite: false,
+  });
+  ctx.disposableMats.push(rearGlassMat);
+
+  const intakeRedMat = createBasicMat(ctx, { color: 0xd94432 });
+  const fogMat = createBasicMat(ctx, { color: 0xfff3b8 });
+  const headlightMat = createBasicMat(ctx, { color: 0xfff9e0 });
+  const amberMat = createBasicMat(ctx, { color: 0xf59f24 });
+  const tailMat = createBasicMat(ctx, { color: 0xd4322a });
+  const brakeHaloMat = createBasicMat(ctx, {
+    color: 0xff3b2f,
+    transparent: true,
+    opacity: 0.5,
+    depthWrite: false,
+  });
+
+  const contactShadow = addContactShadow(ctx, root, 2.44, 4.42);
+
+  // Ultra-nimble wheel-at-every-corner 60s Mini race stance w/ wide gold-dish Minilite alloys!
+  const wheelRig = addWheelSet(ctx, root, {
+    frontZ: 1.38,
+    rearZ: -1.32,
+    trackHalf: 1.1,
+    radius: 0.4,
+    width: 0.38,
+    rearWidth: 0.43,
+    rimColor: 0xf0be42,
+    spokeColor: 0x3b3026,
+  });
+
+  // Compact rounded 60s Mini body profile
+  const hullGeo = createSideProfileGeo(
+    [
+      [-2.02, 0.32],
+      [-2.1, 0.88],
+      [-1.82, 0.99],
+      [1.04, 0.99],
+      [1.82, 0.89],
+      [2.1, 0.66],
+      [2.08, 0.28],
+      [-1.96, 0.28],
+    ],
+    2.04
+  );
+  addPart(ctx, body, hullGeo, paintMat);
+
+  // Rounded bonnet crown + twin Racing Cream bonnet stripes framing the exposed blower!
+  addPart(ctx, body, new THREE.BoxGeometry(1.8, 0.14, 1.06), paintMat, {
+    x: 0,
+    y: 0.95,
+    z: 1.34,
+    rx: 0.14,
+  });
+  for (const sx of [-0.52, 0.52]) {
+    addPart(ctx, body, new THREE.BoxGeometry(0.18, 0.032, 1.04), accentMat, {
+      x: sx,
+      y: 1.03,
+      z: 1.36,
+      rx: 0.14,
+      castShadow: false,
+    });
+  }
+
+  // -------------------------------------------------------------------------
+  // SIGNATURE EXPOSED CHROME & RIVIERA-GOLD ROOTS SUPERCHARGER BLOWER!
+  // -------------------------------------------------------------------------
+  // Dark machined hood cutout surround
+  addPart(ctx, body, new THREE.BoxGeometry(0.78, 0.08, 0.82), darkTrimMat, {
+    x: 0,
+    y: 1.04,
+    z: 1.34,
+    rx: 0.12,
+  });
+  // Ribbed polished chrome Roots supercharger casing
+  addPart(ctx, body, new THREE.BoxGeometry(0.62, 0.24, 0.68), chromeMat, {
+    x: 0,
+    y: 1.18,
+    z: 1.34,
+    rx: 0.06,
+  });
+  for (const rz of [1.12, 1.34, 1.56]) {
+    addPart(ctx, body, new THREE.BoxGeometry(0.66, 0.26, 0.05), goldMat, {
+      x: 0,
+      y: 1.18,
+      z: rz,
+      rx: 0.06,
+      castShadow: false,
+    });
+  }
+  // Front brass/gold blower drive pulley & dark serpentine drive belt
+  const pulleyGeo = new THREE.CylinderGeometry(0.12, 0.12, 0.08, 14);
+  pulleyGeo.rotateX(Math.PI / 2);
+  addPart(ctx, body, pulleyGeo, goldMat, {
+    x: 0,
+    y: 1.18,
+    z: 1.72,
+    castShadow: false,
+  });
+  addPart(ctx, body, new THREE.BoxGeometry(0.2, 0.26, 0.06), darkTrimMat, {
+    x: 0,
+    y: 1.06,
+    z: 1.72,
+    castShadow: false,
+  });
+  // Gleaming chrome bugcatcher intake scoop on top of blower!
+  addPart(ctx, body, new THREE.BoxGeometry(0.68, 0.18, 0.78), chromeMat, {
+    x: 0,
+    y: 1.38,
+    z: 1.38,
+    rx: 0.04,
+  });
+  // Triple iconic terracotta-red butterfly intake valves staring forward!
+  for (const bx of [-0.19, 0, 0.19]) {
+    const valveGeo = new THREE.CylinderGeometry(0.072, 0.072, 0.06, 10);
+    valveGeo.rotateX(Math.PI / 2);
+    addPart(ctx, body, valveGeo, intakeRedMat, {
+      x: bx,
+      y: 1.38,
+      z: 1.78,
+      castShadow: false,
+    });
+  }
+
+  // Upright 60s Mini greenhouse + rear gold bullion stash bay
+  const frontCabGeo = createSideProfileGeo(
+    [
+      [-0.74, 0.97],
+      [-0.74, 1.62],
+      [0.36, 1.63],
+      [0.94, 0.99],
+    ],
+    1.8
+  );
+  addPart(ctx, body, frontCabGeo, glassMat);
+
+  for (const side of [-1, 1]) {
+    addPart(ctx, body, new THREE.BoxGeometry(0.14, 0.64, 1.14), paintMat, {
+      x: side * 0.84,
+      y: 1.29,
+      z: -1.26,
+    });
+    addPart(ctx, body, new THREE.BoxGeometry(0.06, 0.44, 0.72), glassMat, {
+      x: side * 0.9,
+      y: 1.31,
+      z: -1.18,
+    });
+  }
+
+  // Dark recessed trunk bay + stacked 24k Gold Bullion Bars glinting behind rear glass!
+  addPart(ctx, body, new THREE.BoxGeometry(1.56, 0.1, 1.14), interiorDarkMat, {
+    x: 0,
+    y: 0.97,
+    z: -1.28,
+  });
+  const ingotOffsets: Array<{ x: number; y: number; z: number; ry?: number }> = [
+    { x: -0.42, y: 1.08, z: -1.26 },
+    { x: -0.14, y: 1.08, z: -1.24 },
+    { x: 0.14, y: 1.08, z: -1.26 },
+    { x: 0.42, y: 1.08, z: -1.24 },
+    { x: -0.28, y: 1.2, z: -1.28, ry: 0.05 },
+    { x: 0.0, y: 1.2, z: -1.26 },
+    { x: 0.28, y: 1.2, z: -1.28, ry: -0.05 },
+    { x: -0.15, y: 1.32, z: -1.28, ry: 0.04 },
+    { x: 0.15, y: 1.32, z: -1.28, ry: -0.04 },
+  ];
+  for (const ig of ingotOffsets) {
+    addPart(ctx, body, new THREE.BoxGeometry(0.24, 0.11, 0.52), goldMat, {
+      x: ig.x,
+      y: ig.y,
+      z: ig.z,
+      ry: ig.ry ?? 0,
+      castShadow: false,
+    });
+    addPart(ctx, body, new THREE.BoxGeometry(0.18, 0.02, 0.42), goldGlintMat, {
+      x: ig.x,
+      y: ig.y + 0.06,
+      z: ig.z,
+      ry: ig.ry ?? 0,
+      castShadow: false,
+    });
+  }
+
+  addPart(ctx, body, new THREE.BoxGeometry(1.56, 0.56, 0.05), rearGlassMat, {
+    x: 0,
+    y: 1.32,
+    z: -1.78,
+    rx: 0.26,
+    castShadow: false,
+  });
+
+  // Signature contrast Racing Cream Mini roof + chrome drip-rail + gold roof stripe accent
+  addPart(ctx, body, new THREE.BoxGeometry(1.88, 0.12, 2.22), accentMat, {
+    x: 0,
+    y: 1.67,
+    z: -0.68,
+  });
+  addPart(ctx, body, new THREE.BoxGeometry(1.74, 0.06, 2.04), accentMat, {
+    x: 0,
+    y: 1.74,
+    z: -0.68,
+  });
+  addPart(ctx, body, new THREE.BoxGeometry(1.94, 0.04, 2.28), chromeMat, {
+    x: 0,
+    y: 1.61,
+    z: -0.68,
+    castShadow: false,
+  });
+
+  // Wide bolted rally wheel-arch flares, vintage 60s Grand Prix white door roundels & chrome hardware
+  for (const side of [-1, 1]) {
+    addPart(ctx, body, new THREE.BoxGeometry(0.28, 0.46, 0.98), darkTrimMat, {
+      x: side * 1.08,
+      y: 0.55,
+      z: 1.38,
+    });
+    addPart(ctx, body, new THREE.BoxGeometry(0.3, 0.46, 1.0), darkTrimMat, {
+      x: side * 1.09,
+      y: 0.55,
+      z: -1.32,
+    });
+    // Classic 60s cream racing number roundel on each door!
+    const roundelGeo = new THREE.CylinderGeometry(0.27, 0.27, 0.04, 16);
+    roundelGeo.rotateZ(Math.PI / 2);
+    addPart(ctx, body, roundelGeo, roundelMat, {
+      x: side * 1.03,
+      y: 0.64,
+      z: -0.02,
+      castShadow: false,
+    });
+    // Subtle gold trim ring along lower sill
+    addPart(ctx, body, new THREE.BoxGeometry(0.06, 0.06, 1.74), goldMat, {
+      x: side * 1.04,
+      y: 0.3,
+      z: 0.03,
+      castShadow: false,
+    });
+    addPart(ctx, body, new THREE.BoxGeometry(0.06, 0.06, 0.2), chromeMat, {
+      x: side * 1.04,
+      y: 0.85,
+      z: -0.22,
+      castShadow: false,
+    });
+    addPart(ctx, body, new THREE.SphereGeometry(0.085, 10, 8), chromeMat, {
+      x: side * 1.05,
+      y: 1.06,
+      z: 0.56,
+    });
+  }
+  // Vintage chrome Monza racing fuel cap on rear quarter
+  const capGeo = new THREE.CylinderGeometry(0.075, 0.075, 0.05, 12);
+  capGeo.rotateZ(Math.PI / 2);
+  addPart(ctx, body, capGeo, chromeMat, {
+    x: 1.03,
+    y: 0.82,
+    z: -1.56,
+    castShadow: false,
+  });
+
+  // Classic chrome-slatted oval Mini grille + Quad Chrome Rally Fog Lamps!
+  addPart(ctx, body, new THREE.BoxGeometry(1.24, 0.34, 0.1), darkTrimMat, {
+    x: 0,
+    y: 0.56,
+    z: 2.1,
+  });
+  for (const gy of [0.46, 0.56, 0.66]) {
+    addPart(ctx, body, new THREE.BoxGeometry(1.26, 0.038, 0.12), chromeMat, {
+      x: 0,
+      y: gy,
+      z: 2.11,
+      castShadow: false,
+    });
+  }
+  addPart(ctx, body, new THREE.BoxGeometry(1.38, 0.07, 0.14), chromeMat, {
+    x: 0,
+    y: 0.56,
+    z: 2.17,
+  });
+  for (const fx of [-0.46, -0.16, 0.16, 0.46]) {
+    const shellGeo = new THREE.CylinderGeometry(0.135, 0.11, 0.14, 14);
+    shellGeo.rotateX(Math.PI / 2);
+    addPart(ctx, body, shellGeo, chromeMat, {
+      x: fx,
+      y: 0.66,
+      z: 2.2,
+    });
+    const lensGeo = new THREE.CylinderGeometry(0.115, 0.115, 0.05, 14);
+    lensGeo.rotateX(Math.PI / 2);
+    addPart(ctx, body, lensGeo, fogMat, {
+      x: fx,
+      y: 0.66,
+      z: 2.27,
+      castShadow: false,
+    });
+  }
+
+  // Round chrome-bezeled headlamps + amber indicators
+  for (const side of [-1, 1]) {
+    const podGeo = new THREE.CylinderGeometry(0.21, 0.21, 0.18, 16);
+    podGeo.rotateX(Math.PI / 2);
+    addPart(ctx, body, podGeo, chromeMat, {
+      x: side * 0.78,
+      y: 0.78,
+      z: 2.04,
+    });
+    const lensGeo = new THREE.CylinderGeometry(0.165, 0.165, 0.06, 16);
+    lensGeo.rotateX(Math.PI / 2);
+    addPart(ctx, body, lensGeo, headlightMat, {
+      x: side * 0.78,
+      y: 0.78,
+      z: 2.14,
+      castShadow: false,
+    });
+    const indGeo = new THREE.CylinderGeometry(0.065, 0.065, 0.08, 10);
+    indGeo.rotateX(Math.PI / 2);
+    addPart(ctx, body, indGeo, amberMat, {
+      x: side * 0.78,
+      y: 0.54,
+      z: 2.11,
+      castShadow: false,
+    });
+  }
+
+  // Chrome front & rear bumpers with vertical overriders
+  addPart(ctx, body, new THREE.BoxGeometry(2.16, 0.12, 0.16), chromeMat, {
+    x: 0,
+    y: 0.36,
+    z: 2.16,
+  });
+  addPart(ctx, body, new THREE.BoxGeometry(2.16, 0.12, 0.16), chromeMat, {
+    x: 0,
+    y: 0.36,
+    z: -2.12,
+  });
+  for (const ox of [-0.56, 0.56]) {
+    addPart(ctx, body, new THREE.BoxGeometry(0.09, 0.26, 0.16), chromeMat, {
+      x: ox,
+      y: 0.4,
+      z: 2.2,
+    });
+    addPart(ctx, body, new THREE.BoxGeometry(0.09, 0.26, 0.16), chromeMat, {
+      x: ox,
+      y: 0.4,
+      z: -2.16,
+    });
+  }
+
+  // Stock spoiler: sporty twin-strut vintage roof-edge rally wing w/ gold endplates!
+  const stockSpoilerGroup = new THREE.Group();
+  body.add(stockSpoilerGroup);
+  addPart(ctx, stockSpoilerGroup, new THREE.BoxGeometry(1.86, 0.08, 0.34), accentMat, {
+    x: 0,
+    y: 1.82,
+    z: -1.86,
+    rx: -0.18,
+  });
+  for (const side of [-1, 1]) {
+    addPart(ctx, stockSpoilerGroup, new THREE.BoxGeometry(0.07, 0.22, 0.36), goldMat, {
+      x: side * 0.92,
+      y: 1.76,
+      z: -1.86,
+    });
+  }
+
+  // Upright Mini rear lamps + chrome boot handle
+  addPart(ctx, body, new THREE.BoxGeometry(0.38, 0.07, 0.08), chromeMat, {
+    x: 0,
+    y: 0.68,
+    z: -2.11,
+    castShadow: false,
+  });
+  for (const side of [-1, 1]) {
+    addPart(ctx, body, new THREE.BoxGeometry(0.24, 0.38, 0.1), chromeMat, {
+      x: side * 0.86,
+      y: 0.72,
+      z: -2.08,
+      castShadow: false,
+    });
+    addPart(ctx, body, new THREE.BoxGeometry(0.19, 0.32, 0.08), tailMat, {
+      x: side * 0.86,
+      y: 0.72,
+      z: -2.12,
+      castShadow: false,
+    });
+  }
+
+  const brakeHaloMeshes: THREE.Mesh[] = [];
+  for (const side of [-1, 1]) {
+    const haloGeo = new THREE.PlaneGeometry(0.5, 0.54);
+    ctx.disposableGeos.push(haloGeo);
+    const halo = new THREE.Mesh(haloGeo, brakeHaloMat);
+    halo.position.set(side * 0.86, 0.72, -2.2);
+    halo.rotation.y = Math.PI;
+    halo.visible = false;
+    body.add(halo);
+    brakeHaloMeshes.push(halo);
+  }
+
+  // Twin center-exit chrome Mini Cooper S exhausts w/ supercharged golden-orange nitro flames!
+  for (const px of [-0.15, 0.15]) {
+    const pipeGeo = new THREE.CylinderGeometry(0.09, 0.09, 0.36, 12);
+    pipeGeo.rotateX(Math.PI / 2);
+    addPart(ctx, body, pipeGeo, chromeMat, {
+      x: px,
+      y: 0.26,
+      z: -2.18,
+    });
+  }
+
+  const flameRig = addExhaustFlames(
+    ctx,
+    body,
+    [
+      { x: -0.15, y: 0.26, z: -2.32 },
+      { x: 0.15, y: 0.26, z: -2.32 },
+    ],
+    0xf5a623
+  );
+
+  return {
+    wheelRig,
+    flameRig,
+    taillightMats: [tailMat],
+    brakeHaloMeshes,
+    contactShadow,
+    stockSpoilerGroup,
+    spoilerMount: { y: 1.68, z: -1.78, width: 1.9 },
+    shadowWidth: 2.44,
+    shadowLength: 4.42,
+    frontLampZ: 2.2,
+    lampSpacingX: 0.76,
+  };
+}
+
 function buildMuscleStyle(
   ctx: BuildContext,
   root: THREE.Group,
@@ -3077,6 +3534,7 @@ export function buildPlayerCar(
   > = {
     jdm: buildJdmStyle,
     hatch: buildHatchStyle,
+    mini_sc: buildMiniScStyle,
     muscle: buildMuscleStyle,
     tuner: buildTunerStyle,
     super: buildSuperStyle,

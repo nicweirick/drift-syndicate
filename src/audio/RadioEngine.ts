@@ -550,6 +550,10 @@ export class RadioEngine {
     this.scheduleLoop();
   }
 
+  public pausePlayback(): void {
+    this.stopPlayback();
+  }
+
   public getRadioState(): RadioState {
     const meta = getStationMeta(this.currentStationId);
     return {

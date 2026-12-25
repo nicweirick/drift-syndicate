@@ -35,7 +35,7 @@ import {
 } from './PropsAndPeds';
 import { SkyRingCheckResult, SkyRingsManager } from './SkyRings';
 import { TrafficSystem } from './TrafficSystem';
-import { WorldBuilder } from './WorldBuilder';
+import { WorldBuilder, WorldQualityTier } from './WorldBuilder';
 
 export class WorldSystem {
   public readonly mapData: WorldMapData;
@@ -50,6 +50,7 @@ export class WorldSystem {
     waterZones: MinimapWater[];
   };
   private readonly minimapRamps: Array<{ x: number; z: number }>;
+  private qualityTier: WorldQualityTier = 'high';
 
   constructor(scene: THREE.Scene) {
     this.mapData = buildWorldMapData();
@@ -60,6 +61,28 @@ export class WorldSystem {
     this.skyRings = new SkyRingsManager(scene, this.mapData.jumpRamps);
     this.minimapStatic = buildMinimapStaticData(this.mapData);
     this.minimapRamps = this.mapData.jumpRamps.map((r) => ({ x: r.x, z: r.z }));
+  }
+
+  public getQualityTier(): WorldQualityTier {
+    return this.qualityTier;
+  }
+
+  public setQualityTier(tier: WorldQualityTier): void {
+    this.qualityTier = tier;
+    this.builder.setQualityTier(tier);
+    if (tier === 'low') {
+      this.traffic.setActiveCount(8);
+      this.traffic.setShadowsEnabled(false);
+      this.propsAndPeds.setShadowsEnabled(false);
+    } else if (tier === 'medium') {
+      this.traffic.setActiveCount(12);
+      this.traffic.setShadowsEnabled(false);
+      this.propsAndPeds.setShadowsEnabled(false);
+    } else {
+      this.traffic.setActiveCount(16);
+      this.traffic.setShadowsEnabled(true);
+      this.propsAndPeds.setShadowsEnabled(true);
+    }
   }
 
   public getColliders(): BoxCollider[] {
@@ -171,7 +194,12 @@ export class WorldSystem {
 }
 
 export {
+  AMALFI_PIAZZA,
+  ARNO_RIVER,
+  COLOSSEUM_PIAZZA,
+  COMO_PIAZZA,
   DOCKS_DRIFT_DONUT,
+  FLORENCE_PIAZZA,
   HERO_ROUNDABOUT,
   JUMP_RAMPS,
   LANDMARK_SPOTS,
@@ -197,4 +225,5 @@ export { SkyRingsManager } from './SkyRings';
 export type { SkyRingCheckResult } from './SkyRings';
 export { TrafficSystem } from './TrafficSystem';
 export { WorldBuilder } from './WorldBuilder';
+export type { WorldQualityTier } from './WorldBuilder';
 export * from './ToonMaterials';

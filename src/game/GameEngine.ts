@@ -66,6 +66,10 @@ import {
   PoliceCarHandle,
   buildPlayerCar,
   buildPoliceCar,
+  clearTestDriveCooldown,
+  isTestDriveOnCooldown,
+  loadTestDriveCooldowns,
+  recordTestDriveCooldown,
 } from '../vehicles';
 import {
   CollectiblesManager,
@@ -87,6 +91,11 @@ import {
   isNativeApp,
   triggerHaptic as nativeTriggerHaptic,
 } from '../native/CapacitorBridge';
+import {
+  AdaptiveQualityController,
+  applyQualityBudgetToRenderer,
+  loadQualitySetting,
+} from '../native/PerformanceTier';
 
 const MAX_DT = 0.05;
 const MAX_POPUPS = 24;
@@ -109,6 +118,7 @@ interface DriftDebugApi {
     cameraMode: CameraMode;
     darkness: number;
     timePhase: string;
+    storyTimeMode: boolean;
     settings: GameSettings;
     fps: number;
     cash: number;
@@ -161,6 +171,8 @@ interface DriftDebugApi {
   };
   startGame: () => void;
   startMission: (id: string) => boolean;
+  restartMission: () => boolean;
+  quitToMap: () => void;
   getMissions: () => Array<{ id: string; title: string; type: string; reward: number }>;
   getRamps: () => JumpRamp[];
   setTouchControlsVisible: (visible: boolean) => void;
@@ -170,6 +182,7 @@ interface DriftDebugApi {
   updateSettings: (partial: Partial<GameSettings>) => GameSettings;
   setCameraMode: (mode: CameraMode) => void;
   setTimeOfDay: (mode: TimeOfDay) => void;
+  setStoryTimeMode: (enabled: boolean) => void;
   setDriftStyle: (style: DriftStyle) => void;
   grantCash: (amount: number) => number;
   clearHeat: () => void;
@@ -284,6 +297,29 @@ export class GameEngine {
   private suppressNextFailBanner = false;
   private lastDarkness = 0;
   private lastTimePhase = 'DAY';
+  private storyTimeMode = true;
+  private readonly nightSkyGroup = new THREE.Group();
+  private readonly starMat = new THREE.PointsMaterial({
+    color: 0xfff8e7,
+    size: 2.4,
+    sizeAttenuation: false,
+    transparent: true,
+    opacity: 0,
+    depthWrite: false,
+  });
+  private readonly moonMat = new THREE.MeshBasicMaterial({
+    color: 0xfff3cf,
+    transparent: true,
+    opacity: 0,
+    depthWrite: false,
+  });
+  private readonly duskSkyColor = new THREE.Color('#2d335c');
+  private readonly duskFogColor = new THREE.Color('#4a3c63');
+  private readonly duskSunColor = new THREE.Color('#f08a6c');
+  private readonly duskHemiSky = new THREE.Color('#6b6da3');
+  private readonly duskHemiGround = new THREE.Color('#3b324e');
+
+  private readonly qualityController: AdaptiveQualityController;
 
   private testDrive: TestDriveState = {
     active: false,
@@ -291,6 +327,7 @@ export class GameEngine {
     carName: null,
     timeRemaining: 0,
     usedThisSession: [],
+    cooldowns: loadTestDriveCooldowns(),
   };
   private preTestDriveCarId: string | null = null;
 
@@ -410,6 +447,10 @@ export class GameEngine {
     this.scene.add(this.sunLight);
     this.scene.add(this.sunLight.target);
 
+    // Lightweight procedural stars + moon for Dusk & Night sky
+    this.buildNightSky();
+    this.scene.add(this.nightSkyGroup);
+
     // 3. Load Save, Daily Postcard, Settings & Build World
     this.save = loadSave();
     this.save.dailyPostcard = buildDailyPostcardState(this.save.dailyPostcard);
@@ -423,6 +464,18 @@ export class GameEngine {
 
     this.world = new WorldSystem(this.scene);
     this.world.setTimeOfDay(this.settings.timeOfDay);
+    this.qualityController = new AdaptiveQualityController(
+      loadQualitySetting(),
+      (budget) => {
+        applyQualityBudgetToRenderer(this.renderer, this.sunLight, budget);
+        this.world.setQualityTier(budget.tier);
+      },
+      undefined,
+      this.renderer.getContext()
+    );
+    const initialBudget = this.qualityController.getBudget();
+    applyQualityBudgetToRenderer(this.renderer, this.sunLight, initialBudget);
+    this.world.setQualityTier(initialBudget.tier);
     this.colliders = this.world.getColliders();
     this.jumpRamps = this.world.getJumpRamps();
     const spawn = this.world.getSpawnPoint();
@@ -509,6 +562,10 @@ export class GameEngine {
         this.audio.toggleMute();
       },
       onStartMission: (missionId) => this.startMissionFromUI(missionId),
+      onRestartMission: () => {
+        this.restartMission();
+      },
+      onQuitToMap: () => this.quitToMap(),
       onCancelMission: () => {
         this.audio.playUiClick();
         this.missions.cancelMission();
@@ -607,6 +664,7 @@ export class GameEngine {
       }
 
       this.update(dt);
+      this.qualityController.recordFrame(rawDt * 1000);
       this.rafId = window.requestAnimationFrame(tick);
     };
     this.rafId = window.requestAnimationFrame(tick);
@@ -659,7 +717,7 @@ export class GameEngine {
     if (this.mode === 'playing') return;
     this.mode = 'playing';
     this.audio.unlock();
-    this.audio.setStation('synthwave');
+    this.audio.crossfadeToRadio('synthwave');
     this.audio.playUiClick();
     this.ui.hideTitleScreen();
     this.resetInput();
@@ -738,18 +796,20 @@ export class GameEngine {
   private startTestDrive(carId: string): boolean {
     const spec = getCarById(carId);
     if (this.save.unlockedCars.includes(spec.id)) return false;
-    if (this.testDrive.usedThisSession.includes(spec.id)) return false;
+    if (isTestDriveOnCooldown(spec.id, this.testDrive.cooldowns)) return false;
 
     if (!this.testDrive.active) {
       this.preTestDriveCarId = this.save.selectedCarId;
     }
 
+    const nextCooldowns = recordTestDriveCooldown(spec.id);
     this.testDrive = {
       active: true,
       carId: spec.id,
       carName: spec.name,
       timeRemaining: TEST_DRIVE_DURATION_SEC,
       usedThisSession: [...this.testDrive.usedThisSession, spec.id],
+      cooldowns: nextCooldowns,
     };
 
     if (this.ui.isGarageOpen()) {
@@ -781,8 +841,15 @@ export class GameEngine {
 
   private endTestDrive(showBanner = true): void {
     if (!this.testDrive.active) return;
+    const endedCarId = this.testDrive.carId;
     const endedCarName = this.testDrive.carName ?? 'Car';
     const restoreId = this.preTestDriveCarId ?? this.save.selectedCarId;
+    if (endedCarId) {
+      this.testDrive = {
+        ...this.testDrive,
+        cooldowns: recordTestDriveCooldown(endedCarId),
+      };
+    }
     this.clearActiveTestDriveState();
 
     const restoreSpec = getCarById(restoreId);
@@ -829,6 +896,10 @@ export class GameEngine {
     if (this.testDrive.active) {
       this.clearActiveTestDriveState();
     }
+    this.testDrive = {
+      ...this.testDrive,
+      cooldowns: clearTestDriveCooldown(spec.id),
+    };
 
     this.save.cash -= spec.price;
     this.save.unlockedCars = [...this.save.unlockedCars, spec.id];
@@ -1120,10 +1191,94 @@ export class GameEngine {
       this.chaseCamera.setMode(this.settings.cameraMode);
     }
     if (this.settings.timeOfDay !== prevTod) {
+      this.storyTimeMode = false;
       this.world.setTimeOfDay(this.settings.timeOfDay);
     }
 
     return { ...this.settings };
+  }
+
+  public restartMission(): boolean {
+    const active = this.missions.getActiveMission();
+    const targetId = active?.id ?? this.lastMissionId;
+    if (!targetId) return false;
+
+    this.audio.unlock();
+    this.audio.playUiClick();
+    this.ui.hideOutcomeModal();
+    if (this.ui.isPaused()) {
+      this.ui.setPaused(false);
+    }
+    if (this.ui.isGarageOpen()) {
+      this.ui.closeGarage();
+    }
+    if (this.ui.isMissionsOpen()) {
+      this.ui.closeMissionsDrawer();
+    }
+
+    this.suppressNextFailBanner = true;
+    if (active) {
+      this.missions.cancelMission();
+    }
+    this.suppressNextFailBanner = false;
+
+    this.police.clearHeat();
+    this.lastPoliceHud = this.police.getHudState();
+    this.lastMinimapCops = [];
+    this.resetInput();
+
+    const targetMission = this.missions.getAllMissions().find((m) => m.id === targetId);
+    if (!targetMission) return false;
+
+    const startX = targetMission.startPoint.x;
+    const startZ = targetMission.startPoint.z;
+    let heading = this.world.getNearestRoadPoint(startX, startZ).heading;
+    const firstTarget =
+      targetMission.checkpoints?.[0] ?? targetMission.safehousePoint ?? null;
+    if (firstTarget) {
+      heading = Math.atan2(firstTarget.x - startX, firstTarget.z - startZ);
+    }
+
+    this.carPhysics.reset(startX, startZ, heading);
+    this.driftVfx.reset();
+    this.playerCar.updateVisuals(this.carPhysics.getState(), 0.016);
+    this.chaseCamera.snapTo(startX, startZ, heading);
+    this.syncLighting(0, startX, startZ);
+
+    this.missions.startMissionById(targetMission.id);
+    this.lastMissionId = targetMission.id;
+    this.lastMissionHud = this.missions.getHudState();
+    this.lastPoliceHud = this.police.getHudState();
+    this.spawnPopup('MISSION RESTARTED', startX, 2.5, startZ, '#f5c249', 1.15);
+    return true;
+  }
+
+  public quitToMap(): void {
+    this.audio.unlock();
+    this.audio.playUiClick();
+    this.ui.hideOutcomeModal();
+    if (this.ui.isPaused()) {
+      this.ui.setPaused(false);
+    }
+    if (this.ui.isGarageOpen()) {
+      this.ui.closeGarage();
+    }
+    if (this.ui.isMissionsOpen()) {
+      this.ui.closeMissionsDrawer();
+    }
+
+    this.suppressNextFailBanner = true;
+    this.missions.cancelMission();
+    this.suppressNextFailBanner = false;
+
+    this.police.clearHeat();
+    this.lastPoliceHud = this.police.getHudState();
+    this.lastMinimapCops = [];
+    this.lastMissionHud = this.missions.getHudState();
+    this.resetInput();
+
+    const v = this.carPhysics.getState();
+    this.spawnPopup('FREE ROAM', v.x, 2.4, v.z, '#38c6d4', 1.1);
   }
 
   private retryLastMission(): void {
@@ -1320,8 +1475,19 @@ export class GameEngine {
     const finalReward = Math.round(reward * cashMult);
     this.addCash(finalReward);
 
+    const prevCompletedCount = this.save.completedMissions.length;
     if (!this.save.completedMissions.includes(mission.id)) {
       this.save.completedMissions = [...this.save.completedMissions, mission.id];
+    }
+    const nextCompletedCount = this.save.completedMissions.length;
+    if (this.storyTimeMode && nextCompletedCount > prevCompletedCount) {
+      if (nextCompletedCount === 3) {
+        this.spawnPopup('GOLDEN HOUR UNLOCKED!', v.x, 3.8, v.z, '#f5c249', 1.25);
+      } else if (nextCompletedCount === 6) {
+        this.spawnPopup('DUSK UNLOCKED!', v.x, 3.8, v.z, '#d9534f', 1.25);
+      } else if (nextCompletedCount === 9) {
+        this.spawnPopup('MIDNIGHT RIVIERA UNLOCKED!', v.x, 3.8, v.z, '#38c6d4', 1.25);
+      }
     }
 
     if (mission.type === 'race' && (meta?.racePosition === 1 || meta?.racePosition == null)) {
@@ -1532,7 +1698,9 @@ export class GameEngine {
       const v = this.carPhysics.getState();
       this.syncLighting(dt, v.x, v.z);
       const idleVehicle = createIdleVehicleSnapshot(v);
-      this.audio.update(dt, idleVehicle, ZERO_POLICE_HUD, this.activeSpec.tuning.enginePitch);
+      this.audio.update(dt, idleVehicle, ZERO_POLICE_HUD, this.activeSpec.tuning.enginePitch,
+        this.activeSpec.tuning.supercharged
+      );
       this.pushHudSnapshot();
       this.renderer.render(this.scene, this.chaseCamera.camera);
       return;
@@ -2015,7 +2183,9 @@ export class GameEngine {
     const finalState = this.carPhysics.getState();
     this.chaseCamera.update(finalState, dt);
     this.syncLighting(dt, finalState.x, finalState.z);
-    this.audio.update(dt, finalState, this.lastPoliceHud, this.activeSpec.tuning.enginePitch);
+    this.audio.update(dt, finalState, this.lastPoliceHud, this.activeSpec.tuning.enginePitch,
+        this.activeSpec.tuning.supercharged
+      );
     this.updatePopups(dt);
 
     const district = this.world.getDistrictAt(finalState.x, finalState.z);
@@ -2043,7 +2213,9 @@ export class GameEngine {
     this.syncLighting(dt, ROUNDABOUT_CENTER.x, ROUNDABOUT_CENTER.z);
 
     const idleVehicle = createIdleVehicleSnapshot(v);
-    this.audio.update(dt, idleVehicle, ZERO_POLICE_HUD, this.activeSpec.tuning.enginePitch);
+    this.audio.update(dt, idleVehicle, ZERO_POLICE_HUD, this.activeSpec.tuning.enginePitch,
+        this.activeSpec.tuning.supercharged
+      );
     this.pushHudSnapshot();
   }
 
@@ -2097,6 +2269,47 @@ export class GameEngine {
   // HUD Snapshot, Popups & Lighting Helpers
   // ---------------------------------------------------------------------------
 
+  private buildNightSky(): void {
+    const starCount = 180;
+    const positions = new Float32Array(starCount * 3);
+    for (let i = 0; i < starCount; i++) {
+      // Deterministic pseudo-random stars on upper dome far above city
+      const seedA = Math.sin(i * 12.9898) * 43758.5453;
+      const seedB = Math.sin(i * 78.233) * 19341.1234;
+      const u = seedA - Math.floor(seedA);
+      const w = seedB - Math.floor(seedB);
+      const theta = u * Math.PI * 2;
+      const radius = 140 + w * 240;
+      positions[i * 3] = Math.cos(theta) * radius;
+      positions[i * 3 + 1] = 115 + ((i * 17) % 65);
+      positions[i * 3 + 2] = Math.sin(theta) * radius;
+    }
+    const starGeo = new THREE.BufferGeometry();
+    starGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    const stars = new THREE.Points(starGeo, this.starMat);
+    stars.frustumCulled = false;
+    this.nightSkyGroup.add(stars);
+
+    const moonGeo = new THREE.SphereGeometry(9.5, 16, 12);
+    const moon = new THREE.Mesh(moonGeo, this.moonMat);
+    moon.position.set(-145, 138, -120);
+    moon.frustumCulled = false;
+    this.nightSkyGroup.add(moon);
+    this.nightSkyGroup.visible = false;
+  }
+
+  private resolveStoryTimePhase(): {
+    mode: TimeOfDay;
+    duskBlend: number;
+    label: string;
+  } {
+    const count = this.save.completedMissions.length;
+    if (count <= 2) return { mode: 'day', duskBlend: 0, label: 'DAY' };
+    if (count <= 5) return { mode: 'sunset', duskBlend: 0, label: 'GOLDEN HOUR' };
+    if (count <= 8) return { mode: 'sunset', duskBlend: 0.6, label: 'DUSK' };
+    return { mode: 'night', duskBlend: 0, label: 'NIGHT' };
+  }
+
   private syncLighting(dt: number, focusX: number, focusZ: number): void {
     const snap = 2.0;
     const sx = Math.round(focusX / snap) * snap;
@@ -2104,22 +2317,55 @@ export class GameEngine {
     this.sunLight.target.position.set(sx, 0, sz);
     this.sunLight.target.updateMatrixWorld();
 
+    const story = this.storyTimeMode ? this.resolveStoryTimePhase() : null;
+    const effectiveMode: TimeOfDay = story ? story.mode : this.settings.timeOfDay;
+
     const lightRes = this.world.updateLighting(
       dt,
-      this.settings.timeOfDay,
+      effectiveMode,
       this.sunLight,
       this.hemiLight,
       this.scene
     );
-    this.lastDarkness = lightRes.darkness;
-    this.lastTimePhase = lightRes.phaseLabel;
-    this.ambientFill.intensity = 0.16 - lightRes.darkness * 0.1;
 
-    this.playerCar.setNightMode(lightRes.darkness);
-    this.driftVfx.setNightMode(lightRes.darkness);
-    this.missions.setNightMode(lightRes.darkness);
+    let effectiveDarkness = lightRes.darkness;
+    let effectiveLabel = story ? story.label : lightRes.phaseLabel;
+
+    if (story && story.duskBlend > 0) {
+      const k = story.duskBlend;
+      if (this.scene.background instanceof THREE.Color) {
+        this.scene.background.lerp(this.duskSkyColor, k);
+      }
+      if (this.scene.fog instanceof THREE.Fog || this.scene.fog instanceof THREE.FogExp2) {
+        this.scene.fog.color.lerp(this.duskFogColor, k);
+      }
+      this.sunLight.color.lerp(this.duskSunColor, k);
+      this.sunLight.intensity *= 1 - k * 0.35;
+      this.hemiLight.color.lerp(this.duskHemiSky, k);
+      this.hemiLight.groundColor.lerp(this.duskHemiGround, k);
+      effectiveDarkness = Math.min(1, lightRes.darkness + k * 0.42);
+      effectiveLabel = 'DUSK';
+    }
+
+    this.lastDarkness = effectiveDarkness;
+    this.lastTimePhase = effectiveLabel;
+    this.ambientFill.intensity = 0.16 - effectiveDarkness * 0.1;
+
+    // Fade stars & moon smoothly during Dusk (0.65+) and Full Night
+    const skyOpacity =
+      effectiveDarkness > 0.62 ? Math.min(1, (effectiveDarkness - 0.62) / 0.35) : 0;
+    this.nightSkyGroup.visible = skyOpacity > 0.01;
+    if (this.nightSkyGroup.visible) {
+      this.nightSkyGroup.position.set(focusX, 0, focusZ);
+      this.starMat.opacity = skyOpacity * 0.9;
+      this.moonMat.opacity = skyOpacity * 0.95;
+    }
+
+    this.playerCar.setNightMode(effectiveDarkness);
+    this.driftVfx.setNightMode(effectiveDarkness);
+    this.missions.setNightMode(effectiveDarkness);
     for (let i = 0; i < this.policeHandles.length; i++) {
-      this.policeHandles[i].setNightMode(lightRes.darkness);
+      this.policeHandles[i].setNightMode(effectiveDarkness);
     }
   }
 
@@ -2196,6 +2442,7 @@ export class GameEngine {
       testDrive: {
         ...this.testDrive,
         usedThisSession: [...this.testDrive.usedThisSession],
+        cooldowns: { ...(this.testDrive.cooldowns ?? {}) },
       },
       dailyPostcard: this.save.dailyPostcard,
       nextStoryMission,
@@ -2559,6 +2806,7 @@ export class GameEngine {
           cameraMode: this.chaseCamera.getMode(),
           darkness: Number(this.lastDarkness.toFixed(3)),
           timePhase: this.lastTimePhase,
+          storyTimeMode: this.storyTimeMode,
           settings: { ...this.settings },
           fps: Math.round(this.smoothedFps),
           cash: this.save.cash,
@@ -2582,6 +2830,7 @@ export class GameEngine {
           testDrive: {
             ...this.testDrive,
             usedThisSession: [...this.testDrive.usedThisSession],
+            cooldowns: { ...(this.testDrive.cooldowns ?? {}) },
           },
           district: district.id,
           districtLabel: district.label,
@@ -2625,6 +2874,8 @@ export class GameEngine {
         this.startMissionFromUI(id);
         return this.missions.isActive();
       },
+      restartMission: () => this.restartMission(),
+      quitToMap: () => this.quitToMap(),
       getMissions: () =>
         this.missions.getAllMissions().map((m) => ({
           id: m.id,
@@ -2646,7 +2897,11 @@ export class GameEngine {
         this.updateSettings({ cameraMode: mode });
       },
       setTimeOfDay: (mode: TimeOfDay) => {
+        this.storyTimeMode = false;
         this.updateSettings({ timeOfDay: mode });
+      },
+      setStoryTimeMode: (enabled: boolean) => {
+        this.storyTimeMode = enabled;
       },
       setDriftStyle: (style: DriftStyle) => {
         this.updateSettings({ driftStyle: style });

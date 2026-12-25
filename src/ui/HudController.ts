@@ -836,12 +836,13 @@ export class HudController {
       this.wantedMeterFill.classList.remove('evade');
       this.wantedMeterFill.style.width = `${Math.round(Math.max(0, Math.min(1, p.heatProgress)) * 100)}%`;
     } else if (p.evading) {
-      this.wantedStatus.textContent = 'EVADING';
+      const rem = Math.max(0, (1 - p.evadeProgress) * 6.5);
+      this.wantedStatus.textContent = `ESCAPE ${rem.toFixed(1)}s`;
       this.wantedMeterFill.classList.add('evade');
       this.wantedMeterFill.style.width = `${Math.round(Math.max(0, Math.min(1, p.evadeProgress)) * 100)}%`;
     } else {
       this.wantedStatus.textContent =
-        p.activeCops > 0 ? `PURSUIT (${p.activeCops})` : 'WANTED';
+        p.activeCops > 0 ? `OUTRUN >65m` : 'WANTED';
       this.wantedMeterFill.classList.remove('evade');
       this.wantedMeterFill.style.width = `${Math.round(Math.max(0, Math.min(1, p.heatProgress)) * 100)}%`;
     }

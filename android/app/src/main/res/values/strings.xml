@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">Drift Syndicate</string>
-    <string name="title_activity_main">Drift Syndicate</string>
+    <string name="app_name">Drift Syndicate: Solar Riviera</string>
+    <string name="title_activity_main">Drift Syndicate: Solar Riviera</string>
     <string name="package_name">com.driftsyndicate.game</string>
     <string name="custom_url_scheme">com.driftsyndicate.game</string>
 </resources>

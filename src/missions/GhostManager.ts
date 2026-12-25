@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GhostFrame } from '../types';
 import { loadGhost, saveGhost } from '../storage';
 import { getMissionMedalsConfig } from '../data/chapters';
+import { STAGE_2_MEDALS } from '../data/stages';
 import { MissionDefinition, MissionPoint } from './MissionDefinitions';
 import { lerpAngle } from './toonHelper';
 
@@ -290,7 +291,7 @@ export class GhostManager {
           : [];
     } else if (this.checkpoints.length > 0) {
       // 2. No PB ghost yet -> synthesize Syndicate Gold Target Ghost paced to Gold medal time!
-      const medalCfg = getMissionMedalsConfig(mission.id);
+      const medalCfg = STAGE_2_MEDALS[mission.id] ?? getMissionMedalsConfig(mission.id);
       const targetSec = medalCfg.mode === 'time' ? medalCfg.gold : mission.timeLimit * 0.65;
       const synth = buildSyntheticGoldGhost(
         mission.startPoint,

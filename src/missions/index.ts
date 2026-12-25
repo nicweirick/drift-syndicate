@@ -1,7 +1,9 @@
 export {
   MISSIONS,
   getMissionById,
+  getMissionsForStage,
   MAIN_ROAD_CORRIDORS,
+  STAGE_1_PIAZZAS,
   ROUNDABOUT_DRIVABLE_RADIUS,
   DOCKS_DONUT_CENTER,
   DOCKS_DONUT_DRIVABLE_RADIUS,
@@ -15,7 +17,9 @@ export type {
   RivalProfile,
   ChainMissionConfig,
   RoadCorridorSegment,
+  PiazzaRingSpec,
 } from './MissionDefinitions';
+export { STAGE_2_MISSIONS } from './Stage2Missions';
 
 export {
   MissionManager,

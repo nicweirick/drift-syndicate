@@ -40,6 +40,8 @@ export interface UICallbacks {
   onToggleCameraMode?: () => void;
   onStartMission: (missionId: string) => void;
   onCancelMission: () => void;
+  onRestartMission?: () => void;
+  onQuitToMap?: () => void;
   onResetCar: () => void;
   onResume: () => void;
   onUpdateSettings?: (partial: Partial<GameSettings>) => void;
@@ -171,11 +173,33 @@ export class UISystem {
         callbacks.onSelectSmoke?.(carId, style);
       },
       onStartMission: (missionId) => {
+        if (this.titleVisible) {
+          this.hideTitleScreen();
+        }
         this.syncDrawerButtons();
         this.syncTouchState();
         callbacks.onStartMission(missionId);
       },
       onCancelMission: callbacks.onCancelMission,
+      onRestartMission: () => {
+        this.syncTouchState();
+        if (callbacks.onRestartMission) {
+          callbacks.onRestartMission();
+        } else if (callbacks.onRetryMission) {
+          callbacks.onRetryMission();
+        } else {
+          callbacks.onResume();
+        }
+      },
+      onQuitToMap: () => {
+        this.syncTouchState();
+        if (callbacks.onQuitToMap) {
+          callbacks.onQuitToMap();
+        } else {
+          callbacks.onCancelMission();
+          callbacks.onResume();
+        }
+      },
       onResetCar: callbacks.onResetCar,
       onResume: () => {
         this.setPaused(false);
@@ -242,6 +266,8 @@ export class UISystem {
       this.modals.isGarageOpen() ||
       this.modals.isPaused() ||
       this.modals.isMissionsDrawerOpen() ||
+      this.modals.isMissionsLogOpen() ||
+      this.modals.isGuideOpen() ||
       this.modals.isOutcomeModalOpen()
     );
   }
@@ -323,6 +349,16 @@ export class UISystem {
     this.syncTouchState();
 
     this.modals.syncTitleStory(save, snapshot.nextStoryMission);
+    this.modals.setActiveMissionState(
+      Boolean(snapshot.mission.active),
+      snapshot.mission.title
+    );
+    this.modals.syncMissions(
+      availableMissions,
+      snapshot.mission.active ? snapshot.mission.id : undefined,
+      save,
+      snapshot.dailyPostcard ?? save.dailyPostcard
+    );
 
     if (!this.titleVisible) {
       this.floating.update(
@@ -348,12 +384,6 @@ export class UISystem {
         this.lastSettings,
         this.touchControls.getSteeringMode()
       );
-      this.modals.syncMissions(
-        availableMissions,
-        snapshot.mission.active ? snapshot.mission.id : undefined,
-        save,
-        snapshot.dailyPostcard ?? save.dailyPostcard
-      );
       this.syncDrawerButtons();
     }
   }
@@ -365,6 +395,8 @@ export class UISystem {
     this.hud.hideFixerToast();
     this.modals.closeGarage();
     this.modals.closeMissionsDrawer();
+    this.modals.closeMissionsLog();
+    this.modals.closeGuide();
     this.modals.setPaused(false);
     this.modals.hideOutcomeModal();
     this.modals.showTitleScreen();
@@ -401,6 +433,28 @@ export class UISystem {
 
   public isMissionsOpen(): boolean {
     return this.modals.isMissionsDrawerOpen();
+  }
+
+  public openMissionsLog(): void {
+    this.touchControls.resetInputs();
+    this.modals.openMissionsLog();
+    this.syncTouchState();
+  }
+
+  public closeMissionsLog(): void {
+    this.modals.closeMissionsLog();
+    this.syncTouchState();
+  }
+
+  public openGuide(): void {
+    this.touchControls.resetInputs();
+    this.modals.openGuide();
+    this.syncTouchState();
+  }
+
+  public closeGuide(): void {
+    this.modals.closeGuide();
+    this.syncTouchState();
   }
 
   public closeMissionsDrawer(): void {

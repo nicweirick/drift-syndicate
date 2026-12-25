@@ -1,5 +1,5 @@
 export const WORLD_HALF_SIZE = 420;
-export const ROUNDABOUT_CENTER = { x: 180, z: -180 } as const;
+export const ROUNDABOUT_CENTER = { x: 0, z: 0 } as const;
 
 export type DistrictId = 'downtown' | 'sakura' | 'coastal' | 'docks';
 export type PowerUpType = 'nitro' | 'magnet' | 'shield' | 'heatClear' | 'doubleCash';
@@ -17,6 +17,7 @@ export type MissionType =
 export type CarBodyStyle =
   | 'jdm'
   | 'hatch'
+  | 'mini_sc'
   | 'muscle'
   | 'tuner'
   | 'super'
@@ -90,6 +91,8 @@ export interface TestDriveState {
   carName: string | null;
   timeRemaining: number;
   usedThisSession: string[];
+  /** Per-car 60-minute Test Drive cooldown expiration timestamps (epoch ms, persisted in localStorage). */
+  cooldowns?: Record<string, number>;
 }
 
 export interface StoryChapter {
@@ -170,6 +173,8 @@ export interface CarSpec {
     nitroPower: number;
     mass: number;
     enginePitch: number;
+    /** When true, layers a crisp RPM-tracked Roots supercharger whine onto the engine SFX. */
+    supercharged?: boolean;
     driftScoreMult: number;
     smokeStyle: SmokeStyle;
   };

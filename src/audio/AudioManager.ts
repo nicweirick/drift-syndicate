@@ -7,10 +7,12 @@ import type {
 } from '../types';
 import { RadioEngine } from './RadioEngine';
 import { SfxEngine } from './SfxEngine';
+import { TitleThemeEngine } from './TitleThemeEngine';
 
-const MASTER_VOLUME = 0.85;
-const RADIO_BUS_VOLUME = 0.48;
-const SFX_BUS_VOLUME = 0.78;
+const DEFAULT_MASTER_VOLUME = 0.85;
+const RADIO_BUS_BASE_VOLUME = 0.48;
+const SFX_BUS_BASE_VOLUME = 0.78;
+const DEFAULT_CROSSFADE_SEC = 0.9;
 
 // 256-sample (~5.8ms) native 44.1kHz 16-bit mono silent PCM WAV used to promote
 // iOS Safari into the Media Playback audio channel so sound works even when the
@@ -18,10 +20,14 @@ const SFX_BUS_VOLUME = 0.78;
 const SILENT_WAV_DATA_URI =
   'data:audio/wav;base64,UklGRiQCAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQACAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==';
 
+export type AudioMusicMode = 'title' | 'radio';
+
 export interface AudioStatus {
   state: string;
   muted: boolean;
   stationId: RadioStationId;
+  mode: AudioMusicMode;
+  titleMusicPlaying: boolean;
 }
 
 interface WindowWithWebkitAudio extends Window {
@@ -34,14 +40,22 @@ interface NavigatorWithAudioSession {
   };
 }
 
+function clampUnit(v: number, fallback: number): number {
+  if (!Number.isFinite(v)) return fallback;
+  return v < 0 ? 0 : v > 1 ? 1 : v;
+}
+
 export class AudioManager {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
   private masterCompressor: DynamicsCompressorNode | null = null;
+  private musicMasterGain: GainNode | null = null;
+  private titleBusGain: GainNode | null = null;
   private radioBusGain: GainNode | null = null;
   private sfxBusGain: GainNode | null = null;
 
   private readonly radio = new RadioEngine();
+  private readonly titleTheme = new TitleThemeEngine();
   private readonly sfx = new SfxEngine();
 
   private iosSilentAudio: HTMLAudioElement | null = null;
@@ -49,6 +63,13 @@ export class AudioManager {
   private iosAudioUnlockPending = false;
   private didPlaySilentBuffer = false;
   private wasRunning = false;
+
+  private musicMode: AudioMusicMode = 'title';
+  private crossfadeStopTimer: number | null = null;
+
+  private masterVolume = DEFAULT_MASTER_VOLUME;
+  private musicVolume = 1.0;
+  private sfxVolume = 1.0;
 
   private muted = false;
   private disposed = false;
@@ -69,6 +90,7 @@ export class AudioManager {
    * Safely creates and/or resumes the Web Audio API context on user gesture,
    * promotes iOS Safari to Media Playback mode (bypassing the hardware silent switch),
    * and handles both 'suspended' and iOS 'interrupted' states.
+   * Starts Title Screen music automatically if still in 'title' mode.
    * Never throws if called before a gesture or in headless environments.
    */
   public unlock(): void {
@@ -185,25 +207,34 @@ export class AudioManager {
 
     try {
       const ctx = new AudioCtxCtor();
+      const now = ctx.currentTime;
 
       // Master dynamics compressor so layered music + engine + SFX never clip or distort
       const compressor = ctx.createDynamicsCompressor();
-      compressor.threshold.setValueAtTime(-14, ctx.currentTime);
-      compressor.knee.setValueAtTime(12, ctx.currentTime);
-      compressor.ratio.setValueAtTime(4, ctx.currentTime);
-      compressor.attack.setValueAtTime(0.004, ctx.currentTime);
-      compressor.release.setValueAtTime(0.18, ctx.currentTime);
+      compressor.threshold.setValueAtTime(-14, now);
+      compressor.knee.setValueAtTime(12, now);
+      compressor.ratio.setValueAtTime(4, now);
+      compressor.attack.setValueAtTime(0.004, now);
+      compressor.release.setValueAtTime(0.18, now);
 
       const masterGain = ctx.createGain();
-      masterGain.gain.setValueAtTime(this.muted ? 0.0 : MASTER_VOLUME, ctx.currentTime);
+      masterGain.gain.setValueAtTime(this.muted ? 0.0 : this.masterVolume, now);
+
+      const musicMaster = ctx.createGain();
+      musicMaster.gain.setValueAtTime(RADIO_BUS_BASE_VOLUME * this.musicVolume, now);
+
+      const titleBus = ctx.createGain();
+      titleBus.gain.setValueAtTime(this.musicMode === 'title' ? 0.0001 : 0.0001, now);
 
       const radioBus = ctx.createGain();
-      radioBus.gain.setValueAtTime(RADIO_BUS_VOLUME, ctx.currentTime);
+      radioBus.gain.setValueAtTime(this.musicMode === 'radio' ? 1.0 : 0.0001, now);
 
       const sfxBus = ctx.createGain();
-      sfxBus.gain.setValueAtTime(SFX_BUS_VOLUME, ctx.currentTime);
+      sfxBus.gain.setValueAtTime(SFX_BUS_BASE_VOLUME * this.sfxVolume, now);
 
-      radioBus.connect(compressor);
+      titleBus.connect(musicMaster);
+      radioBus.connect(musicMaster);
+      musicMaster.connect(compressor);
       sfxBus.connect(compressor);
       compressor.connect(masterGain);
       masterGain.connect(ctx.destination);
@@ -215,13 +246,18 @@ export class AudioManager {
       this.ctx = ctx;
       this.masterCompressor = compressor;
       this.masterGain = masterGain;
+      this.musicMasterGain = musicMaster;
+      this.titleBusGain = titleBus;
       this.radioBusGain = radioBus;
       this.sfxBusGain = sfxBus;
 
+      this.titleTheme.init(ctx, titleBus);
+      this.titleTheme.setMuted(this.muted);
       this.radio.init(ctx, radioBus);
       this.radio.setMuted(this.muted);
       this.sfx.init(ctx, sfxBus);
       this.sfx.setMuted(this.muted);
+      this.sfx.setEngineSilenced(this.musicMode === 'title');
 
       return ctx;
     } catch {
@@ -229,29 +265,280 @@ export class AudioManager {
     }
   }
 
+  private clearCrossfadeTimer(): void {
+    if (this.crossfadeStopTimer !== null) {
+      if (typeof window !== 'undefined' && typeof window.clearTimeout === 'function') {
+        window.clearTimeout(this.crossfadeStopTimer);
+      }
+      this.crossfadeStopTimer = null;
+    }
+  }
+
   private onContextRunning(): void {
     if (!this.ctx || this.disposed) return;
     this.didPlaySilentBuffer = true;
 
+    const now = this.ctx.currentTime;
     if (!this.wasRunning) {
       this.wasRunning = true;
-      const now = this.ctx.currentTime;
       if (this.masterGain) {
         this.masterGain.gain.cancelScheduledValues(now);
-        this.masterGain.gain.setTargetAtTime(this.muted ? 0.0 : MASTER_VOLUME, now, 0.02);
+        this.masterGain.gain.setTargetAtTime(this.muted ? 0.0 : this.masterVolume, now, 0.02);
       }
-      if (this.radioBusGain) {
-        this.radioBusGain.gain.cancelScheduledValues(now);
-        this.radioBusGain.gain.setTargetAtTime(RADIO_BUS_VOLUME, now, 0.02);
+      if (this.musicMasterGain) {
+        this.musicMasterGain.gain.cancelScheduledValues(now);
+        this.musicMasterGain.gain.setTargetAtTime(
+          RADIO_BUS_BASE_VOLUME * this.musicVolume,
+          now,
+          0.02,
+        );
       }
       if (this.sfxBusGain) {
         this.sfxBusGain.gain.cancelScheduledValues(now);
-        this.sfxBusGain.gain.setTargetAtTime(SFX_BUS_VOLUME, now, 0.02);
+        this.sfxBusGain.gain.setTargetAtTime(SFX_BUS_BASE_VOLUME * this.sfxVolume, now, 0.02);
       }
     }
 
-    this.radio.ensurePlaying();
+    this.sfx.setEngineSilenced(this.musicMode === 'title');
     this.sfx.ensureContinuousStarted();
+
+    if (this.musicMode === 'title') {
+      if (this.radioBusGain) {
+        this.radioBusGain.gain.cancelScheduledValues(now);
+        this.radioBusGain.gain.setTargetAtTime(0.0001, now, 0.03);
+      }
+      if (this.titleBusGain) {
+        const alreadyActive = this.titleTheme.isActive();
+        this.titleBusGain.gain.cancelScheduledValues(now);
+        if (!alreadyActive) {
+          this.titleBusGain.gain.setValueAtTime(0.0001, now);
+          this.titleBusGain.gain.linearRampToValueAtTime(1.0, now + 0.24);
+        } else {
+          this.titleBusGain.gain.setTargetAtTime(1.0, now, 0.03);
+        }
+      }
+      this.titleTheme.ensurePlaying();
+    } else {
+      if (this.titleBusGain && !this.crossfadeStopTimer) {
+        this.titleBusGain.gain.cancelScheduledValues(now);
+        this.titleBusGain.gain.setTargetAtTime(0.0001, now, 0.03);
+      }
+      if (this.radioBusGain && !this.crossfadeStopTimer) {
+        this.radioBusGain.gain.cancelScheduledValues(now);
+        this.radioBusGain.gain.setTargetAtTime(1.0, now, 0.03);
+      }
+      this.radio.ensurePlaying();
+    }
+  }
+
+  // ---------- TITLE SCREEN MUSIC & CROSSFADE ----------
+
+  /**
+   * Enters Title Screen mode and starts (or crossfades into) the original
+   * 1960s Italian Job-style Riviera theme. Safe to call before unlock().
+   */
+  public startTitleMusic(fadeSec = 0.7): void {
+    if (this.disposed) return;
+    const dur = Math.max(0.05, Number.isFinite(fadeSec) ? fadeSec : 0.7);
+    this.clearCrossfadeTimer();
+    this.musicMode = 'title';
+    this.sfx.setEngineSilenced(true);
+
+    if (!this.ctx || this.ctx.state !== 'running') {
+      return;
+    }
+
+    const now = this.ctx.currentTime;
+    this.titleTheme.ensurePlaying();
+
+    if (this.titleBusGain) {
+      this.titleBusGain.gain.cancelScheduledValues(now);
+      this.titleBusGain.gain.setValueAtTime(
+        Math.max(0.0001, this.titleBusGain.gain.value),
+        now,
+      );
+      this.titleBusGain.gain.linearRampToValueAtTime(1.0, now + dur);
+    }
+
+    if (this.radioBusGain) {
+      this.radioBusGain.gain.cancelScheduledValues(now);
+      this.radioBusGain.gain.setValueAtTime(
+        Math.max(0.0001, this.radioBusGain.gain.value),
+        now,
+      );
+      this.radioBusGain.gain.linearRampToValueAtTime(0.0001, now + dur);
+    }
+
+    if (typeof window !== 'undefined' && typeof window.setTimeout === 'function') {
+      this.crossfadeStopTimer = window.setTimeout(() => {
+        this.crossfadeStopTimer = null;
+        if (!this.disposed && this.musicMode === 'title') {
+          this.radio.pausePlayback();
+        }
+      }, Math.round((dur + 0.08) * 1000));
+    } else {
+      this.radio.pausePlayback();
+    }
+  }
+
+  /**
+   * Fades out and stops Title Screen music cleanly.
+   */
+  public stopTitleMusic(fadeSec = 0.35): void {
+    if (this.disposed) return;
+    const dur = Math.max(0.02, Number.isFinite(fadeSec) ? fadeSec : 0.35);
+    this.clearCrossfadeTimer();
+
+    if (!this.ctx || this.ctx.state !== 'running' || !this.titleBusGain) {
+      this.titleTheme.stop();
+      return;
+    }
+
+    const now = this.ctx.currentTime;
+    this.titleBusGain.gain.cancelScheduledValues(now);
+    this.titleBusGain.gain.setValueAtTime(
+      Math.max(0.0001, this.titleBusGain.gain.value),
+      now,
+    );
+    this.titleBusGain.gain.linearRampToValueAtTime(0.0001, now + dur);
+
+    if (typeof window !== 'undefined' && typeof window.setTimeout === 'function') {
+      this.crossfadeStopTimer = window.setTimeout(() => {
+        this.crossfadeStopTimer = null;
+        if (!this.disposed && this.musicMode !== 'title') {
+          this.titleTheme.stop();
+        }
+      }, Math.round((dur + 0.06) * 1000));
+    } else {
+      this.titleTheme.stop();
+    }
+  }
+
+  /**
+   * Smoothly crossfades from Title Screen music into in-game Radio on game start
+   * and brings the continuous car engine audio online.
+   */
+  public crossfadeToRadio(
+    stationId?: RadioStationId,
+    durationSec = DEFAULT_CROSSFADE_SEC,
+  ): RadioState {
+    if (this.disposed) return this.radio.getRadioState();
+
+    const targetStation = stationId ?? this.radio.getStationId();
+    const fadeSec = Math.max(0.08, Number.isFinite(durationSec) ? durationSec : DEFAULT_CROSSFADE_SEC);
+    const wasTitle = this.musicMode === 'title';
+
+    this.clearCrossfadeTimer();
+    this.musicMode = 'radio';
+    this.sfx.setEngineSilenced(false);
+
+    // If AudioContext is not running yet, record desired station; onContextRunning starts it immediately
+    if (!this.ctx || this.ctx.state !== 'running') {
+      return this.radio.setStation(targetStation, false);
+    }
+
+    const now = this.ctx.currentTime;
+    const titleWasPlaying = wasTitle && this.titleTheme.isActive();
+
+    if (titleWasPlaying) {
+      // Smooth crossfade out of 60s Riviera Title Theme
+      if (this.titleBusGain) {
+        this.titleBusGain.gain.cancelScheduledValues(now);
+        this.titleBusGain.gain.setValueAtTime(
+          Math.max(0.0001, this.titleBusGain.gain.value),
+          now,
+        );
+        this.titleBusGain.gain.linearRampToValueAtTime(0.0001, now + fadeSec);
+      }
+
+      if (typeof window !== 'undefined' && typeof window.setTimeout === 'function') {
+        this.crossfadeStopTimer = window.setTimeout(() => {
+          this.crossfadeStopTimer = null;
+          if (!this.disposed && this.musicMode === 'radio') {
+            this.titleTheme.stop();
+          }
+        }, Math.round((fadeSec + 0.08) * 1000));
+      } else {
+        this.titleTheme.stop();
+      }
+
+      // Smooth crossfade into selected radio station (no harsh FM static burst during musical crossfade)
+      if (this.radioBusGain) {
+        this.radioBusGain.gain.cancelScheduledValues(now);
+        this.radioBusGain.gain.setValueAtTime(0.0001, now);
+        this.radioBusGain.gain.linearRampToValueAtTime(1.0, now + fadeSec);
+      }
+      const state = this.radio.setStation(targetStation, false);
+      this.radio.ensurePlaying();
+      return state;
+    }
+
+    // Direct start into radio (e.g. Play was the first tap before title music began)
+    this.titleTheme.stop();
+    if (this.titleBusGain) {
+      this.titleBusGain.gain.cancelScheduledValues(now);
+      this.titleBusGain.gain.setValueAtTime(0.0001, now);
+    }
+    if (this.radioBusGain) {
+      this.radioBusGain.gain.cancelScheduledValues(now);
+      this.radioBusGain.gain.setValueAtTime(1.0, now);
+    }
+    const state = this.radio.setStation(targetStation, !wasTitle);
+    this.radio.ensurePlaying();
+    return state;
+  }
+
+  public isTitleMusicPlaying(): boolean {
+    return this.musicMode === 'title' && this.titleTheme.isActive();
+  }
+
+  // ---------- VOLUME & MUTE CONTROLS ----------
+
+  public setMasterVolume(volume: number): void {
+    this.masterVolume = clampUnit(volume, DEFAULT_MASTER_VOLUME);
+    if (this.ctx && this.masterGain && !this.muted) {
+      const now = this.ctx.currentTime;
+      this.masterGain.gain.cancelScheduledValues(now);
+      this.masterGain.gain.setTargetAtTime(this.masterVolume, now, 0.025);
+    }
+  }
+
+  public getMasterVolume(): number {
+    return this.masterVolume;
+  }
+
+  public setMusicVolume(volume: number): void {
+    this.musicVolume = clampUnit(volume, 1.0);
+    if (this.ctx && this.musicMasterGain) {
+      const now = this.ctx.currentTime;
+      this.musicMasterGain.gain.cancelScheduledValues(now);
+      this.musicMasterGain.gain.setTargetAtTime(
+        RADIO_BUS_BASE_VOLUME * this.musicVolume,
+        now,
+        0.025,
+      );
+    }
+  }
+
+  public getMusicVolume(): number {
+    return this.musicVolume;
+  }
+
+  public setSfxVolume(volume: number): void {
+    this.sfxVolume = clampUnit(volume, 1.0);
+    if (this.ctx && this.sfxBusGain) {
+      const now = this.ctx.currentTime;
+      this.sfxBusGain.gain.cancelScheduledValues(now);
+      this.sfxBusGain.gain.setTargetAtTime(
+        SFX_BUS_BASE_VOLUME * this.sfxVolume,
+        now,
+        0.025,
+      );
+    }
+  }
+
+  public getSfxVolume(): number {
+    return this.sfxVolume;
   }
 
   public getAudioStatus(): AudioStatus {
@@ -259,6 +546,8 @@ export class AudioManager {
       state: this.ctx ? this.ctx.state : 'uninitialized',
       muted: this.muted,
       stationId: this.radio.getStationId(),
+      mode: this.musicMode,
+      titleMusicPlaying: this.isTitleMusicPlaying(),
     };
   }
 
@@ -267,6 +556,12 @@ export class AudioManager {
       this.ensurePlaybackAudioSession();
       this.triggerIosSilentAudio();
       this.ensureContext();
+    }
+    if (this.musicMode === 'title') {
+      const next = this.radio.nextStation();
+      this.crossfadeToRadio(next.stationId, 0.6);
+      if (!this.disposed) this.unlock();
+      return this.radio.getRadioState();
     }
     const state = this.radio.nextStation();
     if (!this.disposed) {
@@ -281,6 +576,12 @@ export class AudioManager {
       this.triggerIosSilentAudio();
       this.ensureContext();
     }
+    if (this.musicMode === 'title') {
+      const prev = this.radio.prevStation();
+      this.crossfadeToRadio(prev.stationId, 0.6);
+      if (!this.disposed) this.unlock();
+      return this.radio.getRadioState();
+    }
     const state = this.radio.prevStation();
     if (!this.disposed) {
       this.unlock();
@@ -289,18 +590,22 @@ export class AudioManager {
   }
 
   public setStation(id: RadioStationId): RadioState {
+    if (this.musicMode === 'title') {
+      return this.crossfadeToRadio(id, DEFAULT_CROSSFADE_SEC);
+    }
     return this.radio.setStation(id, true);
   }
 
   public toggleMute(): boolean {
     this.muted = !this.muted;
+    this.titleTheme.setMuted(this.muted);
     this.radio.setMuted(this.muted);
     this.sfx.setMuted(this.muted);
 
     if (this.ctx && this.masterGain) {
       const now = this.ctx.currentTime;
       this.masterGain.gain.cancelScheduledValues(now);
-      this.masterGain.gain.setTargetAtTime(this.muted ? 0.0 : MASTER_VOLUME, now, 0.02);
+      this.masterGain.gain.setTargetAtTime(this.muted ? 0.0 : this.masterVolume, now, 0.02);
     }
 
     return this.muted;
@@ -319,9 +624,10 @@ export class AudioManager {
     vehicle: VehicleState,
     police: PoliceHudState,
     carEnginePitch: number,
+    supercharged = false,
   ): void {
     if (this.disposed) return;
-    this.sfx.update(dt, vehicle, police, carEnginePitch);
+    this.sfx.update(dt, vehicle, police, carEnginePitch, supercharged);
   }
 
   // ---------- ONE-SHOT SFX FACADE ----------
@@ -353,19 +659,19 @@ export class AudioManager {
 
   public playMissionStart(): void {
     if (this.disposed) return;
-    this.duckRadio(0.28, 0.55);
+    this.duckMusic(0.58, 0.55);
     this.sfx.playMissionStart();
   }
 
   public playMissionComplete(): void {
     if (this.disposed) return;
-    this.duckRadio(0.24, 0.9);
+    this.duckMusic(0.5, 0.9);
     this.sfx.playMissionComplete();
   }
 
   public playBusted(): void {
     if (this.disposed) return;
-    this.duckRadio(0.2, 0.95);
+    this.duckMusic(0.42, 0.95);
     this.sfx.playBusted();
   }
 
@@ -406,19 +712,21 @@ export class AudioManager {
 
   public playPostcardStamp(): void {
     if (this.disposed) return;
-    this.duckRadio(0.3, 0.36);
+    this.duckMusic(0.62, 0.36);
     this.sfx.playPostcardStamp();
   }
 
-  private duckRadio(duckGain: number, holdSec: number): void {
-    if (!this.ctx || !this.radioBusGain || this.muted || this.ctx.state !== 'running') return;
+  private duckMusic(scaleFactor: number, holdSec: number): void {
+    if (!this.ctx || !this.musicMasterGain || this.muted || this.ctx.state !== 'running') return;
     const now = this.ctx.currentTime;
+    const normalGain = RADIO_BUS_BASE_VOLUME * this.musicVolume;
+    const duckGain = Math.max(0.0001, normalGain * clampUnit(scaleFactor, 0.55));
     try {
-      this.radioBusGain.gain.cancelScheduledValues(now);
-      this.radioBusGain.gain.setValueAtTime(this.radioBusGain.gain.value, now);
-      this.radioBusGain.gain.linearRampToValueAtTime(duckGain, now + 0.04);
-      this.radioBusGain.gain.setValueAtTime(duckGain, now + holdSec);
-      this.radioBusGain.gain.linearRampToValueAtTime(RADIO_BUS_VOLUME, now + holdSec + 0.38);
+      this.musicMasterGain.gain.cancelScheduledValues(now);
+      this.musicMasterGain.gain.setValueAtTime(this.musicMasterGain.gain.value, now);
+      this.musicMasterGain.gain.linearRampToValueAtTime(duckGain, now + 0.04);
+      this.musicMasterGain.gain.setValueAtTime(duckGain, now + holdSec);
+      this.musicMasterGain.gain.linearRampToValueAtTime(normalGain, now + holdSec + 0.38);
     } catch {
       // Ignore scheduling errors
     }
@@ -427,7 +735,9 @@ export class AudioManager {
   public dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.clearCrossfadeTimer();
 
+    this.titleTheme.dispose();
     this.radio.dispose();
     this.sfx.dispose();
 
@@ -443,7 +753,9 @@ export class AudioManager {
     }
 
     try {
+      this.titleBusGain?.disconnect();
       this.radioBusGain?.disconnect();
+      this.musicMasterGain?.disconnect();
       this.sfxBusGain?.disconnect();
       this.masterCompressor?.disconnect();
       this.masterGain?.disconnect();
@@ -463,7 +775,9 @@ export class AudioManager {
       this.ctx = null;
     }
 
+    this.titleBusGain = null;
     this.radioBusGain = null;
+    this.musicMasterGain = null;
     this.sfxBusGain = null;
     this.masterCompressor = null;
     this.masterGain = null;

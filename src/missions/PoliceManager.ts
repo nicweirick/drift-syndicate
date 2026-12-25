@@ -6,10 +6,8 @@ import {
   WORLD_HALF_SIZE,
 } from '../types';
 import {
-  DOCKS_DONUT_CENTER,
-  DOCKS_DONUT_DRIVABLE_RADIUS,
   MAIN_ROAD_CORRIDORS,
-  ROUNDABOUT_DRIVABLE_RADIUS,
+  STAGE_1_PIAZZAS,
   isPointBlocked,
 } from './MissionDefinitions';
 import {
@@ -425,17 +423,16 @@ export class PoliceManager {
       }
     }
 
-    // Sample Hero Roundabout & Docks Drift Donut rings
-    for (let k = 0; k < 8; k++) {
-      const a = (k / 8) * Math.PI * 2;
-      evaluateCandidate(
-        ROUNDABOUT_CENTER.x + Math.cos(a) * ROUNDABOUT_DRIVABLE_RADIUS,
-        ROUNDABOUT_CENTER.z + Math.sin(a) * ROUNDABOUT_DRIVABLE_RADIUS
-      );
-      evaluateCandidate(
-        DOCKS_DONUT_CENTER.x + Math.cos(a) * DOCKS_DONUT_DRIVABLE_RADIUS,
-        DOCKS_DONUT_CENTER.z + Math.sin(a) * DOCKS_DONUT_DRIVABLE_RADIUS
-      );
+    // Sample all 5 grand piazza drivable rings
+    for (let p = 0; p < STAGE_1_PIAZZAS.length; p++) {
+      const pz = STAGE_1_PIAZZAS[p];
+      for (let k = 0; k < 8; k++) {
+        const a = (k / 8) * Math.PI * 2;
+        evaluateCandidate(
+          pz.x + Math.cos(a) * pz.drivableRadius,
+          pz.z + Math.sin(a) * pz.drivableRadius
+        );
+      }
     }
 
     return bestPt;

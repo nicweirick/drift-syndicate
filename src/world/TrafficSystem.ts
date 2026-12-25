@@ -1,6 +1,12 @@
 import * as THREE from 'three';
 import { SpeechBubbleData, TrafficObstacle } from '../types';
-import { HERO_ROUNDABOUT } from './MapLayout';
+import {
+  AMALFI_PIAZZA,
+  COLOSSEUM_PIAZZA,
+  COMO_PIAZZA,
+  FLORENCE_PIAZZA,
+  HERO_ROUNDABOUT,
+} from './MapLayout';
 import { createGlossyRivieraMaterial, createToonMaterial } from './ToonMaterials';
 
 type TrafficArchetype = 'taxi' | 'sedan' | 'hatch' | 'van';
@@ -66,50 +72,17 @@ function wrapAngle(a: number): number {
   return a;
 }
 
-function buildInsetRectLoop(
-  minX: number,
-  maxX: number,
-  minZ: number,
-  maxZ: number,
-  laneOffset = 8.2,
-  cornerRadius = 6.5,
-): TrafficLoop {
-  const x0 = minX + laneOffset;
-  const x1 = maxX - laneOffset;
-  const z0 = minZ + laneOffset;
-  const z1 = maxZ - laneOffset;
-  const r = cornerRadius;
-
-  const corners: Array<{ cx: number; cz: number; startA: number; endA: number }> = [
-    { cx: x1 - r, cz: z0 + r, startA: -Math.PI * 0.5, endA: 0 },
-    { cx: x1 - r, cz: z1 - r, startA: 0, endA: Math.PI * 0.5 },
-    { cx: x0 + r, cz: z1 - r, startA: Math.PI * 0.5, endA: Math.PI },
-    { cx: x0 + r, cz: z0 + r, startA: Math.PI, endA: Math.PI * 1.5 },
-  ];
-
-  const points: Waypoint[] = [];
-  const arcSteps = 4;
-  for (const c of corners) {
-    for (let s = 0; s <= arcSteps; s++) {
-      const a = c.startA + ((c.endA - c.startA) * s) / arcSteps;
-      points.push({
-        x: c.cx + Math.cos(a) * r,
-        z: c.cz + Math.sin(a) * r,
-      });
-    }
-  }
-
+function buildPolylineLoop(rawPoints: Waypoint[]): TrafficLoop {
   const segLengths: number[] = [];
   let totalLen = 0;
-  for (let i = 0; i < points.length; i++) {
-    const a = points[i];
-    const b = points[(i + 1) % points.length];
+  for (let i = 0; i < rawPoints.length; i++) {
+    const a = rawPoints[i];
+    const b = rawPoints[(i + 1) % rawPoints.length];
     const d = Math.hypot(b.x - a.x, b.z - a.z);
     segLengths.push(d);
     totalLen += d;
   }
-
-  return { kind: 'poly', points, segLengths, totalLen };
+  return { kind: 'poly', points: rawPoints, segLengths, totalLen };
 }
 
 function buildCircleLoop(cx: number, cz: number, radius: number, ccw = true): TrafficLoop {
@@ -160,8 +133,9 @@ function sampleLoop(
 }
 
 /**
- * 16 pooled vintage European Riviera vehicles (cream cabs, mint compacts, coral hatchbacks,
- * cobalt sedans, espresso café vans) with smooth glossy coachwork & chrome trim — ZERO black outlines!
+ * 16 pooled vintage European Riviera vehicles cruising ALL 5 Grand Piazzas
+ * (Piazza Trevi, Colosseum, Florence Duomo, Amalfi Coast, Lake Como) + the Grand Outer Italian Perimeter Ring!
+ * Supports dynamic activeCount & shadow toggling for Low/Med/High Android quality tiers.
  */
 export class TrafficSystem {
   private readonly root: THREE.Group;
@@ -171,13 +145,14 @@ export class TrafficSystem {
   private readonly minimapPoints: Array<{ x: number; z: number }> = [];
   private readonly sampleScratch = { x: 0, z: 0, heading: 0 };
 
-  private readonly headlightMat: THREE.MeshLambertMaterial;
-  private readonly taillightMat: THREE.MeshLambertMaterial;
-  private readonly taxiSignMat: THREE.MeshLambertMaterial;
+  private readonly headlightMat: THREE.MeshToonMaterial;
+  private readonly taillightMat: THREE.MeshToonMaterial;
+  private readonly taxiSignMat: THREE.MeshToonMaterial;
   private readonly beamMat: THREE.MeshBasicMaterial;
   private readonly beamMeshes: THREE.Mesh[] = [];
   private readonly chromeMat: THREE.MeshStandardMaterial;
 
+  private activeCount = 16;
   private quoteIdx = 0;
   private darkness = 0;
 
@@ -190,14 +165,17 @@ export class TrafficSystem {
     this.headlightMat = createToonMaterial(0xfff7dc, {
       emissive: 0xffe8a6,
       emissiveIntensity: 0.28,
+      noRim: true,
     });
     this.taillightMat = createToonMaterial(0xd9483b, {
       emissive: 0xff3b30,
       emissiveIntensity: 0.35,
+      noRim: true,
     });
     this.taxiSignMat = createToonMaterial(0xf5c249, {
       emissive: 0xf5b832,
       emissiveIntensity: 0.25,
+      noRim: true,
     });
     this.beamMat = new THREE.MeshBasicMaterial({
       color: 0xffefc2,
@@ -208,15 +186,34 @@ export class TrafficSystem {
       side: THREE.DoubleSide,
     });
 
+    // 6 clean loops: 5 Grand Piazzas (inner cruise lanes clear of peach outer drift strips!) + Grand Italian Outer Perimeter Ring!
     this.loops = [
-      buildInsetRectLoop(-310, 0, -360, 0, 8.2, 6.5), // Villa Quarter
-      buildInsetRectLoop(0, 320, -360, 0, 8.2, 6.5), // Piazza del Sole Perimeter
-      buildCircleLoop(HERO_ROUNDABOUT.x, HERO_ROUNDABOUT.z, 34.5, true), // Piazza Roundabout
-      buildInsetRectLoop(-270, 0, 0, 264, 8.2, 6.5), // Amalfi Corniche
-      buildInsetRectLoop(0, 295, 0, 295, 8.2, 6.5), // Porto Vecchio
+      // Loop 0: Center Piazza Trevi (0, 0) inner lane r = 34.5
+      buildCircleLoop(HERO_ROUNDABOUT.x, HERO_ROUNDABOUT.z, 34.5, true),
+      // Loop 1: Rome Colosseum Piazza (180, -180) inner lane r = 36.5
+      buildCircleLoop(COLOSSEUM_PIAZZA.x, COLOSSEUM_PIAZZA.z, 36.5, true),
+      // Loop 2: Florence Duomo Piazza (-180, -180) inner lane r = 33.5
+      buildCircleLoop(FLORENCE_PIAZZA.x, FLORENCE_PIAZZA.z, 33.5, true),
+      // Loop 3: Amalfi Coast Belvedere Piazza (-180, 180) inner lane r = 30.0
+      buildCircleLoop(AMALFI_PIAZZA.x, AMALFI_PIAZZA.z, 30.0, true),
+      // Loop 4: Lake Como Marina Piazza (180, 180) inner lane r = 30.0
+      buildCircleLoop(COMO_PIAZZA.x, COMO_PIAZZA.z, 30.0, true),
+      // Loop 5: Grand Italian Outer Perimeter Ring (100% paved right-hand lane, 8.2u clear of all ramps & all 5 piazzas!)
+      buildPolylineLoop([
+        { x: -301.8, z: -351.8 },
+        { x: 311.8, z: -351.8 },
+        { x: 311.8, z: -8.2 },
+        { x: 286.8, z: -8.2 },
+        { x: 286.8, z: 286.8 },
+        { x: 8.2, z: 286.8 },
+        { x: 8.2, z: 255.8 },
+        { x: -261.8, z: 255.8 },
+        { x: -261.8, z: -8.2 },
+        { x: -301.8, z: -8.2 },
+      ]),
     ];
 
-    // Curated vintage European Riviera vehicle palette
+    // Ordered so lower activeCount (8 or 12 on Low/Med Android) keeps cars balanced across ALL 5 regions!
     const specs: Array<{
       loop: number;
       frac: number;
@@ -224,31 +221,27 @@ export class TrafficSystem {
       color: number;
       speed: number;
     }> = [
-      // Villa Quarter (4)
-      { loop: 0, frac: 0.08, archetype: 'taxi', color: 0xf4e8ce, speed: 12.8 },
-      { loop: 0, frac: 0.33, archetype: 'sedan', color: 0x4aa89c, speed: 12.2 },
-      { loop: 0, frac: 0.58, archetype: 'van', color: 0x5d402d, speed: 11.2 },
-      { loop: 0, frac: 0.83, archetype: 'hatch', color: 0xd96148, speed: 13.0 },
+      // First 8 (always active on Low/Med/High)
+      { loop: 0, frac: 0.08, archetype: 'taxi', color: 0xf4e8ce, speed: 11.4 },
+      { loop: 1, frac: 0.14, archetype: 'sedan', color: 0x3874ad, speed: 11.6 },
+      { loop: 2, frac: 0.2, archetype: 'hatch', color: 0xd96148, speed: 11.4 },
+      { loop: 3, frac: 0.12, archetype: 'hatch', color: 0x52c2cc, speed: 11.2 },
+      { loop: 4, frac: 0.18, archetype: 'sedan', color: 0x4aa89c, speed: 11.2 },
+      { loop: 5, frac: 0.05, archetype: 'van', color: 0x5d402d, speed: 12.6 },
+      { loop: 5, frac: 0.38, archetype: 'taxi', color: 0xf2c24f, speed: 13.0 },
+      { loop: 5, frac: 0.72, archetype: 'sedan', color: 0xf2e4c8, speed: 12.8 },
 
-      // Piazza del Sole Perimeter (3)
-      { loop: 1, frac: 0.14, archetype: 'sedan', color: 0x3874ad, speed: 12.5 },
-      { loop: 1, frac: 0.48, archetype: 'taxi', color: 0xf2c24f, speed: 13.0 },
-      { loop: 1, frac: 0.8, archetype: 'hatch', color: 0xead7b5, speed: 12.4 },
+      // Next 4 (active on Med & High = 12)
+      { loop: 0, frac: 0.42, archetype: 'hatch', color: 0x5ab59e, speed: 11.4 },
+      { loop: 1, frac: 0.52, archetype: 'taxi', color: 0xf2c24f, speed: 11.6 },
+      { loop: 2, frac: 0.68, archetype: 'van', color: 0x6b4c36, speed: 11.4 },
+      { loop: 5, frac: 0.22, archetype: 'hatch', color: 0xe38c64, speed: 13.0 },
 
-      // Piazza del Sole Roundabout Inner Ring (3)
-      { loop: 2, frac: 0.05, archetype: 'taxi', color: 0xf4e8ce, speed: 11.4 },
-      { loop: 2, frac: 0.38, archetype: 'hatch', color: 0x5ab59e, speed: 11.4 },
-      { loop: 2, frac: 0.72, archetype: 'sedan', color: 0xe38c64, speed: 11.4 },
-
-      // Amalfi Corniche (3)
-      { loop: 3, frac: 0.12, archetype: 'hatch', color: 0x52c2cc, speed: 13.4 },
-      { loop: 3, frac: 0.46, archetype: 'sedan', color: 0xf2e4c8, speed: 13.0 },
-      { loop: 3, frac: 0.78, archetype: 'van', color: 0x6b4c36, speed: 11.8 },
-
-      // Porto Vecchio (3)
-      { loop: 4, frac: 0.1, archetype: 'van', color: 0xc96442, speed: 11.4 },
-      { loop: 4, frac: 0.44, archetype: 'sedan', color: 0x67839c, speed: 12.2 },
-      { loop: 4, frac: 0.76, archetype: 'taxi', color: 0xf2c24f, speed: 12.6 },
+      // Final 4 (active on High = 16)
+      { loop: 0, frac: 0.76, archetype: 'sedan', color: 0xe38c64, speed: 11.4 },
+      { loop: 3, frac: 0.62, archetype: 'taxi', color: 0xf4e8ce, speed: 11.2 },
+      { loop: 4, frac: 0.68, archetype: 'van', color: 0xc96442, speed: 11.2 },
+      { loop: 5, frac: 0.55, archetype: 'sedan', color: 0x67839c, speed: 12.6 },
     ];
 
     for (let i = 0; i < specs.length; i++) {
@@ -306,6 +299,21 @@ export class TrafficSystem {
     }
   }
 
+  public setActiveCount(count: number): void {
+    this.activeCount = Math.max(0, Math.min(this.cars.length, Math.round(count)));
+    for (let i = 0; i < this.cars.length; i++) {
+      this.cars[i].group.visible = i < this.activeCount;
+    }
+  }
+
+  public setShadowsEnabled(enabled: boolean): void {
+    this.root.traverse((obj) => {
+      if (obj instanceof THREE.Mesh) {
+        obj.castShadow = enabled;
+      }
+    });
+  }
+
   private buildTrafficCarMesh(
     archetype: TrafficArchetype,
     colorHex: number,
@@ -317,7 +325,7 @@ export class TrafficSystem {
     const bodyMat = createGlossyRivieraMaterial(colorHex, { roughness: 0.28, metalness: 0.2 });
     const creamTopMat = createGlossyRivieraMaterial(0xf7eedc, { roughness: 0.3, metalness: 0.15 });
     const glassMat = createGlossyRivieraMaterial(0x2c4257, { roughness: 0.16, metalness: 0.35 });
-    const wheelMat = createToonMaterial(0x302924);
+    const wheelMat = createToonMaterial(0x302924, { noRim: true });
     const hubMat = this.chromeMat;
 
     let w = 2.04;
@@ -346,7 +354,6 @@ export class TrafficSystem {
       cabZ = -0.22;
     }
 
-    // Main glossy European coachwork body
     const bodyGeo = new THREE.BoxGeometry(w, h, len);
     const bodyMesh = new THREE.Mesh(bodyGeo, bodyMat);
     bodyMesh.position.y = 0.42 + h * 0.5;
@@ -354,7 +361,6 @@ export class TrafficSystem {
     bodyMesh.receiveShadow = true;
     bodyTilt.add(bodyMesh);
 
-    // Classic two-tone cream roof / upper café van body
     const cabGeo = new THREE.BoxGeometry(cabW, cabH, cabLen);
     const cabMesh = new THREE.Mesh(cabGeo, archetype === 'van' ? creamTopMat : glassMat);
     cabMesh.position.set(0, 0.42 + h + cabH * 0.48, cabZ);
@@ -380,7 +386,6 @@ export class TrafficSystem {
       bodyTilt.add(signMesh);
     }
 
-    // Polished chrome bumpers front & rear!
     const bumperGeo = new THREE.BoxGeometry(w * 1.03, 0.22, 0.22);
     const fBumper = new THREE.Mesh(bumperGeo, this.chromeMat);
     fBumper.position.set(0, 0.46, len * 0.5 + 0.05);
@@ -389,7 +394,6 @@ export class TrafficSystem {
     rBumper.position.set(0, 0.46, -len * 0.5 - 0.05);
     bodyTilt.add(rBumper);
 
-    // Round vintage chrome-bezel headlights & warm ruby taillights
     const hlGeo = new THREE.CylinderGeometry(0.18, 0.18, 0.12, 10);
     hlGeo.rotateX(Math.PI * 0.5);
     const tlGeo = new THREE.BoxGeometry(0.36, 0.2, 0.1);
@@ -403,7 +407,6 @@ export class TrafficSystem {
       bodyTilt.add(tl);
     }
 
-    // Translucent ground headlight beam cone (illuminates at Sunset & Night)
     const beamShape = new THREE.Shape();
     beamShape.moveTo(-0.82, 0);
     beamShape.lineTo(0.82, 0);
@@ -419,7 +422,6 @@ export class TrafficSystem {
     group.add(beam);
     this.beamMeshes.push(beam);
 
-    // Smooth wheels with chrome hubcaps (no harsh black outlines!)
     const wheelGeo = new THREE.CylinderGeometry(0.38, 0.38, 0.28, 12);
     wheelGeo.rotateZ(Math.PI * 0.5);
     const hubGeo = new THREE.CylinderGeometry(0.2, 0.2, 0.3, 10);
@@ -462,7 +464,7 @@ export class TrafficSystem {
   }
 
   public notifyTrafficHit(id: string, pushX: number, pushZ: number): void {
-    for (let i = 0; i < this.cars.length; i++) {
+    for (let i = 0; i < this.activeCount; i++) {
       const car = this.cars[i];
       if (car.id !== id) continue;
 
@@ -490,11 +492,15 @@ export class TrafficSystem {
   }
 
   public getTrafficObstacles(): TrafficObstacle[] {
-    return this.obstacles;
+    return this.activeCount === this.obstacles.length
+      ? this.obstacles
+      : this.obstacles.slice(0, this.activeCount);
   }
 
   public getMinimapTraffic(): Array<{ x: number; z: number }> {
-    return this.minimapPoints;
+    return this.activeCount === this.minimapPoints.length
+      ? this.minimapPoints
+      : this.minimapPoints.slice(0, this.activeCount);
   }
 
   public update(
@@ -505,7 +511,7 @@ export class TrafficSystem {
   ): void {
     const safeDt = Math.min(dt, 0.05);
 
-    for (let i = 0; i < this.cars.length; i++) {
+    for (let i = 0; i < this.activeCount; i++) {
       const car = this.cars[i];
       const loop = this.loops[car.loopIndex];
 
@@ -533,7 +539,7 @@ export class TrafficSystem {
           }
         }
 
-        for (let j = 0; j < this.cars.length; j++) {
+        for (let j = 0; j < this.activeCount; j++) {
           if (i === j) continue;
           const other = this.cars[j];
           const dx = other.x - car.x;

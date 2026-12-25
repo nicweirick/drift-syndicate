@@ -1,25 +1,34 @@
 import * as THREE from 'three';
 import { JumpRamp, WORLD_HALF_SIZE } from '../types';
 import {
+  AMALFI_PIAZZA,
+  ARNO_RIVER,
   BuildingDef,
+  COLOSSEUM_PIAZZA,
+  COMO_PIAZZA,
   CraneDef,
-  DOCKS_DRIFT_DONUT,
   DriftZoneDef,
+  FLORENCE_PIAZZA,
   HERO_ROUNDABOUT,
   LANDMARK_SPOTS,
+  RoundaboutDef,
   WorldMapData,
 } from './MapLayout';
 import {
+  createAmalfiTileDomeTexture,
   createAsphaltTexture,
   createAwningTexture,
   createClockfaceTexture,
+  createCobblestoneTexture,
   createConcreteTexture,
   createContainerTexture,
   createDriftPaintTexture,
+  createDuomoMarbleTexture,
   createGlossyRivieraMaterial,
   createGrassTexture,
   createHazardStripeTexture,
   createJumpRampDeckTexture,
+  createLakeWaterTexture,
   createNightWindowGlowMap,
   createOceanTexture,
   createRampApproachChevronTexture,
@@ -35,7 +44,11 @@ import {
   createTreviWaterTexture,
   createWaterfallTexture,
   createWindowFacadeTexture,
+  setWorldRimStrength,
+  setWorldTextureAnisotropy,
 } from './ToonMaterials';
+
+export type WorldQualityTier = 'low' | 'medium' | 'high';
 
 interface PetalData {
   x: number;
@@ -50,15 +63,16 @@ interface PetalData {
 }
 
 /**
- * Solar Riviera 3D WorldBuilder:
- * Smooth sunlit gouache / matte clay materials, terracotta barrel-tile roofs,
- * travertine flagstone plazas, Monumental Trevi Fountain centerpiece in Piazza Trevi,
- * Mediterranean cypress/lemon/bougainvillea flora, coastal boulders & turquoise coves!
+ * Solar Riviera Wave 2 3D WorldBuilder:
+ * 5 Grand Italian Piazzas (Center Piazza Trevi, Rome Colosseum, Florence Duomo + Arno/Ponte Vecchio,
+ * Amalfi Coast Belvedere, Lake Como Marina), warm peach drift rings, light-pink blossom trees,
+ * Roman sampietrini cobblestones, and upscaled 5-band cel-shading with Fresnel rim light!
  */
 export class WorldBuilder {
   public readonly root: THREE.Group;
 
   private oceanTexture: THREE.CanvasTexture;
+  private lakeWaterTex: THREE.CanvasTexture | null = null;
   private treviWaterTex: THREE.CanvasTexture | null = null;
   private waterfallTex: THREE.CanvasTexture | null = null;
   private treviSplashMeshes: THREE.Mesh[] = [];
@@ -66,17 +80,18 @@ export class WorldBuilder {
   private treviUplightMeshes: THREE.Mesh[] = [];
   private foamMeshes: THREE.Mesh[] = [];
   private petalMesh: THREE.InstancedMesh | null = null;
+  private maxPetals = 140;
   private petals: PetalData[] = [];
   private readonly dummyObj = new THREE.Object3D();
   private elapsed = 0;
 
-  private readonly nightFacadeMats: THREE.MeshLambertMaterial[] = [];
+  private readonly nightFacadeMats: THREE.MeshToonMaterial[] = [];
   private readonly nightAccentMats: Array<{
-    mat: THREE.MeshLambertMaterial | THREE.MeshStandardMaterial;
+    mat: THREE.MeshToonMaterial | THREE.MeshStandardMaterial;
     dayIntensity: number;
     nightIntensity: number;
   }> = [];
-  private lampBulbMat: THREE.MeshLambertMaterial | null = null;
+  private lampBulbMat: THREE.MeshToonMaterial | null = null;
   private lampPoolMat: THREE.MeshBasicMaterial | null = null;
   private lampPoolInst: THREE.InstancedMesh | null = null;
   private rampChevronMat: THREE.MeshBasicMaterial | null = null;
@@ -95,13 +110,14 @@ export class WorldBuilder {
 
     this.buildOceanAndWater();
     this.buildDistrictTerrain();
+    this.buildArnoBridgesAndPonteVecchio();
+    this.buildComoMountains();
     this.buildBoardwalkPier();
     this.buildRoadsAndPads(map);
     this.buildDriftZones(map.driftZones);
     this.buildRoadMarkings(map);
     this.buildJumpRamps(map.jumpRamps);
-    this.buildHeroRoundabout();
-    this.buildPortoDonutCenter();
+    this.buildAllPiazzas(map.roundabouts);
     this.buildSidewalks(map);
     this.buildBuildings(map.buildings);
     this.buildLandmarks();
@@ -120,18 +136,59 @@ export class WorldBuilder {
     });
   }
 
+  public setQualityTier(tier: WorldQualityTier): void {
+    if (tier === 'low') {
+      setWorldRimStrength(0.0);
+      setWorldTextureAnisotropy(1);
+      if (this.petalMesh) this.petalMesh.count = 0;
+    } else if (tier === 'medium') {
+      setWorldRimStrength(0.16);
+      setWorldTextureAnisotropy(2);
+      if (this.petalMesh) this.petalMesh.count = Math.min(70, this.maxPetals);
+    } else {
+      setWorldRimStrength(0.28);
+      setWorldTextureAnisotropy(4);
+      if (this.petalMesh) this.petalMesh.count = this.maxPetals;
+    }
+  }
+
   // ---------------------------------------------------------------------------
-  // 1. SPARKLING MEDITERRANEAN TURQUOISE OCEAN & SHORELINE SEAFOAM
+  // 1. SPARKLING AMALFI SEA, LAKE COMO & FLORENCE ARNO RIVER
   // ---------------------------------------------------------------------------
   private buildOceanAndWater(): void {
     this.oceanTexture.repeat.set(34, 34);
-    const oceanMat = createToonMaterial(0xffffff, { map: this.oceanTexture });
+    const oceanMat = createToonMaterial(0xffffff, { map: this.oceanTexture, noRim: true });
     const oceanGeo = new THREE.PlaneGeometry(1400, 1400);
     oceanGeo.rotateX(-Math.PI / 2);
     const oceanMesh = new THREE.Mesh(oceanGeo, oceanMat);
     oceanMesh.position.set(0, -1.25, 0);
     oceanMesh.receiveShadow = true;
     this.root.add(oceanMesh);
+
+    // Lake Como deep alpine-cobalt / turquoise shimmering water overlay (SE quadrant x >= 0, z >= 0)
+    const lakeTex = createLakeWaterTexture();
+    lakeTex.repeat.set(16, 16);
+    this.lakeWaterTex = lakeTex;
+    const lakeMat = createToonMaterial(0xffffff, { map: lakeTex, noRim: true });
+    const lakeGeo = new THREE.PlaneGeometry(720, 720);
+    lakeGeo.rotateX(-Math.PI / 2);
+    const lakeMesh = new THREE.Mesh(lakeGeo, lakeMat);
+    lakeMesh.position.set(360, -1.19, 360);
+    lakeMesh.receiveShadow = true;
+    this.root.add(lakeMesh);
+
+    // Florence Arno River sparkling ribbon (x = -258..-232, z = -420..0)
+    const arnoTex = lakeTex.clone();
+    arnoTex.repeat.set(1.5, 16);
+    arnoTex.needsUpdate = true;
+    const arnoW = ARNO_RIVER.maxX - ARNO_RIVER.minX;
+    const arnoL = ARNO_RIVER.maxZ - ARNO_RIVER.minZ;
+    const arnoGeo = new THREE.PlaneGeometry(arnoW, arnoL);
+    arnoGeo.rotateX(-Math.PI / 2);
+    const arnoMesh = new THREE.Mesh(arnoGeo, createToonMaterial(0xffffff, { map: arnoTex, noRim: true }));
+    arnoMesh.position.set(ARNO_RIVER.centerX, -0.22, (ARNO_RIVER.minZ + ARNO_RIVER.maxZ) * 0.5);
+    arnoMesh.receiveShadow = true;
+    this.root.add(arnoMesh);
 
     const foamMat = new THREE.MeshBasicMaterial({
       color: 0xf4fcf9,
@@ -143,7 +200,7 @@ export class WorldBuilder {
       const geo = new THREE.PlaneGeometry(w, d);
       geo.rotateX(-Math.PI / 2);
       const mesh = new THREE.Mesh(geo, foamMat);
-      mesh.position.set(x, -1.16, z);
+      mesh.position.set(x, -1.14, z);
       mesh.userData.baseX = x;
       mesh.userData.baseZ = z;
       mesh.userData.isHoriz = w > d;
@@ -151,46 +208,71 @@ export class WorldBuilder {
       this.foamMeshes.push(mesh);
     };
 
-    // Amalfi Corniche cove surf foam
+    // Amalfi Coast cove surf foam
     addFoamStrip(-170, 316.5, 340, 4.4);
     addFoamStrip(-170, 324, 340, 2.2);
     addFoamStrip(-331.5, 160, 4.4, 320);
     addFoamStrip(-339, 160, 2.2, 320);
-    // Porto Vecchio sandstone quay waterline shimmer
-    addFoamStrip(338, 170, 2.4, 340);
-    addFoamStrip(170, 338, 340, 2.4);
+    // Lake Como shoreline shimmer
+    addFoamStrip(337.5, 170, 2.4, 340);
+    addFoamStrip(170, 337.5, 340, 2.4);
   }
 
   // ---------------------------------------------------------------------------
-  // 2. SUNLIT MEDITERRANEAN TERRAIN, SANDSTONE SEAWALLS & HARBOR QUAY
+  // 2. SUNLIT ITALIAN TERRAIN (Rome/Florence, Amalfi Coast, Lake Como Villas)
   // ---------------------------------------------------------------------------
   private buildDistrictTerrain(): void {
     const grassTex = createGrassTexture();
     grassTex.repeat.set(36, 18);
-    const grassMat = createToonMaterial(0xffffff, { map: grassTex });
+    const grassMat = createToonMaterial(0xffffff, { map: grassTex, noRim: true });
 
-    // North Half (Villa Quarter + Piazza del Sole): sunlit olive-meadow hills
-    const northTerrainGeo = new THREE.BoxGeometry(WORLD_HALF_SIZE * 2 + 100, 1.4, WORLD_HALF_SIZE + 60);
-    const northTerrain = new THREE.Mesh(northTerrainGeo, grassMat);
-    northTerrain.position.set(0, -1.0, -(WORLD_HALF_SIZE + 60) * 0.5);
-    northTerrain.receiveShadow = true;
-    this.root.add(northTerrain);
+    // North Half Split cleanly around the Arno River so water shines between embankments!
+    const westFlW = ARNO_RIVER.minX - (-WORLD_HALF_SIZE - 50);
+    const westFlGeo = new THREE.BoxGeometry(westFlW, 1.4, WORLD_HALF_SIZE + 60);
+    const westFl = new THREE.Mesh(westFlGeo, grassMat);
+    westFl.position.set(ARNO_RIVER.minX - westFlW * 0.5, -1.0, -(WORLD_HALF_SIZE + 60) * 0.5);
+    westFl.receiveShadow = true;
+    this.root.add(westFl);
 
-    // Amalfi Corniche: warm golden cove beach sand (x: -332..0, z: 0..316)
+    const eastNorthW = (WORLD_HALF_SIZE + 50) - ARNO_RIVER.maxX;
+    const eastNorthGeo = new THREE.BoxGeometry(eastNorthW, 1.4, WORLD_HALF_SIZE + 60);
+    const eastNorth = new THREE.Mesh(eastNorthGeo, grassMat);
+    eastNorth.position.set(ARNO_RIVER.maxX + eastNorthW * 0.5, -1.0, -(WORLD_HALF_SIZE + 60) * 0.5);
+    eastNorth.receiveShadow = true;
+    this.root.add(eastNorth);
+
+    // Warm sandstone retaining embankments along both sides of the Arno River!
+    const seawallTex = createSeawallTexture();
+    const seawallMat = createToonMaterial(0xffffff, { map: seawallTex, noRim: true });
+    const copingMat = createToonMaterial(0xf2e4c9, { noRim: true });
+
+    for (const bx of [ARNO_RIVER.minX, ARNO_RIVER.maxX]) {
+      const bank = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.9, 420), seawallMat);
+      bank.position.set(bx, -0.35, -210);
+      bank.receiveShadow = true;
+      this.root.add(bank);
+
+      const cope = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.2, 420), copingMat);
+      cope.position.set(bx, 0.02, -210);
+      cope.receiveShadow = true;
+      this.root.add(cope);
+    }
+
+    // Amalfi Coast: warm golden cove beach sand (x: -332..0, z: 0..316)
     const sandTex = createSandTexture();
     sandTex.repeat.set(16, 16);
-    const sandMat = createToonMaterial(0xffffff, { map: sandTex });
+    const sandMat = createToonMaterial(0xffffff, { map: sandTex, noRim: true });
     const sandGeo = new THREE.BoxGeometry(332, 1.4, 316);
     const sandMesh = new THREE.Mesh(sandGeo, sandMat);
     sandMesh.position.set(-166, -1.0, 158);
     sandMesh.receiveShadow = true;
     this.root.add(sandMesh);
 
-    // Inland Corniche sunlit hillside grass
+    // Inland Amalfi sunlit hillside grass terrace
     const coastGrassTex = createGrassTexture().clone();
     coastGrassTex.repeat.set(14, 14);
     coastGrassTex.needsUpdate = true;
-    const coastGrassMat = createToonMaterial(0xf5f0da, { map: coastGrassTex });
+    const coastGrassMat = createToonMaterial(0xf5f0da, { map: coastGrassTex, noRim: true });
     const coastGrassGeo = new THREE.PlaneGeometry(268, 260);
     coastGrassGeo.rotateX(-Math.PI / 2);
     const coastGrass = new THREE.Mesh(coastGrassGeo, coastGrassMat);
@@ -198,57 +280,67 @@ export class WorldBuilder {
     coastGrass.receiveShadow = true;
     this.root.add(coastGrass);
 
-    // Sunlit Sandstone Retaining Seawall along the Amalfi Corniche terrace overlooking the beach!
-    const seawallTex = createSeawallTexture();
-    const seawallMat = createToonMaterial(0xffffff, { map: seawallTex });
-    const copingMat = createToonMaterial(0xf2e4c9);
-
-    const southWallGeo = new THREE.BoxGeometry(278, 1.15, 2.0);
-    const southWall = new THREE.Mesh(southWallGeo, seawallMat);
+    // Sandstone retaining seawall along Amalfi terrace overlooking the beach
+    const southWall = new THREE.Mesh(new THREE.BoxGeometry(278, 1.15, 2.0), seawallMat);
     southWall.position.set(-139, 0.25, 279.6);
     southWall.castShadow = true;
     southWall.receiveShadow = true;
     this.root.add(southWall);
 
-    const westWallGeo = new THREE.BoxGeometry(2.0, 1.15, 278);
-    const westWall = new THREE.Mesh(westWallGeo, seawallMat);
+    const westWall = new THREE.Mesh(new THREE.BoxGeometry(2.0, 1.15, 278), seawallMat);
     westWall.position.set(-284.6, 0.25, 139);
     westWall.castShadow = true;
     westWall.receiveShadow = true;
     this.root.add(westWall);
 
-    // Porto Vecchio: Sunlit Sandstone Harbor Quay Apron & Masonry Wall (x: 0..335, z: 0..335)
-    const quayTex = createConcreteTexture();
-    quayTex.repeat.set(22, 22);
-    const quayMat = createToonMaterial(0xffffff, { map: quayTex });
-    const dockSlabGeo = new THREE.BoxGeometry(335, 2.2, 335);
-    const dockSlab = new THREE.Mesh(dockSlabGeo, [
+    // Lake Como: Lush sunlit villa garden lawn + travertine stone promenade edge (x: 0..335, z: 0..335)
+    const comoLawnTex = createGrassTexture().clone();
+    comoLawnTex.repeat.set(18, 18);
+    comoLawnTex.needsUpdate = true;
+    const comoLawnMat = createToonMaterial(0xdbe8c4, { map: comoLawnTex, noRim: true });
+    const comoSlabGeo = new THREE.BoxGeometry(335, 2.2, 335);
+    const comoSlab = new THREE.Mesh(comoSlabGeo, [
       seawallMat,
       seawallMat,
-      quayMat,
-      quayMat,
+      comoLawnMat,
+      comoLawnMat,
       seawallMat,
       seawallMat,
     ]);
-    dockSlab.position.set(167.5, -1.38, 167.5);
-    dockSlab.receiveShadow = true;
-    this.root.add(dockSlab);
+    comoSlab.position.set(167.5, -1.38, 167.5);
+    comoSlab.receiveShadow = true;
+    this.root.add(comoSlab);
 
-    // Warm cream travertine quay edge coping
-    const eastTrimGeo = new THREE.BoxGeometry(2.4, 0.36, 336);
-    const eastTrim = new THREE.Mesh(eastTrimGeo, copingMat);
+    // Lake Como sunlit travertine promenade walkway apron bordering the east & south shores
+    const promTex = createConcreteTexture();
+    promTex.repeat.set(3, 18);
+    const promMat = createToonMaterial(0xffffff, { map: promTex, noRim: true });
+    const eastProm = new THREE.Mesh(new THREE.BoxGeometry(28, 0.08, 335), promMat);
+    eastProm.position.set(321, -0.25, 167.5);
+    eastProm.receiveShadow = true;
+    this.root.add(eastProm);
+
+    const southPromTex = promTex.clone();
+    southPromTex.repeat.set(18, 3);
+    southPromTex.needsUpdate = true;
+    const southProm = new THREE.Mesh(new THREE.BoxGeometry(335, 0.08, 28), createToonMaterial(0xffffff, { map: southPromTex, noRim: true }));
+    southProm.position.set(167.5, -0.25, 321);
+    southProm.receiveShadow = true;
+    this.root.add(southProm);
+
+    // Warm cream travertine lakeside coping & classic brass/espresso bollards
+    const eastTrim = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.36, 336), copingMat);
     eastTrim.position.set(334.2, -0.14, 168);
     eastTrim.receiveShadow = true;
     this.root.add(eastTrim);
 
-    const southTrimGeo = new THREE.BoxGeometry(336, 0.36, 2.4);
-    const southTrim = new THREE.Mesh(southTrimGeo, copingMat);
-    southTrim.position.set(168, -0.14, 334.2);
-    southTrim.receiveShadow = true;
-    this.root.add(southTrim);
+    const southTrim = new THREE.BoxGeometry(336, 0.36, 2.4);
+    const southTrimMesh = new THREE.Mesh(southTrim, copingMat);
+    southTrimMesh.position.set(168, -0.14, 334.2);
+    southTrimMesh.receiveShadow = true;
+    this.root.add(southTrimMesh);
 
-    // Classic cast-iron & brass Mediterranean mooring bollards along Porto Vecchio quay
-    const bollardGeo = new THREE.CylinderGeometry(0.6, 0.82, 1.25, 10);
+    const bollardGeo = new THREE.CylinderGeometry(0.5, 0.72, 1.15, 10);
     const bollardMat = createToonMaterial(0x4a3b30);
     const bollardPositions: Array<[number, number]> = [];
     for (let z = 25; z <= 320; z += 34) bollardPositions.push([331.5, z]);
@@ -258,13 +350,127 @@ export class WorldBuilder {
     bollardInst.castShadow = true;
     bollardInst.receiveShadow = true;
     bollardPositions.forEach(([bx, bz], i) => {
-      this.dummyObj.position.set(bx, 0.4, bz);
+      this.dummyObj.position.set(bx, 0.38, bz);
       this.dummyObj.rotation.set(0, 0, 0);
       this.dummyObj.scale.set(1, 1, 1);
       this.dummyObj.updateMatrix();
       bollardInst.setMatrixAt(i, this.dummyObj.matrix);
     });
     this.root.add(bollardInst);
+  }
+
+  // ---------------------------------------------------------------------------
+  // 2b. FLORENCE ARNO BRIDGES & ICONIC PONTE VECCHIO (z = -180)!
+  // ---------------------------------------------------------------------------
+  private buildArnoBridgesAndPonteVecchio(): void {
+    const stoneMat = createToonMaterial(0xefe1c8);
+    const trimMat = createToonMaterial(0xd8c39f);
+    const pastelWallA = createToonMaterial(0xf5d6a6);
+    const pastelWallB = createToonMaterial(0xeab598);
+    const pastelWallC = createToonMaterial(0xf7ead2);
+    const roofMat = createToonMaterial(0xffffff, { map: createTerracottaRoofTexture('#c65d3b') });
+
+    // Low stone parapet walls lining flush bridges at z = -360, -270, -90, 0
+    for (const bz of [-360, -270, -90, 0]) {
+      for (const side of [-1, 1]) {
+        const wall = new THREE.Mesh(new THREE.BoxGeometry(30, 1.3, 1.4), stoneMat);
+        wall.position.set(ARNO_RIVER.centerX, 0.6, bz + side * 14.5);
+        wall.castShadow = true;
+        wall.receiveShadow = true;
+        this.root.add(wall);
+      }
+    }
+
+    // ICONIC PONTE VECCHIO spanning the Arno River along z = -180 (wide clear road underneath!)
+    const pv = LANDMARK_SPOTS.ponteVecchio;
+    const g = new THREE.Group();
+    g.position.set(pv.x, 0, pv.z);
+    this.root.add(g);
+
+    const wallMats = [pastelWallA, pastelWallB, pastelWallC];
+    for (const side of [-1, 1]) {
+      const sz = side * 15.8;
+      // Stone deck apron flanking road
+      const apron = new THREE.Mesh(new THREE.BoxGeometry(pv.spanX + 4, 1.1, 4.4), trimMat);
+      apron.position.set(0, 0.0, sz);
+      apron.receiveShadow = true;
+      g.add(apron);
+
+      // 3 overhanging medieval goldsmith shops along each side of Ponte Vecchio!
+      for (let i = -1; i <= 1; i++) {
+        const shopW = 9.0;
+        const shopH = 7.4 + (i === 0 ? 1.4 : 0);
+        const shop = new THREE.Mesh(
+          new THREE.BoxGeometry(shopW, shopH, 4.4),
+          wallMats[Math.abs(i + (side > 0 ? 1 : 0)) % wallMats.length],
+        );
+        shop.position.set(i * 10.2, shopH * 0.5 + 0.5, sz);
+        shop.castShadow = true;
+        shop.receiveShadow = true;
+        g.add(shop);
+
+        const roof = new THREE.Mesh(new THREE.ConeGeometry(6.6, 2.8, 4), roofMat);
+        roof.rotation.y = Math.PI * 0.25;
+        roof.scale.set(1.05, 1, 0.55);
+        roof.position.set(i * 10.2, shopH + 1.8, sz);
+        roof.castShadow = true;
+        g.add(roof);
+      }
+
+      // Classical sunlit Vasari Corridor archway framing the entrance overhead
+      const archBeam = new THREE.Mesh(new THREE.BoxGeometry(28, 1.3, 1.6), stoneMat);
+      archBeam.position.set(0, 8.8, sz - side * 2.0);
+      g.add(archBeam);
+    }
+
+    // Subtle stone arch piers tucked below water level beneath the road
+    for (const px of [-9, 9]) {
+      const pier = new THREE.Mesh(new THREE.BoxGeometry(2.6, 2.2, 36), trimMat);
+      pier.position.set(px, -1.0, 0);
+      g.add(pier);
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // 2c. LAKE COMO PRE-ALPS MOUNTAIN BACKDROP (Dramatic Horizon Silhouette!)
+  // ---------------------------------------------------------------------------
+  private buildComoMountains(): void {
+    const alpineLowerMat = createToonMaterial(0x6e8fa3, { noRim: true });
+    const alpineMidMat = createToonMaterial(0x88a8ba, { noRim: true });
+    const snowCapMat = createToonMaterial(0xf5f8fc, { noRim: true });
+
+    const peaks: Array<[number, number, number, number, boolean]> = [
+      // [x, z, radius, height, snowCap] framing Lake Como's east & south horizons!
+      [485, 85, 76, 82, false],
+      [515, 210, 92, 118, true],
+      [495, 345, 88, 108, true],
+      [430, 445, 84, 96, true],
+      [300, 485, 96, 112, true],
+      [160, 495, 82, 88, false],
+      [45, 470, 68, 66, false],
+      // Distant soft Riviera coastal headland hills behind Amalfi
+      [-480, 40, 74, 58, false],
+      [-495, 195, 82, 64, false],
+    ];
+
+    for (let i = 0; i < peaks.length; i++) {
+      const [px, pz, rad, h, snow] = peaks[i];
+      const cone = new THREE.Mesh(
+        new THREE.ConeGeometry(rad, h, 7),
+        i % 2 === 0 ? alpineLowerMat : alpineMidMat,
+      );
+      cone.position.set(px, h * 0.5 - 3, pz);
+      cone.rotation.y = i * 0.7;
+      this.root.add(cone);
+
+      if (snow) {
+        const capH = h * 0.34;
+        const cap = new THREE.Mesh(new THREE.ConeGeometry(rad * 0.35, capH, 7), snowCapMat);
+        cap.position.set(px, h - capH * 0.5 - 2.6, pz);
+        cap.rotation.y = i * 0.7;
+        this.root.add(cap);
+      }
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -319,11 +525,11 @@ export class WorldBuilder {
   private buildRoadsAndPads(map: WorldMapData): void {
     const baseAsphalt = createAsphaltTexture();
 
-    const makeAsphaltMat = (repeatU: number, repeatV: number): THREE.MeshLambertMaterial => {
+    const makeAsphaltMat = (repeatU: number, repeatV: number): THREE.MeshToonMaterial => {
       const tex = baseAsphalt.clone();
       tex.repeat.set(Math.max(1, repeatU), Math.max(1, repeatV));
       tex.needsUpdate = true;
-      return createToonMaterial(0xffffff, { map: tex });
+      return createToonMaterial(0xffffff, { map: tex, noRim: true });
     };
 
     for (const pad of map.asphaltPads) {
@@ -489,22 +695,21 @@ export class WorldBuilder {
       }
     }
 
-    const rcx = HERO_ROUNDABOUT.x;
-    const rcz = HERO_ROUNDABOUT.z;
-    for (let i = 0; i < 30; i++) {
-      const a = (i / 30) * Math.PI * 2;
-      pushQuad(rcx + Math.cos(a) * 42.5, rcz + Math.sin(a) * 42.5, 0.55, 4.6, -a);
-    }
-    for (let i = 0; i < 64; i++) {
-      const a = (i / 64) * Math.PI * 2;
-      if (i % 7 === 0) continue;
-      pushQuad(rcx + Math.cos(a) * 27.6, rcz + Math.sin(a) * 27.6, 0.36, 2.5, -a);
-      pushQuad(rcx + Math.cos(a) * 28.5, rcz + Math.sin(a) * 28.5, 0.28, 2.3, -a);
-    }
-
-    for (let i = 0; i < 18; i++) {
-      const a = (i / 18) * Math.PI * 2;
-      pushQuad(DOCKS_DRIFT_DONUT.x + Math.cos(a) * 22.5, DOCKS_DRIFT_DONUT.z + Math.sin(a) * 22.5, 0.5, 4.0, -a);
+    for (const rb of map.roundabouts) {
+      const laneR = rb.innerR + (rb.outerR - rb.innerR) * 0.48;
+      const dashCount = rb.isHero ? 30 : Math.max(18, Math.round(rb.outerR * 0.46));
+      for (let i = 0; i < dashCount; i++) {
+        const a = (i / dashCount) * Math.PI * 2;
+        pushQuad(rb.x + Math.cos(a) * laneR, rb.z + Math.sin(a) * laneR, 0.52, 4.4, -a);
+      }
+      if (rb.isHero) {
+        for (let i = 0; i < 64; i++) {
+          const a = (i / 64) * Math.PI * 2;
+          if (i % 7 === 0) continue;
+          pushQuad(rb.x + Math.cos(a) * 27.6, rb.z + Math.sin(a) * 27.6, 0.36, 2.5, -a);
+          pushQuad(rb.x + Math.cos(a) * 28.5, rb.z + Math.sin(a) * 28.5, 0.28, 2.3, -a);
+        }
+      }
     }
 
     for (const cw of map.crosswalks) {
@@ -562,229 +767,218 @@ export class WorldBuilder {
   }
 
   // ---------------------------------------------------------------------------
-  // 7. PIAZZA DEL SOLE HERO ROUNDABOUT (Coral-Red & Cream GP Curbs + Turquoise Mosaic!)
+  // 7. ALL 5 GRAND ITALIAN PIAZZAS (Roman Cobblestones & Peach/Cream Apex Curbs!)
   // ---------------------------------------------------------------------------
-  private buildHeroRoundabout(): void {
-    const cx = HERO_ROUNDABOUT.x;
-    const cz = HERO_ROUNDABOUT.z;
-    const group = new THREE.Group();
-    group.position.set(cx, 0, cz);
-    this.root.add(group);
-
-    const asphaltTex = createAsphaltTexture().clone();
-    asphaltTex.repeat.set(5, 5);
-    asphaltTex.needsUpdate = true;
-    const roadRingGeo = new THREE.RingGeometry(24.8, 62.6, 72);
-    roadRingGeo.rotateX(-Math.PI / 2);
-    const roadRing = new THREE.Mesh(roadRingGeo, createToonMaterial(0xffffff, { map: asphaltTex }));
-    roadRing.position.y = 0.018;
-    roadRing.receiveShadow = true;
-    group.add(roadRing);
-
-    // Outer sunlit travertine flagstone plaza collar in 4 curved quarter-arcs
-    const swTex = createSidewalkTexture().clone();
-    swTex.repeat.set(6, 6);
-    swTex.needsUpdate = true;
-    const swMat = createToonMaterial(0xffffff, { map: swTex });
-    const halfGapRad = Math.asin(14.5 / 62) + 0.03;
-    for (let q = 0; q < 4; q++) {
-      const startA = q * (Math.PI * 0.5) + halfGapRad;
-      const endA = (q + 1) * (Math.PI * 0.5) - halfGapRad;
-      const arcShape = new THREE.Shape();
-      arcShape.absarc(0, 0, 74, startA, endA, false);
-      arcShape.absarc(0, 0, 62, endA, startA, true);
-      arcShape.closePath();
-
-      const extrudeGeo = new THREE.ExtrudeGeometry(arcShape, {
-        depth: 0.3,
-        bevelEnabled: false,
-        curveSegments: 22,
-      });
-      extrudeGeo.rotateX(Math.PI / 2);
-      const uvAttr = extrudeGeo.attributes.uv;
-      const posAttr = extrudeGeo.attributes.position;
-      for (let i = 0; i < posAttr.count; i++) {
-        uvAttr.setXY(i, posAttr.getX(i) / 20, posAttr.getZ(i) / 20);
-      }
-      const swMesh = new THREE.Mesh(extrudeGeo, swMat);
-      swMesh.position.y = 0.3;
-      swMesh.receiveShadow = true;
-      swMesh.castShadow = true;
-      group.add(swMesh);
-    }
-
-    // 3D Coral-Red (#d9534f) & Cream (#f7eedc) Grand Prix Apex Curbs (48 smooth beveled stones!)
-    const curbSegs = 48;
-    const coralCurbMat = createToonMaterial(0xd9534f);
-    const creamCurbMat = createToonMaterial(0xf7eedc);
-    const arcStep = (Math.PI * 2) / curbSegs;
-    const segLen = 2 * 25.05 * Math.sin(arcStep * 0.5) + 0.14;
-    const curbBlockGeo = new THREE.BoxGeometry(1.9, 0.42, segLen);
-    const coralInst = new THREE.InstancedMesh(curbBlockGeo, coralCurbMat, curbSegs / 2);
-    const creamInst = new THREE.InstancedMesh(curbBlockGeo, creamCurbMat, curbSegs / 2);
-    coralInst.castShadow = true;
-    coralInst.receiveShadow = true;
-    creamInst.castShadow = true;
-    creamInst.receiveShadow = true;
-
-    let rIdx = 0;
-    let wIdx = 0;
-    for (let i = 0; i < curbSegs; i++) {
-      const a = (i + 0.5) * arcStep;
-      this.dummyObj.position.set(Math.cos(a) * 25.05, 0.21, Math.sin(a) * 25.05);
-      this.dummyObj.rotation.set(0, -a, 0);
-      this.dummyObj.scale.set(1, 1, 1);
-      this.dummyObj.updateMatrix();
-      if (i % 2 === 0) coralInst.setMatrixAt(rIdx++, this.dummyObj.matrix);
-      else creamInst.setMatrixAt(wIdx++, this.dummyObj.matrix);
-    }
-    group.add(coralInst, creamInst);
-
-    // -------------------------------------------------------------------------
-    // PIAZZA TREVI FOUNTAIN BASIN (fits cleanly inside r <= 24.1 GP curb!)
-    // -------------------------------------------------------------------------
+  private buildAllPiazzas(roundabouts: RoundaboutDef[]): void {
+    const cobbleTex = createCobblestoneTexture();
+    const peachCurbMat = createToonMaterial(0xf0a27c); // Warm peach (#FFC8A2 family)
+    const creamCurbMat = createToonMaterial(0xfaf2e3);
+    const swBaseTex = createSidewalkTexture();
     const travertineRimMat = createToonMaterial(0xf3e7cf);
     const travertineStepMat = createToonMaterial(0xe6d4b3);
     const bollardStoneMat = createToonMaterial(0xede0c5);
 
-    // Outer stepped Roman travertine parapet rim (r = 22.3..24.1, height 0.92)
-    const outerRimShape = new THREE.Shape();
-    outerRimShape.absarc(0, 0, 24.1, 0, Math.PI * 2, false);
-    const outerRimHole = new THREE.Path();
-    outerRimHole.absarc(0, 0, 22.2, 0, Math.PI * 2, true);
-    outerRimShape.holes.push(outerRimHole);
-    const outerRimGeo = new THREE.ExtrudeGeometry(outerRimShape, {
-      depth: 0.92,
-      bevelEnabled: false,
-      curveSegments: 64,
-    });
-    outerRimGeo.rotateX(Math.PI / 2);
-    const outerRimMesh = new THREE.Mesh(outerRimGeo, travertineRimMat);
-    outerRimMesh.position.y = 0.92;
-    outerRimMesh.castShadow = true;
-    outerRimMesh.receiveShadow = true;
-    group.add(outerRimMesh);
+    for (const rb of roundabouts) {
+      const group = new THREE.Group();
+      group.position.set(rb.x, 0, rb.z);
+      this.root.add(group);
 
-    // Inner descended Roman coin-tossing step ledge (r = 20.4..22.3, height 0.56)
-    const stepShape = new THREE.Shape();
-    stepShape.absarc(0, 0, 22.35, 0, Math.PI * 2, false);
-    const stepHole = new THREE.Path();
-    stepHole.absarc(0, 0, 20.3, 0, Math.PI * 2, true);
-    stepShape.holes.push(stepHole);
-    const stepGeo = new THREE.ExtrudeGeometry(stepShape, {
-      depth: 0.56,
-      bevelEnabled: false,
-      curveSegments: 60,
-    });
-    stepGeo.rotateX(Math.PI / 2);
-    const stepMesh = new THREE.Mesh(stepGeo, travertineStepMat);
-    stepMesh.position.y = 0.56;
-    stepMesh.receiveShadow = true;
-    group.add(stepMesh);
+      // Textured Roman "Sampietrini" cobblestone piazza road ring!
+      const cTex = cobbleTex.clone();
+      const rep = Math.max(4, Math.round(rb.outerR / 10));
+      cTex.repeat.set(rep, rep);
+      cTex.needsUpdate = true;
+      const roadRingGeo = new THREE.RingGeometry(rb.innerR - 0.8, rb.outerR + 0.8, 72);
+      roadRingGeo.rotateX(-Math.PI / 2);
+      const roadRing = new THREE.Mesh(
+        roadRingGeo,
+        createToonMaterial(0xffffff, { map: cTex, noRim: true }),
+      );
+      roadRing.position.y = 0.018;
+      roadRing.receiveShadow = true;
+      group.add(roadRing);
 
-    // 24 classic short Roman travertine bollards crowning the fountain parapet rim!
-    const bolGeo = new THREE.CylinderGeometry(0.32, 0.42, 0.95, 10);
-    const bolCapGeo = new THREE.SphereGeometry(0.34, 8, 6);
-    const bolCount = 24;
-    const bolInst = new THREE.InstancedMesh(bolGeo, bollardStoneMat, bolCount);
-    const bolCapInst = new THREE.InstancedMesh(bolCapGeo, travertineRimMat, bolCount);
-    bolInst.castShadow = true;
-    bolInst.receiveShadow = true;
-    for (let i = 0; i < bolCount; i++) {
-      const a = (i / bolCount) * Math.PI * 2;
-      const bx = Math.cos(a) * 23.15;
-      const bz = Math.sin(a) * 23.15;
-      this.dummyObj.position.set(bx, 1.38, bz);
-      this.dummyObj.rotation.set(0, 0, 0);
-      this.dummyObj.scale.set(1, 1, 1);
-      this.dummyObj.updateMatrix();
-      bolInst.setMatrixAt(i, this.dummyObj.matrix);
+      // Outer sunlit travertine flagstone collar in 4 curved quarter-arcs
+      const swTex = swBaseTex.clone();
+      swTex.repeat.set(5, 5);
+      swTex.needsUpdate = true;
+      const swMat = createToonMaterial(0xffffff, { map: swTex, noRim: true });
+      const halfGapRad = Math.min(0.45, Math.asin(Math.min(0.9, 14.5 / rb.outerR)) + 0.03);
+      for (let q = 0; q < 4; q++) {
+        const startA = q * (Math.PI * 0.5) + halfGapRad;
+        const endA = (q + 1) * (Math.PI * 0.5) - halfGapRad;
+        if (endA <= startA) continue;
+        const arcShape = new THREE.Shape();
+        arcShape.absarc(0, 0, rb.outerR + 10.5, startA, endA, false);
+        arcShape.absarc(0, 0, rb.outerR, endA, startA, true);
+        arcShape.closePath();
 
-      this.dummyObj.position.set(bx, 1.88, bz);
-      this.dummyObj.updateMatrix();
-      bolCapInst.setMatrixAt(i, this.dummyObj.matrix);
+        const extrudeGeo = new THREE.ExtrudeGeometry(arcShape, {
+          depth: 0.3,
+          bevelEnabled: false,
+          curveSegments: 20,
+        });
+        extrudeGeo.rotateX(Math.PI / 2);
+        const uvAttr = extrudeGeo.attributes.uv;
+        const posAttr = extrudeGeo.attributes.position;
+        for (let i = 0; i < posAttr.count; i++) {
+          uvAttr.setXY(i, posAttr.getX(i) / 20, posAttr.getZ(i) / 20);
+        }
+        const swMesh = new THREE.Mesh(extrudeGeo, swMat);
+        swMesh.position.y = 0.3;
+        swMesh.receiveShadow = true;
+        swMesh.castShadow = true;
+        group.add(swMesh);
+      }
+
+      // 3D Warm Peach (#f0a27c) & Cream (#faf2e3) Grand Prix Apex Curbs!
+      const curbSegs = rb.isHero ? 48 : 36;
+      const curbR = rb.innerR - 0.85;
+      const arcStep = (Math.PI * 2) / curbSegs;
+      const segLen = 2 * curbR * Math.sin(arcStep * 0.5) + 0.14;
+      const curbBlockGeo = new THREE.BoxGeometry(1.85, 0.42, segLen);
+      const peachInst = new THREE.InstancedMesh(curbBlockGeo, peachCurbMat, Math.ceil(curbSegs / 2));
+      const creamInst = new THREE.InstancedMesh(curbBlockGeo, creamCurbMat, Math.floor(curbSegs / 2));
+      peachInst.castShadow = true;
+      peachInst.receiveShadow = true;
+      creamInst.castShadow = true;
+      creamInst.receiveShadow = true;
+
+      let pIdx = 0;
+      let wIdx = 0;
+      for (let i = 0; i < curbSegs; i++) {
+        const a = (i + 0.5) * arcStep;
+        this.dummyObj.position.set(Math.cos(a) * curbR, 0.21, Math.sin(a) * curbR);
+        this.dummyObj.rotation.set(0, -a, 0);
+        this.dummyObj.scale.set(1, 1, 1);
+        this.dummyObj.updateMatrix();
+        if (i % 2 === 0) peachInst.setMatrixAt(pIdx++, this.dummyObj.matrix);
+        else creamInst.setMatrixAt(wIdx++, this.dummyObj.matrix);
+      }
+      group.add(peachInst, creamInst);
+
+      if (rb.theme === 'trevi') {
+        // PIAZZA TREVI FOUNTAIN BASIN (Center (0, 0), fits cleanly inside r <= 24.1!)
+        const outerRimShape = new THREE.Shape();
+        outerRimShape.absarc(0, 0, 24.1, 0, Math.PI * 2, false);
+        const outerRimHole = new THREE.Path();
+        outerRimHole.absarc(0, 0, 22.2, 0, Math.PI * 2, true);
+        outerRimShape.holes.push(outerRimHole);
+        const outerRimGeo = new THREE.ExtrudeGeometry(outerRimShape, {
+          depth: 0.92,
+          bevelEnabled: false,
+          curveSegments: 64,
+        });
+        outerRimGeo.rotateX(Math.PI / 2);
+        const outerRimMesh = new THREE.Mesh(outerRimGeo, travertineRimMat);
+        outerRimMesh.position.y = 0.92;
+        outerRimMesh.castShadow = true;
+        outerRimMesh.receiveShadow = true;
+        group.add(outerRimMesh);
+
+        const stepShape = new THREE.Shape();
+        stepShape.absarc(0, 0, 22.35, 0, Math.PI * 2, false);
+        const stepHole = new THREE.Path();
+        stepHole.absarc(0, 0, 20.3, 0, Math.PI * 2, true);
+        stepShape.holes.push(stepHole);
+        const stepGeo = new THREE.ExtrudeGeometry(stepShape, {
+          depth: 0.56,
+          bevelEnabled: false,
+          curveSegments: 60,
+        });
+        stepGeo.rotateX(Math.PI / 2);
+        const stepMesh = new THREE.Mesh(stepGeo, travertineStepMat);
+        stepMesh.position.y = 0.56;
+        stepMesh.receiveShadow = true;
+        group.add(stepMesh);
+
+        // 24 classic short Roman travertine bollards crowning the parapet rim
+        const bolGeo = new THREE.CylinderGeometry(0.32, 0.42, 0.95, 10);
+        const bolCapGeo = new THREE.SphereGeometry(0.34, 8, 6);
+        const bolCount = 24;
+        const bolInst = new THREE.InstancedMesh(bolGeo, bollardStoneMat, bolCount);
+        const bolCapInst = new THREE.InstancedMesh(bolCapGeo, travertineRimMat, bolCount);
+        bolInst.castShadow = true;
+        bolInst.receiveShadow = true;
+        for (let i = 0; i < bolCount; i++) {
+          const a = (i / bolCount) * Math.PI * 2;
+          const bx = Math.cos(a) * 23.15;
+          const bz = Math.sin(a) * 23.15;
+          this.dummyObj.position.set(bx, 1.38, bz);
+          this.dummyObj.rotation.set(0, 0, 0);
+          this.dummyObj.scale.set(1, 1, 1);
+          this.dummyObj.updateMatrix();
+          bolInst.setMatrixAt(i, this.dummyObj.matrix);
+
+          this.dummyObj.position.set(bx, 1.88, bz);
+          this.dummyObj.updateMatrix();
+          bolCapInst.setMatrixAt(i, this.dummyObj.matrix);
+        }
+        group.add(bolInst, bolCapInst);
+
+        const basinFloor = new THREE.Mesh(
+          new THREE.CylinderGeometry(20.5, 20.5, 0.25, 56),
+          createToonMaterial(0x88d4d9, { noRim: true }),
+        );
+        basinFloor.position.y = 0.14;
+        basinFloor.receiveShadow = true;
+        group.add(basinFloor);
+
+        // 90 glinting golden wishing coins scattered on the southern basin floor
+        const coinCount = 90;
+        const coinGeo = new THREE.CylinderGeometry(0.24, 0.24, 0.06, 8);
+        const coinMat = createGlossyRivieraMaterial(0xffd24a, {
+          roughness: 0.2,
+          metalness: 0.75,
+          emissive: 0xe6a825,
+          emissiveIntensity: 0.35,
+        });
+        this.nightAccentMats.push({ mat: coinMat, dayIntensity: 0.3, nightIntensity: 1.1 });
+        const coinInst = new THREE.InstancedMesh(coinGeo, coinMat, coinCount);
+        for (let i = 0; i < coinCount; i++) {
+          const a = 0.08 + ((i * 2.39996) % (Math.PI - 0.16));
+          const r = 4.5 + ((i * 7.31) % 14.5);
+          this.dummyObj.position.set(Math.cos(a) * r, 0.3, Math.sin(a) * r);
+          this.dummyObj.rotation.set(0, i * 0.7, 0);
+          this.dummyObj.scale.setScalar(0.85 + (i % 3) * 0.2);
+          this.dummyObj.updateMatrix();
+          coinInst.setMatrixAt(i, this.dummyObj.matrix);
+        }
+        group.add(coinInst);
+
+        const treviWater = createTreviWaterTexture().clone();
+        treviWater.repeat.set(2.4, 2.4);
+        treviWater.needsUpdate = true;
+        this.treviWaterTex = treviWater;
+
+        const poolMat = createToonMaterial(0xffffff, {
+          map: treviWater,
+          emissive: 0x26b5c2,
+          emissiveIntensity: 0.22,
+          transparent: true,
+          opacity: 0.84,
+          noRim: true,
+        });
+        this.nightAccentMats.push({ mat: poolMat, dayIntensity: 0.2, nightIntensity: 0.85 });
+        const poolGeo = new THREE.CircleGeometry(20.45, 56);
+        poolGeo.rotateX(-Math.PI / 2);
+        const poolMesh = new THREE.Mesh(poolGeo, poolMat);
+        poolMesh.position.y = 0.44;
+        poolMesh.receiveShadow = true;
+        group.add(poolMesh);
+      } else {
+        // Warm travertine/sandstone raised center plaza plinth for all 4 quadrant piazzas
+        const plinth = new THREE.Mesh(
+          new THREE.CylinderGeometry(rb.innerR - 1.5, rb.innerR - 1.0, 0.38, 48),
+          rb.theme === 'como'
+            ? createToonMaterial(0xdbe6c8, { noRim: true })
+            : travertineStepMat,
+        );
+        plinth.position.y = 0.19;
+        plinth.receiveShadow = true;
+        group.add(plinth);
+      }
     }
-    group.add(bolInst, bolCapInst);
-
-    // Shallow marble basin floor (r = 20.5)
-    const basinFloorGeo = new THREE.CylinderGeometry(20.5, 20.5, 0.25, 56);
-    const basinFloor = new THREE.Mesh(basinFloorGeo, createToonMaterial(0x88d4d9));
-    basinFloor.position.y = 0.14;
-    basinFloor.receiveShadow = true;
-    group.add(basinFloor);
-
-    // 90 glinting golden wishing coins scattered on the shallow southern turquoise basin floor!
-    const coinCount = 90;
-    const coinGeo = new THREE.CylinderGeometry(0.24, 0.24, 0.06, 8);
-    const coinMat = createGlossyRivieraMaterial(0xffd24a, {
-      roughness: 0.2,
-      metalness: 0.75,
-      emissive: 0xe6a825,
-      emissiveIntensity: 0.35,
-    });
-    this.nightAccentMats.push({ mat: coinMat, dayIntensity: 0.3, nightIntensity: 1.1 });
-    const coinInst = new THREE.InstancedMesh(coinGeo, coinMat, coinCount);
-    for (let i = 0; i < coinCount; i++) {
-      // Spread across the wide open southern & lateral basin floor (z > -2)
-      const a = 0.08 + ((i * 2.39996) % (Math.PI - 0.16));
-      const r = 4.5 + ((i * 7.31) % 14.5);
-      this.dummyObj.position.set(Math.cos(a) * r, 0.3, Math.sin(a) * r);
-      this.dummyObj.rotation.set(0, i * 0.7, 0);
-      this.dummyObj.scale.setScalar(0.85 + (i % 3) * 0.2);
-      this.dummyObj.updateMatrix();
-      coinInst.setMatrixAt(i, this.dummyObj.matrix);
-    }
-    group.add(coinInst);
-
-    // Brilliant shimmering turquoise Trevi reflecting pool surface!
-    const treviWater = createTreviWaterTexture().clone();
-    treviWater.repeat.set(2.4, 2.4);
-    treviWater.needsUpdate = true;
-    this.treviWaterTex = treviWater;
-
-    const poolMat = createToonMaterial(0xffffff, {
-      map: treviWater,
-      emissive: 0x26b5c2,
-      emissiveIntensity: 0.22,
-      transparent: true,
-      opacity: 0.84,
-    });
-    this.nightAccentMats.push({ mat: poolMat, dayIntensity: 0.2, nightIntensity: 0.85 });
-    const poolGeo = new THREE.CircleGeometry(20.45, 56);
-    poolGeo.rotateX(-Math.PI / 2);
-    const poolMesh = new THREE.Mesh(poolGeo, poolMat);
-    poolMesh.position.y = 0.44;
-    poolMesh.receiveShadow = true;
-    group.add(poolMesh);
-  }
-
-  // ---------------------------------------------------------------------------
-  // 8. PORTO VECCHIO DRIFT DONUT CENTER ISLAND
-  // ---------------------------------------------------------------------------
-  private buildPortoDonutCenter(): void {
-    const cx = DOCKS_DRIFT_DONUT.x;
-    const cz = DOCKS_DRIFT_DONUT.z;
-
-    const curbMat = createToonMaterial(0xffffff, { map: createHazardStripeTexture() });
-    const islandPadGeo = new THREE.BoxGeometry(26, 0.45, 26);
-    const islandPad = new THREE.Mesh(islandPadGeo, curbMat);
-    islandPad.position.set(cx, 0.22, cz);
-    islandPad.receiveShadow = true;
-    islandPad.castShadow = true;
-    this.root.add(islandPad);
-
-    const mastGeo = new THREE.CylinderGeometry(0.42, 0.8, 18, 10);
-    const mast = new THREE.Mesh(mastGeo, createToonMaterial(0x5a4636));
-    mast.position.set(cx, 9.0, cz);
-    mast.castShadow = true;
-    this.root.add(mast);
-
-    const headGeo = new THREE.BoxGeometry(5.2, 1.3, 1.3);
-    const headMat = createToonMaterial(0xfff0c2, { emissive: 0xffd97d, emissiveIntensity: 0.45 });
-    this.nightAccentMats.push({ mat: headMat, dayIntensity: 0.35, nightIntensity: 1.6 });
-    const head = new THREE.Mesh(headGeo, headMat);
-    head.position.set(cx, 18.2, cz);
-    this.root.add(head);
   }
 
   // ---------------------------------------------------------------------------
@@ -832,11 +1026,11 @@ export class WorldBuilder {
   // 10. MEDITERRANEAN STUCCO VILLAS (Terracotta Tile Roofs & Café Awnings!)
   // ---------------------------------------------------------------------------
   private buildBuildings(buildings: BuildingDef[]): void {
-    const facadeMatCache = new Map<string, THREE.MeshLambertMaterial>();
-    const roofMatCache = new Map<string, THREE.MeshLambertMaterial>();
-    const awningMatCache = new Map<string, THREE.MeshLambertMaterial>();
+    const facadeMatCache = new Map<string, THREE.MeshToonMaterial>();
+    const roofMatCache = new Map<string, THREE.MeshToonMaterial>();
+    const awningMatCache = new Map<string, THREE.MeshToonMaterial>();
 
-    const getFacadeMat = (b: BuildingDef): THREE.MeshLambertMaterial => {
+    const getFacadeMat = (b: BuildingDef): THREE.MeshToonMaterial => {
       const style = b.kind === 'beach_hut' ? 'shop' : b.kind;
       const key = `${b.wallColor}_${style}_${b.floors}`;
       let mat = facadeMatCache.get(key);
@@ -855,7 +1049,7 @@ export class WorldBuilder {
       return mat;
     };
 
-    const getRoofMat = (hex: string): THREE.MeshLambertMaterial => {
+    const getRoofMat = (hex: string): THREE.MeshToonMaterial => {
       let mat = roofMatCache.get(hex);
       if (!mat) {
         const tex = createTerracottaRoofTexture(hex).clone();
@@ -867,7 +1061,7 @@ export class WorldBuilder {
       return mat;
     };
 
-    const getAwningMat = (hex: string): THREE.MeshLambertMaterial => {
+    const getAwningMat = (hex: string): THREE.MeshToonMaterial => {
       let mat = awningMatCache.get(hex);
       if (!mat) {
         mat = createToonMaterial(0xffffff, { map: createAwningTexture(hex) });
@@ -1010,7 +1204,7 @@ export class WorldBuilder {
   // 11. PORTO VECCHIO HARBOR CONTAINERS
   // ---------------------------------------------------------------------------
   private buildContainers(map: WorldMapData): void {
-    const matCache = new Map<string, THREE.MeshLambertMaterial>();
+    const matCache = new Map<string, THREE.MeshToonMaterial>();
     for (const c of map.containers) {
       const key = `${c.color}_${c.code}`;
       let mat = matCache.get(key);
@@ -1098,6 +1292,7 @@ export class WorldBuilder {
     const lemonTrees = map.trees.filter((t) => t.kind === 'lemon' || t.kind === 'green');
     const bougTrees = map.trees.filter((t) => t.kind === 'sakura');
     const palmTrees = map.trees.filter((t) => t.kind === 'palm');
+    const pineTrees = map.trees.filter((t) => t.kind === 'pine');
 
     const trunkMat = createToonMaterial(0x704e36);
     const terracottaPlanterMat = createToonMaterial(0xc65d3b);
@@ -1275,8 +1470,56 @@ export class WorldBuilder {
 
     // Sunlit Mediterranean citrus / lemon trees (lush olive-green + bright yellow lemons!)
     buildClumpyGroup(lemonTrees, 0x5d8c42, true);
-    // Vibrant Riviera magenta bougainvillea blossoms!
-    buildClumpyGroup(bougTrees, 0xdd4e8c, false);
+    // Light-pink Italian blossom tree tops (Wave 2 user preference!)
+    buildClumpyGroup(bougTrees, 0xf7bfd1, false);
+
+    // 2b) ICONIC ROMAN UMBRELLA PINES (tall reddish-brown trunk + wide flat-domed canopy!)
+    if (pineTrees.length > 0) {
+      const pTrunkGeo = new THREE.CylinderGeometry(0.32, 0.52, 8.4, 8);
+      const pTrunkMat = createToonMaterial(0x8a5b3e);
+      const pCrownGeo = new THREE.SphereGeometry(3.8, 12, 8);
+      pCrownGeo.scale(1.25, 0.42, 1.25);
+      const pCrownMat = createToonMaterial(0x4b7444);
+
+      const ptInst = new THREE.InstancedMesh(pTrunkGeo, pTrunkMat, pineTrees.length);
+      const pcInst = new THREE.InstancedMesh(pCrownGeo, pCrownMat, pineTrees.length);
+      ptInst.castShadow = true;
+      pcInst.castShadow = true;
+      pcInst.receiveShadow = true;
+
+      const pPlanters = pineTrees.filter((t) => t.inPlanter);
+      const pPlanterInst =
+        pPlanters.length > 0
+          ? new THREE.InstancedMesh(planterGeo, terracottaPlanterMat, pPlanters.length)
+          : null;
+      let ppIdx = 0;
+
+      for (let i = 0; i < pineTrees.length; i++) {
+        const t = pineTrees[i];
+        const s = t.scale;
+        const yaw = (t.seed * 1.19) % (Math.PI * 2);
+
+        this.dummyObj.position.set(t.x, 4.2 * s, t.z);
+        this.dummyObj.rotation.set(0, yaw, 0);
+        this.dummyObj.scale.set(s, s, s);
+        this.dummyObj.updateMatrix();
+        ptInst.setMatrixAt(i, this.dummyObj.matrix);
+
+        this.dummyObj.position.set(t.x, 8.8 * s, t.z);
+        this.dummyObj.updateMatrix();
+        pcInst.setMatrixAt(i, this.dummyObj.matrix);
+
+        if (t.inPlanter && pPlanterInst) {
+          this.dummyObj.position.set(t.x, 0.58, t.z);
+          this.dummyObj.rotation.set(0, 0, 0);
+          this.dummyObj.scale.set(1, 1, 1);
+          this.dummyObj.updateMatrix();
+          pPlanterInst.setMatrixAt(ppIdx++, this.dummyObj.matrix);
+        }
+      }
+      this.root.add(ptInst, pcInst);
+      if (pPlanterInst) this.root.add(pPlanterInst);
+    }
 
     // 3) COASTAL MEDITERRANEAN PALM TREES (smooth curved trunks, zero black outlines!)
     if (palmTrees.length > 0) {
@@ -1603,9 +1846,10 @@ export class WorldBuilder {
   // ---------------------------------------------------------------------------
   private buildBougainvilleaPetals(): void {
     const count = 140;
+    this.maxPetals = count;
     const petalGeo = new THREE.PlaneGeometry(0.46, 0.32);
     const petalMat = new THREE.MeshBasicMaterial({
-      color: 0xe86ba0,
+      color: 0xf7b8cd,
       side: THREE.DoubleSide,
     });
     const inst = new THREE.InstancedMesh(petalGeo, petalMat, count);
@@ -1723,9 +1967,12 @@ export class WorldBuilder {
   // 18. 4 ICONIC SOLAR RIVIERA DISTRICT LANDMARKS (Zero Collider Changes!)
   // ---------------------------------------------------------------------------
   private buildLandmarks(): void {
-    this.buildGrandHotelCampanile();
     this.buildTriumphalArch();
     this.buildTreviFountain();
+    this.buildRomeColosseum();
+    this.buildFlorenceDuomo();
+    this.buildAmalfiBelvedere();
+    this.buildComoPavilionAndBoats();
     this.buildRivieraLighthouseAndPergola();
     this.buildRivieraYachtCoaster();
   }
@@ -1868,6 +2115,7 @@ export class WorldBuilder {
     const tg = LANDMARK_SPOTS.toriiGate;
     const g = new THREE.Group();
     g.position.set(tg.x, 0, tg.z);
+    g.rotation.y = Math.PI * 0.5;
     this.root.add(g);
 
     const stoneMat = createToonMaterial(0xf0dfc0);
@@ -2578,6 +2826,319 @@ export class WorldBuilder {
   }
 
   // ---------------------------------------------------------------------------
+  // ROME QUADRANT LANDMARK: TIERED ARCHED TRAVERTINE COLOSSEUM (180, -180)!
+  // ---------------------------------------------------------------------------
+  private buildRomeColosseum(): void {
+    const cp = COLOSSEUM_PIAZZA;
+    const g = new THREE.Group();
+    g.position.set(cp.x, 0.38, cp.z);
+    this.root.add(g);
+
+    const travMat = createToonMaterial(0xeedab7, { emissive: 0xffc66e, emissiveIntensity: 0.04 });
+    const travDarkMat = createToonMaterial(0xcab087);
+    const archRecessMat = createToonMaterial(0x5a4332, { emissive: 0xffb85c, emissiveIntensity: 0.08 });
+    const sandArenaMat = createToonMaterial(0xe8cf9c, { noRim: true });
+
+    this.nightAccentMats.push(
+      { mat: travMat, dayIntensity: 0.03, nightIntensity: 0.32 },
+      { mat: archRecessMat, dayIntensity: 0.06, nightIntensity: 0.55 },
+    );
+
+    // Oval inner arena sand floor
+    const arena = new THREE.Mesh(new THREE.CylinderGeometry(16.5, 16.5, 0.3, 32), sandArenaMat);
+    arena.scale.set(1.12, 1, 0.92);
+    arena.position.y = 0.15;
+    arena.receiveShadow = true;
+    g.add(arena);
+
+    // 3 Iconic Stacked Tiered Travertine Oval Arcade Rings (with signature higher rear wall!)
+    const tiers = 3;
+    const segs = 28;
+    const rx = 21.2;
+    const rz = 17.6;
+    const tierH = 4.2;
+
+    const pierGeo = new THREE.BoxGeometry(2.1, tierH, 2.8);
+    const archVoidGeo = new THREE.BoxGeometry(2.1, tierH * 0.68, 1.8);
+    const corniceGeo = new THREE.BoxGeometry(4.4, 0.55, 3.2);
+
+    for (let t = 0; t < tiers; t++) {
+      const yCenter = t * tierH + tierH * 0.5;
+      for (let i = 0; i < segs; i++) {
+        const a = (i / segs) * Math.PI * 2;
+        // Authentic ruined stepped rim on the south-west front side on top tier!
+        if (t === 2 && a > Math.PI * 0.15 && a < Math.PI * 0.85) continue;
+
+        const px = Math.cos(a) * rx;
+        const pz = Math.sin(a) * rz;
+        const tangentY = -Math.atan2(rz * Math.cos(a), -rx * Math.sin(a));
+
+        const pier = new THREE.Mesh(pierGeo, t % 2 === 0 ? travMat : travDarkMat);
+        pier.position.set(px, yCenter, pz);
+        pier.rotation.y = tangentY;
+        pier.castShadow = true;
+        pier.receiveShadow = true;
+        g.add(pier);
+
+        // Dark recessed Roman arch void between piers
+        const aVoid = ((i + 0.5) / segs) * Math.PI * 2;
+        if (!(t === 2 && aVoid > Math.PI * 0.15 && aVoid < Math.PI * 0.85)) {
+          const vx = Math.cos(aVoid) * (rx - 0.55);
+          const vz = Math.sin(aVoid) * (rz - 0.55);
+          const vYaw = -Math.atan2(rz * Math.cos(aVoid), -rx * Math.sin(aVoid));
+          const voidMesh = new THREE.Mesh(archVoidGeo, archRecessMat);
+          voidMesh.position.set(vx, yCenter - 0.35, vz);
+          voidMesh.rotation.y = vYaw;
+          g.add(voidMesh);
+
+          const cornice = new THREE.Mesh(corniceGeo, travMat);
+          cornice.position.set(
+            Math.cos(aVoid) * rx,
+            yCenter + tierH * 0.48,
+            Math.sin(aVoid) * rz,
+          );
+          cornice.rotation.y = vYaw;
+          g.add(cornice);
+        }
+      }
+    }
+
+    // Solid upper attic crown on the iconic intact north-back arc
+    for (let i = 0; i < segs; i++) {
+      const a = (i / segs) * Math.PI * 2;
+      if (a > Math.PI * 0.1 && a < Math.PI * 0.9) continue;
+      const attic = new THREE.Mesh(new THREE.BoxGeometry(4.6, 2.8, 2.6), travMat);
+      attic.position.set(Math.cos(a) * rx, tiers * tierH + 1.4, Math.sin(a) * rz);
+      attic.rotation.y = -Math.atan2(rz * Math.cos(a), -rx * Math.sin(a));
+      attic.castShadow = true;
+      g.add(attic);
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // FLORENCE QUADRANT LANDMARK: BRUNELLESCHI'S DUOMO & CAMPANILE (-180, -180)!
+  // ---------------------------------------------------------------------------
+  private buildFlorenceDuomo(): void {
+    const fp = FLORENCE_PIAZZA;
+    const g = new THREE.Group();
+    g.position.set(fp.x, 0.38, fp.z);
+    this.root.add(g);
+
+    const duomoTex = createDuomoMarbleTexture();
+    duomoTex.repeat.set(2, 1);
+    const marbleWallMat = createToonMaterial(0xffffff, {
+      map: duomoTex,
+      emissive: 0xffdf9e,
+      emissiveIntensity: 0.04,
+    });
+    const creamMarbleMat = createToonMaterial(0xf7f1e5);
+    const terracottaDomeMat = createToonMaterial(0xffffff, {
+      map: createTerracottaRoofTexture('#c65d3b'),
+    });
+    const goldMat = createGlossyRivieraMaterial(0xf2ba38, {
+      roughness: 0.22,
+      metalness: 0.72,
+      emissive: 0xe6a022,
+      emissiveIntensity: 0.28,
+    });
+    this.nightAccentMats.push(
+      { mat: marbleWallMat, dayIntensity: 0.04, nightIntensity: 0.28 },
+      { mat: goldMat, dayIntensity: 0.25, nightIntensity: 1.15 },
+    );
+
+    // Polychrome octagonal Basilica Drum base (y = 0..10.5)
+    const drum = new THREE.Mesh(new THREE.CylinderGeometry(11.6, 12.2, 10.5, 8), marbleWallMat);
+    drum.position.set(-2.5, 5.25, 0);
+    drum.castShadow = true;
+    drum.receiveShadow = true;
+    g.add(drum);
+
+    // White Carrara marble cornice ring
+    const ring = new THREE.Mesh(new THREE.CylinderGeometry(12.2, 11.9, 1.1, 8), creamMarbleMat);
+    ring.position.set(-2.5, 10.6, 0);
+    g.add(ring);
+
+    // Iconic Terracotta Octagonal Brunelleschi Dome (Cupola!)
+    const dome = new THREE.Mesh(
+      new THREE.SphereGeometry(11.2, 8, 12, 0, Math.PI * 2, 0, Math.PI * 0.52),
+      terracottaDomeMat,
+    );
+    dome.position.set(-2.5, 10.8, 0);
+    dome.scale.set(1, 1.24, 1);
+    dome.castShadow = true;
+    g.add(dome);
+
+    // 8 crisp white marble structural ribs ascending the dome!
+    const ribGeo = new THREE.BoxGeometry(0.65, 14.5, 0.75);
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2 + Math.PI / 8;
+      const rib = new THREE.Mesh(ribGeo, creamMarbleMat);
+      rib.position.set(-2.5 + Math.cos(a) * 8.1, 16.5, Math.sin(a) * 8.1);
+      rib.rotation.y = -a;
+      rib.rotation.z = 0.58;
+      g.add(rib);
+    }
+
+    // White Marble Lantern + Golden Orb Finial crowning the Dome!
+    const lantern = new THREE.Mesh(new THREE.CylinderGeometry(2.1, 2.3, 4.6, 8), creamMarbleMat);
+    lantern.position.set(-2.5, 25.8, 0);
+    lantern.castShadow = true;
+    g.add(lantern);
+
+    const lanternSpire = new THREE.Mesh(new THREE.ConeGeometry(2.2, 3.6, 8), creamMarbleMat);
+    lanternSpire.position.set(-2.5, 29.8, 0);
+    g.add(lanternSpire);
+
+    const orb = new THREE.Mesh(new THREE.SphereGeometry(0.95, 12, 10), goldMat);
+    orb.position.set(-2.5, 32.1, 0);
+    g.add(orb);
+
+    // Giotto's tall polychrome Campanile Bell Tower right beside the Duomo!
+    const camp = new THREE.Mesh(new THREE.BoxGeometry(5.6, 28, 5.6), marbleWallMat);
+    camp.position.set(12.2, 14, 4.5);
+    camp.castShadow = true;
+    camp.receiveShadow = true;
+    g.add(camp);
+
+    const campCrown = new THREE.Mesh(new THREE.BoxGeometry(6.6, 1.8, 6.6), creamMarbleMat);
+    campCrown.position.set(12.2, 28.4, 4.5);
+    g.add(campCrown);
+  }
+
+  // ---------------------------------------------------------------------------
+  // AMALFI COAST QUADRANT LANDMARK: MAJOLICA CUPOLA & BELVEDERE (-180, 180)!
+  // ---------------------------------------------------------------------------
+  private buildAmalfiBelvedere(): void {
+    const ap = AMALFI_PIAZZA;
+    const g = new THREE.Group();
+    g.position.set(ap.x, 0.38, ap.z);
+    this.root.add(g);
+
+    const stuccoCream = createToonMaterial(0xf8eedb);
+    const stuccoCoral = createToonMaterial(0xf4b6a4);
+    const stuccoLemon = createToonMaterial(0xf8e296);
+    const majolicaMat = createToonMaterial(0xffffff, {
+      map: createAmalfiTileDomeTexture(),
+    });
+    const terracottaMat = createToonMaterial(0xffffff, {
+      map: createTerracottaRoofTexture('#c65d3b'),
+    });
+
+    // Tiered pastel Amalfi cliffside houses clustered around a sunny church cupola!
+    const churchBase = new THREE.Mesh(new THREE.CylinderGeometry(7.2, 7.6, 9.5, 12), stuccoCream);
+    churchBase.position.set(0, 4.75, 0);
+    churchBase.castShadow = true;
+    churchBase.receiveShadow = true;
+    g.add(churchBase);
+
+    // Iconic glittering yellow-and-turquoise Amalfi Majolica Dome!
+    const dome = new THREE.Mesh(
+      new THREE.SphereGeometry(6.8, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.55),
+      majolicaMat,
+    );
+    dome.position.set(0, 9.4, 0);
+    dome.scale.set(1, 1.16, 1);
+    dome.castShadow = true;
+    g.add(dome);
+
+    const houses: Array<[number, number, number, number, number, THREE.MeshToonMaterial]> = [
+      [-9.5, 4.0, 5.2, 8.0, 6.2, stuccoCoral],
+      [9.5, 3.6, 4.8, 7.2, 5.8, stuccoLemon],
+      [-5.2, 3.1, -9.8, 6.2, 6.2, stuccoLemon],
+      [6.2, 3.3, -9.2, 6.6, 6.6, stuccoCoral],
+    ];
+    for (const [hx, hy, hz, hw, hh, mat] of houses) {
+      const box = new THREE.Mesh(new THREE.BoxGeometry(hw, hh, hw * 0.85), mat);
+      box.position.set(hx, hy, hz);
+      box.castShadow = true;
+      g.add(box);
+      const roof = new THREE.Mesh(new THREE.ConeGeometry(hw * 0.72, 2.4, 4), terracottaMat);
+      roof.position.set(hx, hy + hh * 0.5 + 1.1, hz);
+      roof.rotation.y = Math.PI * 0.25;
+      g.add(roof);
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // LAKE COMO QUADRANT LANDMARK: VILLA PAVILION & RIVA SPEEDBOATS (180, 180)!
+  // ---------------------------------------------------------------------------
+  private buildComoPavilionAndBoats(): void {
+    const cp = COMO_PIAZZA;
+    const g = new THREE.Group();
+    g.position.set(cp.x, 0.38, cp.z);
+    this.root.add(g);
+
+    const ivoryMat = createToonMaterial(0xf7f0e2);
+    const terracottaMat = createToonMaterial(0xffffff, {
+      map: createTerracottaRoofTexture('#c65d3b'),
+    });
+    const waterMat = createToonMaterial(0x2d9cb5, {
+      emissive: 0x2088a4,
+      emissiveIntensity: 0.22,
+      noRim: true,
+    });
+    this.nightAccentMats.push({ mat: waterMat, dayIntensity: 0.2, nightIntensity: 0.8 });
+
+    // Reflecting pool moat framing the neoclassical Bellagio pavilion
+    const pool = new THREE.Mesh(new THREE.CylinderGeometry(14.5, 14.5, 0.22, 32), waterMat);
+    pool.position.y = 0.11;
+    pool.receiveShadow = true;
+    g.add(pool);
+
+    // Cream marble octagonal Villa Pavilion & 8 Tuscan columns
+    const floor = new THREE.Mesh(new THREE.CylinderGeometry(8.5, 9.0, 0.7, 16), ivoryMat);
+    floor.position.y = 0.5;
+    g.add(floor);
+
+    const colGeo = new THREE.CylinderGeometry(0.42, 0.52, 6.2, 10);
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      const col = new THREE.Mesh(colGeo, ivoryMat);
+      col.position.set(Math.cos(a) * 7.2, 3.8, Math.sin(a) * 7.2);
+      col.castShadow = true;
+      g.add(col);
+    }
+
+    const entab = new THREE.Mesh(new THREE.CylinderGeometry(8.6, 8.2, 0.9, 16), ivoryMat);
+    entab.position.y = 7.2;
+    g.add(entab);
+
+    const roof = new THREE.Mesh(new THREE.ConeGeometry(9.4, 4.2, 8), terracottaMat);
+    roof.position.y = 9.7;
+    roof.castShadow = true;
+    g.add(roof);
+
+    // 4 Glossy Mahogany-and-Cream Riva Speedboats moored on Lake Como!
+    const woodMat = createGlossyRivieraMaterial(0x8e4b28, { roughness: 0.24, metalness: 0.18 });
+    const deckCreamMat = createGlossyRivieraMaterial(0xf7efe0, { roughness: 0.28, metalness: 0.1 });
+    const boatSpots: Array<[number, number, number]> = [
+      [352, 65, 0.2],
+      [358, 255, -0.35],
+      [110, 354, Math.PI * 0.5],
+      [255, 356, Math.PI * 0.45],
+    ];
+    for (const [bx, bz, rot] of boatSpots) {
+      const boat = new THREE.Group();
+      boat.position.set(bx, -0.85, bz);
+      boat.rotation.y = rot;
+      this.root.add(boat);
+
+      const hull = new THREE.Mesh(new THREE.BoxGeometry(3.8, 1.3, 11.5), woodMat);
+      hull.castShadow = true;
+      boat.add(hull);
+      const bow = new THREE.Mesh(new THREE.ConeGeometry(2.6, 4.6, 4), woodMat);
+      bow.rotation.x = Math.PI * 0.5;
+      bow.rotation.z = Math.PI * 0.25;
+      bow.scale.set(1, 1, 0.4);
+      bow.position.set(0, 0.05, 7.6);
+      boat.add(bow);
+      const cockpit = new THREE.Mesh(new THREE.BoxGeometry(2.9, 0.5, 5.2), deckCreamMat);
+      cockpit.position.set(0, 0.72, -0.8);
+      boat.add(cockpit);
+    }
+  }
+
+  // ---------------------------------------------------------------------------
   // NIGHT / SUNSET MODE EMISSIVE SYNC
   // ---------------------------------------------------------------------------
   public setNightMode(darkness: number): void {
@@ -2605,7 +3166,6 @@ export class WorldBuilder {
       this.lampPoolInst.visible = poolOpacity > 0.02;
     }
 
-    // Warm golden Trevi Fountain Baroque architectural uplighting at Sunset & Night!
     if (this.treviUplightMat) {
       const upOp = nightBoost * 0.58;
       this.treviUplightMat.opacity = upOp;
@@ -2625,6 +3185,11 @@ export class WorldBuilder {
 
     this.oceanTexture.offset.x = (this.elapsed * 0.045) % 1;
     this.oceanTexture.offset.y = (this.elapsed * 0.025) % 1;
+
+    if (this.lakeWaterTex) {
+      this.lakeWaterTex.offset.x = (this.elapsed * 0.028) % 1;
+      this.lakeWaterTex.offset.y = (this.elapsed * 0.018) % 1;
+    }
 
     // Animated shimmering Trevi Fountain pool caustics + scrolling cascading waterfalls!
     if (this.treviWaterTex) {

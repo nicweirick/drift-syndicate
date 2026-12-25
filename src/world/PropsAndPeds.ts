@@ -1,6 +1,15 @@
 import * as THREE from 'three';
 import { BoxCollider, SpeechBubbleData } from '../types';
-import { DOCKS_DRIFT_DONUT, HERO_ROUNDABOUT, JUMP_RAMPS, WorldMapData } from './MapLayout';
+import {
+  AMALFI_PIAZZA,
+  COLOSSEUM_PIAZZA,
+  COMO_PIAZZA,
+  FLORENCE_PIAZZA,
+  HERO_ROUNDABOUT,
+  JUMP_RAMPS,
+  SPAWN_POINT,
+  WorldMapData,
+} from './MapLayout';
 import {
   createCrateTexture,
   createHayBaleTexture,
@@ -113,9 +122,8 @@ const SPEED_QUOTES = [
 const RESPAWN_SECONDS = 25;
 
 /**
- * Solar Riviera smashable props (coral/cream GP cones, golden straw hay bales,
- * terracotta potted citrus planters, Mediterranean wooden wine crates) & sunlit
- * Riviera sidewalk spectators/strollers with zero black outlines!
+ * Solar Riviera smashable props & sunlit Italian spectators across all 5 Grand Piazzas
+ * (Piazza Trevi, Rome Colosseum, Florence Duomo, Amalfi Coast, Lake Como).
  */
 export class PropsAndPedsManager {
   private readonly root: THREE.Group;
@@ -137,14 +145,14 @@ export class PropsAndPedsManager {
   private readonly lemonGeo: THREE.SphereGeometry;
   private readonly hayBaleGeo: THREE.BoxGeometry;
 
-  private readonly coneMat: THREE.MeshLambertMaterial;
-  private readonly creamMat: THREE.MeshLambertMaterial;
-  private readonly espressoBaseMat: THREE.MeshLambertMaterial;
-  private readonly crateMat: THREE.MeshLambertMaterial;
-  private readonly terracottaMat: THREE.MeshLambertMaterial;
-  private readonly citrusLeafMat: THREE.MeshLambertMaterial;
-  private readonly lemonMat: THREE.MeshLambertMaterial;
-  private readonly hayBaleMat: THREE.MeshLambertMaterial;
+  private readonly coneMat: THREE.MeshToonMaterial;
+  private readonly creamMat: THREE.MeshToonMaterial;
+  private readonly espressoBaseMat: THREE.MeshToonMaterial;
+  private readonly crateMat: THREE.MeshToonMaterial;
+  private readonly terracottaMat: THREE.MeshToonMaterial;
+  private readonly citrusLeafMat: THREE.MeshToonMaterial;
+  private readonly lemonMat: THREE.MeshToonMaterial;
+  private readonly hayBaleMat: THREE.MeshToonMaterial;
 
   constructor(scene: THREE.Scene, map: WorldMapData) {
     this.root = new THREE.Group();
@@ -161,8 +169,8 @@ export class PropsAndPedsManager {
     this.lemonGeo = new THREE.SphereGeometry(0.11, 6, 5);
     this.hayBaleGeo = new THREE.BoxGeometry(2.35, 1.12, 1.25);
 
-    this.coneMat = createToonMaterial(0xd9534f); // Coral-red GP cone
-    this.creamMat = createToonMaterial(0xf7eedc); // Warm Riviera cream
+    this.coneMat = createToonMaterial(0xea8b68); // Warm peach-coral GP cone
+    this.creamMat = createToonMaterial(0xf7eedc);
     this.espressoBaseMat = createToonMaterial(0x4a3525);
     this.crateMat = createToonMaterial(0xffffff, { map: createCrateTexture() });
     this.terracottaMat = createToonMaterial(0xc65d3b);
@@ -172,6 +180,14 @@ export class PropsAndPedsManager {
 
     this.spawnAllProps(map.colliders);
     this.spawnAllPedestrians(map.colliders);
+  }
+
+  public setShadowsEnabled(enabled: boolean): void {
+    this.root.traverse((obj) => {
+      if (obj instanceof THREE.Mesh) {
+        obj.castShadow = enabled;
+      }
+    });
   }
 
   private insideAnyCollider(x: number, z: number, pad: number, colliders: BoxCollider[]): boolean {
@@ -213,7 +229,6 @@ export class PropsAndPedsManager {
     }
 
     if (kind === 'hydrant') {
-      // Terracotta Riviera flowerpot with tiny lemon bush!
       const pot = new THREE.Mesh(this.potGeo, this.terracottaMat);
       pot.position.y = -0.25;
       pot.castShadow = true;
@@ -229,7 +244,6 @@ export class PropsAndPedsManager {
       bush.castShadow = true;
       group.add(bush);
 
-      // Tiny sunlit yellow lemons nestled in the foliage!
       for (const [lx, ly, lz] of [
         [0.32, 0.68, 0.22],
         [-0.3, 0.56, 0.28],
@@ -243,7 +257,6 @@ export class PropsAndPedsManager {
       return { group, radius: 0.8, halfH: 0.65, cash: 30 };
     }
 
-    // Golden Riviera Straw Hay Bale (matching mockup_solar_riviera!)
     const bale = new THREE.Mesh(this.hayBaleGeo, this.hayBaleMat);
     bale.castShadow = true;
     bale.receiveShadow = true;
@@ -260,7 +273,7 @@ export class PropsAndPedsManager {
     baseElevation = 0,
   ): void {
     if (this.insideAnyCollider(x, z, 0.7, colliders)) return;
-    if (Math.hypot(x - 112, z - -180) < 10) return;
+    if (Math.hypot(x - SPAWN_POINT.x, z - SPAWN_POINT.z) < 12) return;
     for (const ramp of JUMP_RAMPS) {
       if (Math.hypot(x - ramp.x, z - ramp.z) < 14) return;
     }
@@ -300,107 +313,58 @@ export class PropsAndPedsManager {
   }
 
   private spawnAllProps(colliders: BoxCollider[]): void {
-    const rcx = HERO_ROUNDABOUT.x;
-    const rcz = HERO_ROUNDABOUT.z;
-
-    // 1. Coral & cream GP racing cones around Piazza del Sole roundabout
-    for (let i = 0; i < 12; i++) {
-      const a = (i / 12) * Math.PI * 2 + 0.14;
-      this.addProp('cone', rcx + Math.cos(a) * 27.6, rcz + Math.sin(a) * 27.6, a, colliders);
-    }
-    // Golden Riviera hay bales lining the outer curve of Piazza del Sole (just like the mockup!)
-    for (let i = 0; i < 16; i++) {
-      const a = (i / 16) * Math.PI * 2 + 0.22;
-      const modQ = Math.abs(((a + Math.PI / 4) % (Math.PI / 2)) - Math.PI / 4);
-      if (modQ < 0.28) continue;
-      this.addProp(
-        i % 2 === 0 ? 'barrier' : 'cone',
-        rcx + Math.cos(a) * 60.2,
-        rcz + Math.sin(a) * 60.2,
-        -a + Math.PI * 0.5,
-        colliders,
-      );
-    }
-
-    // 2. Cones along Approach Boulevard, Villa Quarter corners & Amalfi Corniche
-    const coneCoords: Array<[number, number]> = [
-      [96, -192],
-      [92, -192],
-      [88, -192],
-      [70, -168],
-      [66, -168],
-      [40, -192],
-      [36, -192],
-      [-167, -193],
-      [-167, -167],
-      [-193, -193],
-      [-193, -167],
-      [-101, -193],
-      [-79, -167],
-      [-167, -101],
-      [-193, -79],
-      [-167, -281],
-      [-16, -193],
-      [-16, -167],
-      [16, -16],
-      [-16, -16],
-      [-257, 250],
-      [-253, 254],
-      [-248, 258],
-      [-195, 251],
-      [-190, 251],
-      [-120, 276],
-      [-115, 276],
-      [-50, 276],
-      [-257, 168],
-      [-257, 163],
-      [DOCKS_DRIFT_DONUT.x + 17.5, DOCKS_DRIFT_DONUT.z],
-      [DOCKS_DRIFT_DONUT.x - 17.5, DOCKS_DRIFT_DONUT.z],
-      [DOCKS_DRIFT_DONUT.x, DOCKS_DRIFT_DONUT.z + 17.5],
-      [DOCKS_DRIFT_DONUT.x, DOCKS_DRIFT_DONUT.z - 17.5],
-      [DOCKS_DRIFT_DONUT.x + 12.5, DOCKS_DRIFT_DONUT.z + 12.5],
-      [DOCKS_DRIFT_DONUT.x - 12.5, DOCKS_DRIFT_DONUT.z - 12.5],
+    // 1. Cones & Golden Hay Bales ringing ALL 5 Grand Piazzas!
+    const piazzaList = [
+      { rb: HERO_ROUNDABOUT, innerCount: 10, outerCount: 12 },
+      { rb: COLOSSEUM_PIAZZA, innerCount: 8, outerCount: 10 },
+      { rb: FLORENCE_PIAZZA, innerCount: 8, outerCount: 8 },
+      { rb: AMALFI_PIAZZA, innerCount: 6, outerCount: 8 },
+      { rb: COMO_PIAZZA, innerCount: 6, outerCount: 8 },
     ];
-    for (const [cx, cz] of coneCoords) {
-      this.addProp('cone', cx, cz, 0, colliders);
+    for (const { rb, innerCount, outerCount } of piazzaList) {
+      for (let i = 0; i < innerCount; i++) {
+        const a = (i / innerCount) * Math.PI * 2 + 0.18;
+        this.addProp('cone', rb.x + Math.cos(a) * (rb.innerR + 1.8), rb.z + Math.sin(a) * (rb.innerR + 1.8), a, colliders);
+      }
+      for (let i = 0; i < outerCount; i++) {
+        const a = (i / outerCount) * Math.PI * 2 + 0.25;
+        const modQ = Math.abs(((a + Math.PI / 4) % (Math.PI / 2)) - Math.PI / 4);
+        if (modQ < 0.28) continue;
+        this.addProp(
+          i % 2 === 0 ? 'barrier' : 'cone',
+          rb.x + Math.cos(a) * (rb.outerR - 1.8),
+          rb.z + Math.sin(a) * (rb.outerR - 1.8),
+          -a + Math.PI * 0.5,
+          colliders,
+        );
+      }
     }
 
-    // 3. Mediterranean wine & harbor wooden crates in Porto Vecchio
+    // 2. Wooden Italian wine & lakeside crates along Lake Como & Florence bridges
     const crateCoords: Array<[number, number]> = [
-      [58, 56],
-      [60, 58],
-      [56, 58],
-      [122, 122],
-      [124, 124],
-      [120, 124],
-      [122, 56],
-      [124, 58],
-      [58, 124],
-      [60, 122],
-      [212, 86],
-      [214, 88],
-      [246, 88],
-      [248, 90],
-      [158, 212],
-      [158, 215],
-      [196, 206],
-      [198, 208],
-      [278, 164],
-      [280, 166],
-      [105, 276],
-      [108, 276],
+      [58, 168],
+      [61, 168],
+      [112, 168],
+      [115, 168],
+      [278, 120],
+      [278, 123],
+      [278, 224],
+      [278, 227],
+      [105, 282],
+      [108, 282],
+      [212, 282],
+      [215, 282],
+      [-225, -191],
+      [-222, -191],
     ];
     for (let i = 0; i < crateCoords.length; i++) {
       this.addProp('crate', crateCoords[i][0], crateCoords[i][1], i * 0.4, colliders);
     }
 
-    // 4. Terracotta potted citrus planters along Villa Quarter & Piazza sidewalks
+    // 3. Terracotta potted citrus planters along Florence, Rome & Piazza Trevi sidewalks
     const potCoords: Array<[number, number]> = [
-      [-196, -162],
-      [-164, -196],
       [-104, -162],
       [-76, -104],
-      [-196, -76],
       [-18, -104],
       [20, -164],
       [72, -196],
@@ -408,36 +372,17 @@ export class PropsAndPedsManager {
       [208, -104],
       [-164, -256],
       [-76, -256],
+      [-18, 86],
+      [18, 86],
+      [-18, -86],
     ];
     for (const [hx, hz] of potCoords) {
       this.addProp('hydrant', hx, hz, 0, colliders, 0.28);
     }
 
-    // 5. Golden Riviera Hay Bales along Corniche bends, Porto Vecchio & wide boulevard shoulders!
-    const haySpecs: Array<[number, number, number]> = [
-      [16, 46, Math.PI * 0.5],
-      [16, 50, Math.PI * 0.5],
-      [280, 250, Math.PI * 0.5],
-      [280, 254, Math.PI * 0.5],
-      [164, 282, 0],
-      [168, 282, 0],
-      [-282, 120, Math.PI * 0.5],
-      [-282, 124, Math.PI * 0.5],
-      [-214, 276, 0],
-      [-210, 276, 0],
-      [-80, 276, 0],
-      [-76, 276, 0],
-      [-310, -140, Math.PI * 0.5],
-      [308, -140, Math.PI * 0.5],
-    ];
-    for (const [bx, bz, rot] of haySpecs) {
-      this.addProp('barrier', bx, bz, rot, colliders);
-    }
-
-    // 6. Dense "Bowling-Pin" Smash Clusters of Golden Hay Bales & Coral GP Cones
-    // along wide boulevard shoulders & Piazza Trevi approaches (keeping main lanes & ramps clear!)
+    // 4. Dense "Bowling-Pin" Smash Clusters of Golden Hay Bales & Coral GP Cones along wide boulevards!
     const bowlingClusters: Array<{ x: number; z: number; rot: number; kind: PropKind }> = [
-      // Villa Quarter Grand Boulevard south shoulder (x = -40..-70, z = -168) — 6-pin triangle!
+      // Florence-Rome Grand Boulevard south shoulder (x = -38..-44, z = -168.5)
       { x: -38, z: -168.5, rot: 0, kind: 'barrier' },
       { x: -41, z: -168.5, rot: 0, kind: 'barrier' },
       { x: -44, z: -168.5, rot: 0, kind: 'barrier' },
@@ -445,7 +390,7 @@ export class PropsAndPedsManager {
       { x: -42.5, z: -170.5, rot: 0, kind: 'cone' },
       { x: -41, z: -172.2, rot: 0, kind: 'cone' },
 
-      // Grand Central Ave wide east shoulder (x = 12, z = -120..-108) — bowling strip!
+      // Piazza Trevi North Boulevard east shoulder (x = 12.2, z = -118..-112)
       { x: 12.2, z: -118, rot: Math.PI * 0.5, kind: 'barrier' },
       { x: 12.2, z: -115, rot: Math.PI * 0.5, kind: 'barrier' },
       { x: 12.2, z: -112, rot: Math.PI * 0.5, kind: 'barrier' },
@@ -453,34 +398,34 @@ export class PropsAndPedsManager {
       { x: 10.2, z: -113.5, rot: 0, kind: 'cone' },
       { x: 8.6, z: -115, rot: 0, kind: 'cone' },
 
-      // Piazza Trevi south boulevard shoulder (x = 168.5, z = -112..-102)
+      // Via Appia Colosseum south shoulder (x = 168.5, z = -110..-104)
       { x: 168.5, z: -110, rot: Math.PI * 0.5, kind: 'barrier' },
       { x: 168.5, z: -107, rot: Math.PI * 0.5, kind: 'barrier' },
       { x: 168.5, z: -104, rot: Math.PI * 0.5, kind: 'barrier' },
       { x: 170.6, z: -108.5, rot: 0, kind: 'cone' },
       { x: 170.6, z: -105.5, rot: 0, kind: 'cone' },
 
-      // Cross-City Boulevard wide shoulder near Piazza/Porto border (x = 85..100, z = 12.2)
-      { x: 88, z: 12.2, rot: 0, kind: 'barrier' },
-      { x: 91, z: 12.2, rot: 0, kind: 'barrier' },
-      { x: 94, z: 12.2, rot: 0, kind: 'barrier' },
-      { x: 89.5, z: 10.2, rot: 0, kind: 'cone' },
-      { x: 92.5, z: 10.2, rot: 0, kind: 'cone' },
-      { x: 91, z: 8.6, rot: 0, kind: 'cone' },
+      // Piazza Trevi East Boulevard shoulder (x = 96..102, z = 12.2)
+      { x: 96, z: 12.2, rot: 0, kind: 'barrier' },
+      { x: 99, z: 12.2, rot: 0, kind: 'barrier' },
+      { x: 102, z: 12.2, rot: 0, kind: 'barrier' },
+      { x: 97.5, z: 10.2, rot: 0, kind: 'cone' },
+      { x: 100.5, z: 10.2, rot: 0, kind: 'cone' },
+      { x: 99, z: 8.6, rot: 0, kind: 'cone' },
 
-      // Villa Quarter west main ave shoulder (x = -191.5, z = -225..-215)
-      { x: -191.5, z: -224, rot: Math.PI * 0.5, kind: 'barrier' },
-      { x: -191.5, z: -221, rot: Math.PI * 0.5, kind: 'barrier' },
-      { x: -191.5, z: -218, rot: Math.PI * 0.5, kind: 'barrier' },
-      { x: -189.4, z: -222.5, rot: 0, kind: 'cone' },
-      { x: -189.4, z: -219.5, rot: 0, kind: 'cone' },
-
-      // Amalfi Corniche beachfront chicane hay-bale bowling line (x = -165..-155, z = 252.5)
+      // Amalfi Beachfront chicane hay-bale bowling line (x = -164..-158, z = 252.5)
       { x: -164, z: 252.5, rot: 0, kind: 'barrier' },
       { x: -161, z: 252.5, rot: 0, kind: 'barrier' },
       { x: -158, z: 252.5, rot: 0, kind: 'barrier' },
       { x: -162.5, z: 254.6, rot: 0, kind: 'cone' },
       { x: -159.5, z: 254.6, rot: 0, kind: 'cone' },
+
+      // Piazza Trevi South Boulevard west shoulder (x = -12.2, z = 112..118)
+      { x: -12.2, z: 112, rot: Math.PI * 0.5, kind: 'barrier' },
+      { x: -12.2, z: 115, rot: Math.PI * 0.5, kind: 'barrier' },
+      { x: -12.2, z: 118, rot: Math.PI * 0.5, kind: 'barrier' },
+      { x: -10.2, z: 113.5, rot: 0, kind: 'cone' },
+      { x: -10.2, z: 116.5, rot: 0, kind: 'cone' },
     ];
     for (const bp of bowlingClusters) {
       this.addProp(bp.kind, bp.x, bp.z, bp.rot, colliders);
@@ -499,7 +444,7 @@ export class PropsAndPedsManager {
     const group = new THREE.Group();
 
     const shirtMat = createToonMaterial(shirtHex);
-    const pantsMat = createToonMaterial(0x4f4338); // Warm linen-khaki/espresso trousers
+    const pantsMat = createToonMaterial(0x4f4338);
     const skinMat = createToonMaterial(0xf2c29d);
     const hairMat = createToonMaterial(hairHex);
 
@@ -549,50 +494,44 @@ export class PropsAndPedsManager {
 
   private spawnAllPedestrians(colliders: BoxCollider[]): void {
     const shirtColors = [
-      0xf5ecd9, // Sunlit Riviera linen
-      0x2c66a3, // Riviera cobalt polo
-      0xd95f48, // Terracotta coral shirt
-      0x5d8264, // Olive sage linen
-      0xedb84c, // Lemon ochre cardigan
-      0x41a6b3, // Mediterranean aqua
-      0xd9738c, // Bougainvillea rose
-      0x8c6244, // Warm espresso knit
+      0xf5ecd9,
+      0x2c66a3,
+      0xd95f48,
+      0x5d8264,
+      0xedb84c,
+      0x41a6b3,
+      0xf29eb4,
+      0x8c6244,
     ];
     const hairColors = [0x3d2a1d, 0x5c3c24, 0x8a5e36, 0x2c221b, 0xb88b52];
 
-    const rcx = HERO_ROUNDABOUT.x;
-    const rcz = HERO_ROUNDABOUT.z;
-
     const routes: Array<{ ax: number; az: number; bx: number; bz: number; y: number }> = [
-      { ax: rcx - 66, az: rcz - 18, bx: rcx - 48, bz: rcz - 48, y: 0.28 },
-      { ax: rcx - 48, az: rcz - 48, bx: rcx - 18, bz: rcz - 66, y: 0.28 },
-      { ax: rcx + 18, az: rcz - 66, bx: rcx + 48, bz: rcz - 48, y: 0.28 },
-      { ax: rcx + 48, az: rcz - 48, bx: rcx + 66, bz: rcz - 18, y: 0.28 },
-      { ax: rcx + 66, az: rcz + 18, bx: rcx + 48, bz: rcz + 48, y: 0.28 },
-      { ax: rcx + 48, az: rcz + 48, bx: rcx + 18, bz: rcz + 66, y: 0.28 },
-      { ax: rcx - 18, az: rcz + 66, bx: rcx - 48, bz: rcz + 48, y: 0.28 },
-      { ax: rcx - 48, az: rcz + 48, bx: rcx - 66, bz: rcz + 18, y: 0.28 },
+      // Center Piazza Trevi (0, 0) outer promenade strollers!
+      { ax: -64, az: -18, bx: -46, bz: -46, y: 0.28 },
+      { ax: -46, az: -46, bx: -18, bz: -64, y: 0.28 },
+      { ax: 18, az: -64, bx: 46, bz: -46, y: 0.28 },
+      { ax: 46, az: -46, bx: 64, bz: -18, y: 0.28 },
+      { ax: 64, az: 18, bx: 46, bz: 46, y: 0.28 },
+      { ax: 46, az: 46, bx: 18, bz: 64, y: 0.28 },
+      { ax: -18, az: 64, bx: -46, bz: 46, y: 0.28 },
+      { ax: -46, az: 46, bx: -64, bz: 18, y: 0.28 },
 
+      // Rome Colosseum Piazza (180, -180) outer ring spectators
+      { ax: 180 - 66, az: -180 - 18, bx: 180 - 48, bz: -180 - 48, y: 0.28 },
+      { ax: 180 + 18, az: -180 - 66, bx: 180 + 48, bz: -180 - 48, y: 0.28 },
+      { ax: 180 + 66, az: -180 + 18, bx: 180 + 48, bz: -180 + 48, y: 0.28 },
+      { ax: 180 - 18, az: -180 + 66, bx: 180 - 48, bz: -180 + 48, y: 0.28 },
+
+      // Florence Duomo Piazza (-180, -180) & Via Roma sidewalks
+      { ax: -180 - 60, az: -180 - 16, bx: -180 - 44, bz: -180 - 44, y: 0.28 },
+      { ax: -180 + 16, az: -180 - 60, bx: -180 + 44, bz: -180 - 44, y: 0.28 },
+      { ax: -180 + 60, az: -180 + 16, bx: -180 + 44, bz: -180 + 44, y: 0.28 },
+      { ax: -74, az: -198, bx: -20, bz: -198, y: 0.28 },
+      { ax: -74, az: -162, bx: -20, bz: -162, y: 0.28 },
       { ax: 24, az: -199, bx: 102, bz: -199, y: 0.28 },
       { ax: 100, az: -161, bx: 24, bz: -161, y: 0.28 },
-      { ax: 62, az: -199, bx: 108, bz: -199, y: 0.28 },
-      { ax: 159, az: -108, bx: 159, bz: -24, y: 0.28 },
-      { ax: 201, az: -24, bx: 201, bz: -108, y: 0.28 },
-      { ax: 159, az: -335, bx: 159, bz: -252, y: 0.28 },
 
-      { ax: -198, az: -162, bx: -292, bz: -162, y: 0.28 },
-      { ax: -198, az: -198, bx: -292, bz: -198, y: 0.28 },
-      { ax: -162, az: -162, bx: -106, bz: -162, y: 0.28 },
-      { ax: -162, az: -198, bx: -106, bz: -198, y: 0.28 },
-      { ax: -74, az: -162, bx: -20, bz: -162, y: 0.28 },
-      { ax: -74, az: -198, bx: -20, bz: -198, y: 0.28 },
-      { ax: -162, az: -106, bx: -162, bz: -160, y: 0.28 },
-      { ax: -198, az: -254, bx: -198, bz: -200, y: 0.28 },
-      { ax: -74, az: -74, bx: -20, bz: -74, y: 0.28 },
-      { ax: -162, az: -74, bx: -106, bz: -74, y: 0.28 },
-      { ax: -198, az: -74, bx: -290, bz: -74, y: 0.28 },
-      { ax: -162, az: -286, bx: -106, bz: -286, y: 0.28 },
-
+      // Amalfi Coast beach & boardwalk strollers
       { ax: -242, az: 284, bx: -196, bz: 284, y: 0 },
       { ax: -164, az: 284, bx: -108, bz: 284, y: 0 },
       { ax: -96, az: 284, bx: -32, bz: 284, y: 0 },
@@ -600,10 +539,13 @@ export class PropsAndPedsManager {
       { ax: -290, az: 54, bx: -290, bz: 110, y: 0 },
       { ax: -290, az: 168, bx: -290, bz: 222, y: 0 },
 
+      // Lake Como lakeside promenade strollers
       { ax: 312, az: 36, bx: 312, bz: 112, y: 0 },
       { ax: 312, az: 172, bx: 312, bz: 262, y: 0 },
       { ax: 64, az: 312, bx: 152, bz: 312, y: 0 },
       { ax: 196, az: 312, bx: 278, bz: 312, y: 0 },
+      { ax: 180 - 54, az: 180 + 18, bx: 180 - 38, bz: 180 + 42, y: 0 },
+      { ax: 180 + 54, az: 180 - 18, bx: 180 + 38, bz: 180 - 42, y: 0 },
     ];
 
     for (let i = 0; i < routes.length; i++) {

@@ -237,11 +237,11 @@ export class MinimapRenderer {
       ctx.fillStyle = '#978d82';
       ctx.fill();
 
-      // Warm terracotta-coral drift strip around outer curve
+      // Peach drift strip around outer curve (matches Wave 2 piazzas)
       const driftR = innerR + (outerR - innerR) * 0.74;
       ctx.beginPath();
       ctx.arc(cx, cy, driftR, 0, Math.PI * 2);
-      ctx.strokeStyle = '#d96248';
+      ctx.strokeStyle = '#ffc8a2';
       ctx.lineWidth = Math.max(1.8, (outerR - innerR) * 0.24);
       ctx.stroke();
 

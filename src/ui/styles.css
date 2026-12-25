@@ -5418,3 +5418,428 @@
     font-size: 11.5px;
   }
 }
+
+/* ==========================================================================
+   WAVE 1 PUNCH LIST: TITLE SUBTITLE, PAUSE MISSION CONTROLS,
+   MISSIONS LOG MODAL & SEARCHABLE RULES GUIDE MODAL
+   ========================================================================== */
+
+/* Title Screen: "DRIFT SYNDICATE: SOLAR RIVIERA" */
+.ds-title-word-3 {
+  display: inline-block;
+  margin-top: 6px;
+  padding: 3px 14px;
+  border-radius: 999px;
+  background: var(--ds-cream);
+  border: 2px solid #4a3525;
+  box-shadow: 0 3px 0 #4a3525;
+  color: var(--ds-cobalt);
+  font-family: var(--ds-font-display);
+  font-size: clamp(13px, 2.2vw, 20px);
+  font-weight: 800;
+  font-style: normal;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  text-shadow: none;
+}
+
+.ds-title-links-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.ds-title-link-btn {
+  min-height: 36px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  border: 2px solid #4a3525;
+  background: rgba(247, 238, 220, 0.92);
+  box-shadow: 0 2.5px 0 #4a3525;
+  color: var(--ds-ink);
+  font-family: var(--ds-font-display);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: transform 0.1s ease, background 0.12s ease;
+}
+
+.ds-title-link-btn:hover {
+  background: var(--ds-ivory);
+  transform: translateY(-1px);
+}
+
+/* Garage Header Right Group (📋 LOG + BACK) */
+.ds-garage-header-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.ds-garage-log-btn {
+  background: var(--ds-cream-alt);
+  color: var(--ds-ink);
+}
+
+/* Pause Modal: Active Mission Controls + Inline Confirm */
+.ds-pause-mission-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--ds-cream-alt);
+  border: 2px solid #4a3525;
+}
+
+.ds-pause-mission-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ds-pause-mission-name {
+  font-family: var(--ds-font-display);
+  font-size: 12.5px;
+  font-weight: 800;
+  color: var(--ds-ink);
+}
+
+.ds-pause-mission-btns,
+.ds-pause-links,
+.ds-pause-confirm-btns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ds-pause-mission-btns > button,
+.ds-pause-links > button {
+  flex: 1 1 140px;
+  min-height: 38px;
+}
+
+.ds-pause-confirm-row {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: #fdeae5;
+  border: 1.5px solid var(--ds-coral);
+}
+
+.ds-pause-confirm-text {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ds-ink);
+}
+
+.ds-pause-confirm-btns > button {
+  flex: 1 1 120px;
+  min-height: 36px;
+}
+
+.ds-btn-warn,
+.ds-btn-danger {
+  padding: 8px 14px;
+  min-height: 38px;
+  border-radius: 999px;
+  border: 2px solid #4a3525;
+  box-shadow: 0 2.5px 0 #4a3525;
+  font-family: var(--ds-font-display);
+  font-size: 11.5px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.ds-btn-warn {
+  background: var(--ds-gold-bright);
+  color: var(--ds-ink);
+}
+
+.ds-btn-danger {
+  background: var(--ds-coral);
+  color: var(--ds-ivory);
+}
+
+/* Higher z-index for Missions Log & Rules Guide overlays opened atop Title / Pause / Garage */
+.ds-overlay-modal-backdrop {
+  z-index: 60;
+}
+
+/* Missions Log & Rules Guide Shared Panel Shell */
+.ds-log-panel,
+.ds-guide-panel {
+  width: min(680px, calc(100vw - 24px));
+  max-height: min(86dvh, 720px);
+  display: flex;
+  flex-direction: column;
+  border-radius: 18px;
+  background: var(--ds-cream);
+  border: 2.5px solid #4a3525;
+  box-shadow: 0 6px 0 #4a3525, 0 18px 40px rgba(42, 26, 14, 0.42);
+  overflow: hidden;
+  pointer-events: auto;
+}
+
+.ds-log-body,
+.ds-guide-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ds-log-body::-webkit-scrollbar,
+.ds-guide-list::-webkit-scrollbar {
+  width: 7px;
+}
+
+.ds-log-body::-webkit-scrollbar-thumb,
+.ds-guide-list::-webkit-scrollbar-thumb {
+  background: rgba(74, 53, 37, 0.42);
+  border-radius: 999px;
+}
+
+.ds-log-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 9px 11px;
+  border-radius: 12px;
+  background: var(--ds-ivory);
+  border: 1.5px solid #4a3525;
+}
+
+.ds-log-summary-text {
+  font-family: var(--ds-font-display);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: var(--ds-ink);
+}
+
+.ds-log-chapter {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ds-log-row {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: var(--ds-ivory);
+  border: 1.5px solid rgba(74, 53, 37, 0.45);
+}
+
+.ds-log-row.done {
+  background: #edf5ea;
+  border-color: var(--ds-olive);
+}
+
+.ds-log-row.active-job {
+  border-color: var(--ds-turq);
+  box-shadow: 0 0 0 1px var(--ds-turq);
+}
+
+.ds-log-status {
+  width: 26px;
+  height: 26px;
+  border-radius: 999px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--ds-cream-alt);
+  border: 1.5px solid #4a3525;
+  font-size: 12px;
+  font-weight: 800;
+  color: #b8730e;
+  flex-shrink: 0;
+}
+
+.ds-log-status.done {
+  background: var(--ds-olive);
+  color: var(--ds-ivory);
+}
+
+.ds-log-meta {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ds-muted);
+  line-height: 1.25;
+}
+
+/* Searchable & Tabbed Rules Guide */
+.ds-guide-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px 8px;
+  background: var(--ds-cream-alt);
+  border-bottom: 1.5px solid rgba(74, 53, 37, 0.25);
+  flex-shrink: 0;
+}
+
+.ds-guide-search {
+  width: 100%;
+  min-height: 38px;
+  padding: 7px 12px;
+  border-radius: 10px;
+  border: 2px solid #4a3525;
+  background: var(--ds-ivory);
+  color: var(--ds-ink);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  outline: none;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.ds-guide-search:focus {
+  border-color: var(--ds-cobalt);
+  box-shadow: 0 0 0 2px rgba(36, 99, 168, 0.2);
+}
+
+.ds-guide-tabs {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  padding-bottom: 2px;
+  scrollbar-width: none;
+}
+
+.ds-guide-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.ds-guide-tab {
+  min-height: 34px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  border: 1.5px solid #4a3525;
+  background: var(--ds-cream);
+  color: var(--ds-ink);
+  font-family: var(--ds-font-display);
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  flex-shrink: 0;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.ds-guide-tab.active {
+  background: var(--ds-cobalt);
+  color: var(--ds-ivory);
+}
+
+.ds-guide-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--ds-ivory);
+  border: 1.5px solid #4a3525;
+  box-shadow: 0 2px 0 rgba(74, 53, 37, 0.25);
+}
+
+.ds-guide-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ds-guide-card-title {
+  font-family: var(--ds-font-display);
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--ds-ink);
+}
+
+.ds-guide-badge {
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1.5px solid #4a3525;
+  background: var(--ds-gold-bright);
+  color: var(--ds-ink);
+  font-family: var(--ds-font-display);
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.ds-guide-bullets {
+  margin: 0;
+  padding-left: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.38;
+  color: var(--ds-espresso);
+}
+
+.ds-guide-empty {
+  padding: 24px 12px;
+  text-align: center;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ds-muted);
+}
+
+@media (max-width: 640px) {
+  .ds-title-word-3 {
+    font-size: 12px;
+    padding: 2px 11px;
+    letter-spacing: 0.12em;
+  }
+
+  .ds-log-row {
+    grid-template-columns: 24px minmax(0, 1fr) auto;
+    gap: 8px;
+    padding: 7px 8px;
+  }
+}
+
+@media (max-height: 440px) {
+  .ds-log-panel,
+  .ds-guide-panel {
+    max-height: 92dvh;
+  }
+
+  .ds-title-word-3 {
+    margin-top: 3px;
+    font-size: 11px;
+    padding: 2px 10px;
+  }
+}

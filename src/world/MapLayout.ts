@@ -30,6 +30,7 @@ export interface RoundaboutDef {
   driftInnerR: number;
   driftOuterR: number;
   isHero: boolean;
+  theme: 'trevi' | 'colosseum' | 'florence' | 'amalfi' | 'como';
 }
 
 export type DriftZoneDef =
@@ -103,7 +104,7 @@ export interface CraneDef {
 export interface TreeDef {
   x: number;
   z: number;
-  kind: 'green' | 'sakura' | 'palm' | 'cypress' | 'lemon';
+  kind: 'green' | 'sakura' | 'palm' | 'cypress' | 'lemon' | 'pine';
   scale: number;
   seed: number;
   inPlanter?: boolean;
@@ -158,28 +159,122 @@ export interface WorldMapData {
   colliders: BoxCollider[];
 }
 
+export const ARNO_RIVER = {
+  centerX: -245,
+  minX: -258,
+  maxX: -232,
+  minZ: -420,
+  maxZ: 0,
+} as const;
+
 export const LANDMARK_SPOTS = {
-  syndicateTower: { x: -46.5, z: -134, halfW: 16, halfD: 16, height: 50 },
-  toriiGate: { x: 116, z: -180, pillarOffsetZ: 16.4, pillarRadius: 1.15 },
-  koiSpire: { x: ROUNDABOUT_CENTER.x, z: ROUNDABOUT_CENTER.z },
+  // Center Piazza Trevi Triumphal Arch spanning South boulevard right ahead of spawn (0, 72)!
+  treviArch: { x: 0, z: 64, pillarOffsetX: 16.4, pillarRadius: 1.15 },
+  treviFountain: { x: ROUNDABOUT_CENTER.x, z: ROUNDABOUT_CENTER.z },
+  colosseum: { x: 180, z: -180 },
+  florenceDuomo: { x: -180, z: -180 },
+  ponteVecchio: { x: ARNO_RIVER.centerX, z: -180, spanX: 30, roadHalfZ: 14 },
+  amalfiBelvedere: { x: -180, z: 180 },
+  comoPavilion: { x: 180, z: 180 },
   coastalLighthouse: { x: -298, z: 294, radius: 5.2, height: 32 },
   boardwalkArch: { x: -180, z: 284, halfSpanX: 8.2 },
-  cargoShip: { x: 364, z: 148, width: 34, length: 118 },
+  comoFerry: { x: 364, z: 148, width: 32, length: 112 },
+  // Backwards-compat keys
+  syndicateTower: { x: -46.5, z: -134, halfW: 16, halfD: 16, height: 50 },
+  toriiGate: { x: 0, z: 64, pillarOffsetZ: 16.4, pillarRadius: 1.15 },
+  koiSpire: { x: ROUNDABOUT_CENTER.x, z: ROUNDABOUT_CENTER.z },
+  cargoShip: { x: 364, z: 148, width: 32, length: 112 },
 } as const;
 
 /**
- * 8 big-air cel-shaded stunt jump ramps (2 per district) placed on wide,
- * collider-free open roadways with clear approach and landing runways.
- * Convention: heading = 0 points along +Z (fwdX = sin(heading), fwdZ = cos(heading)).
+ * 5 Grand Italian Piazzas (Center Piazza Trevi + 4 Quadrant Piazzas),
+ * ALL ringed in sunlit Warm Peach (#FFC8A2) drift paint!
+ */
+export const HERO_ROUNDABOUT: RoundaboutDef = {
+  id: 'piazza-trevi',
+  x: ROUNDABOUT_CENTER.x, // 0
+  z: ROUNDABOUT_CENTER.z, // 0
+  innerR: 26,
+  outerR: 60,
+  driftInnerR: 47,
+  driftOuterR: 56,
+  isHero: true,
+  theme: 'trevi',
+};
+
+export const COLOSSEUM_PIAZZA: RoundaboutDef = {
+  id: 'rome-colosseum',
+  x: 180,
+  z: -180,
+  innerR: 28,
+  outerR: 62,
+  driftInnerR: 49,
+  driftOuterR: 58,
+  isHero: false,
+  theme: 'colosseum',
+};
+
+export const FLORENCE_PIAZZA: RoundaboutDef = {
+  id: 'florence-duomo',
+  x: -180,
+  z: -180,
+  innerR: 25,
+  outerR: 56,
+  driftInnerR: 44,
+  driftOuterR: 52,
+  isHero: false,
+  theme: 'florence',
+};
+
+export const AMALFI_PIAZZA: RoundaboutDef = {
+  id: 'amalfi-belvedere',
+  x: -180,
+  z: 180,
+  innerR: 22,
+  outerR: 50,
+  driftInnerR: 38,
+  driftOuterR: 46,
+  isHero: false,
+  theme: 'amalfi',
+};
+
+export const COMO_PIAZZA: RoundaboutDef = {
+  id: 'lake-como-marina',
+  x: 180,
+  z: 180,
+  innerR: 22,
+  outerR: 50,
+  driftInnerR: 38,
+  driftOuterR: 46,
+  isHero: false,
+  theme: 'como',
+};
+
+/** Backwards-compat alias pointing to Lake Como Piazza in SE quadrant */
+export const DOCKS_DRIFT_DONUT: RoundaboutDef = COMO_PIAZZA;
+
+/**
+ * Player spawns on the grand south approach boulevard facing North (-Z)
+ * straight through the Sandstone Triumphal Arch (0, 64) at the sunlit Trevi Fountain (0, 0)!
+ */
+export const SPAWN_POINT = {
+  x: 0,
+  z: 72,
+  heading: Math.PI, // -Z North straight into Piazza Trevi!
+} as const;
+
+/**
+ * 8 big-air Stunt Jump Ramps (2 per region), validated 100% clear of all 5 Piazzas & Arno River.
+ * All 8 IDs preserved for save/mission compatibility!
  */
 export const JUMP_RAMPS: JumpRamp[] = [
-  // Piazza Trevi (2)
+  // Rome (2)
   {
     id: 'ramp-sakura-blvd',
-    name: 'Piazza Trevi Launch',
-    x: 56,
+    name: 'Via Roma Colosseum Launch',
+    x: 88,
     z: -180,
-    heading: Math.PI / 2, // +X East toward Trevi Fountain
+    heading: Math.PI / 2, // +X East toward Colosseum Piazza
     width: 9.5,
     length: 12,
     launchAngleDeg: 22,
@@ -187,22 +282,22 @@ export const JUMP_RAMPS: JumpRamp[] = [
   },
   {
     id: 'ramp-sakura-south',
-    name: 'Via Trevi Overpass',
+    name: 'Via Appia Overpass',
     x: 180,
-    z: -64,
-    heading: 0, // +Z South toward Porto Vecchio
+    z: -68,
+    heading: 0, // +Z South toward Lake Como
     width: 9.5,
     length: 12,
     launchAngleDeg: 23,
     minSpeed: 13,
   },
-  // Villa Quarter (2)
+  // Florence (2)
   {
     id: 'ramp-downtown-ave',
-    name: 'Villa Avenue Leap',
+    name: 'Florence Duomo Leap',
     x: -180,
-    z: -135,
-    heading: Math.PI, // -Z North up Villa Main Ave
+    z: -74,
+    heading: Math.PI, // -Z North toward Florence Duomo
     width: 9.5,
     length: 12,
     launchAngleDeg: 22,
@@ -210,20 +305,20 @@ export const JUMP_RAMPS: JumpRamp[] = [
   },
   {
     id: 'ramp-downtown-plaza',
-    name: 'Palazzo Alley Kicker',
-    x: -135,
+    name: 'Ponte Vecchio Kicker',
+    x: -95,
     z: -180,
-    heading: Math.PI / 2, // +X East toward Grand Central & Piazza Trevi
+    heading: Math.PI / 2, // +X East toward Rome
     width: 9.5,
     length: 12,
     launchAngleDeg: 22,
     minSpeed: 13,
   },
-  // Amalfi Corniche (2)
+  // Amalfi Coast (2)
   {
     id: 'ramp-coastal-beach',
     name: 'Amalfi Beach Mega-Ramp',
-    x: -130,
+    x: -110,
     z: 264,
     heading: -Math.PI / 2, // -X West along Amalfi Beachfront
     width: 10,
@@ -235,20 +330,20 @@ export const JUMP_RAMPS: JumpRamp[] = [
     id: 'ramp-coastal-touge',
     name: 'Corniche Touge Launcher',
     x: -270,
-    z: 135,
-    heading: 0, // +Z South down West Corniche Blvd
+    z: 118,
+    heading: 0, // +Z South down West Amalfi Corniche
     width: 9.5,
     length: 12,
     launchAngleDeg: 23,
     minSpeed: 13,
   },
-  // Porto Vecchio (2)
+  // Lake Como (2)
   {
     id: 'ramp-docks-quay',
-    name: 'Porto Vecchio Pier Jump',
+    name: 'Lake Como Promenade Jump',
     x: 115,
     z: 295,
-    heading: Math.PI / 2, // +X East along Porto Vecchio Quay
+    heading: Math.PI / 2, // +X East along South Lake Shore
     width: 10,
     length: 13,
     launchAngleDeg: 25,
@@ -256,10 +351,10 @@ export const JUMP_RAMPS: JumpRamp[] = [
   },
   {
     id: 'ramp-docks-yard',
-    name: 'Marina Quay Sky-Jump',
+    name: 'Bellagio Marina Sky-Jump',
     x: 180,
-    z: 95,
-    heading: 0, // +Z South down Porto Marina Ave
+    z: 76,
+    heading: 0, // +Z South toward Lake Como Marina Piazza
     width: 9.5,
     length: 12,
     launchAngleDeg: 24,
@@ -267,42 +362,18 @@ export const JUMP_RAMPS: JumpRamp[] = [
   },
 ];
 
-export const HERO_ROUNDABOUT: RoundaboutDef = {
-  id: 'cherry-blossom-roundabout',
-  x: ROUNDABOUT_CENTER.x, // 180
-  z: ROUNDABOUT_CENTER.z, // -180
-  innerR: 26,
-  outerR: 62,
-  driftInnerR: 49,
-  driftOuterR: 58,
-  isHero: true,
-};
-
-export const DOCKS_DRIFT_DONUT: RoundaboutDef = {
-  id: 'docks-drift-donut',
-  x: 90,
-  z: 90,
-  innerR: 16,
-  outerR: 46,
-  driftInnerR: 28,
-  driftOuterR: 37,
-  isHero: false,
-};
-
-export const SPAWN_POINT = {
-  x: 112,
-  z: -180,
-  heading: Math.PI / 2, // +X toward Cherry Blossom Roundabout (heading=0 is +Z)
-} as const;
-
 export const DISTRICT_LABELS: Record<DistrictId, string> = {
-  downtown: 'Villa Quarter',
-  sakura: 'Piazza Trevi',
-  coastal: 'Amalfi Corniche',
-  docks: 'Porto Vecchio',
+  downtown: 'Florence',
+  sakura: 'Rome',
+  coastal: 'Amalfi Coast',
+  docks: 'Lake Como',
 };
 
 export function getDistrictAt(x: number, z: number): { id: DistrictId; label: string } {
+  // Center Piazza Trevi gets its iconic Rome hub title!
+  if (Math.hypot(x - HERO_ROUNDABOUT.x, z - HERO_ROUNDABOUT.z) <= 72) {
+    return { id: 'sakura', label: 'Piazza Trevi' };
+  }
   let id: DistrictId;
   if (x < 0 && z < 0) id = 'downtown';
   else if (x >= 0 && z < 0) id = 'sakura';
@@ -311,102 +382,66 @@ export function getDistrictAt(x: number, z: number): { id: DistrictId; label: st
   return { id, label: DISTRICT_LABELS[id] };
 }
 
-/**
- * Shortest distance from point (px, pz) to line segment (x1, z1)-(x2, z2),
- * also returning closest point.
- */
-export function pointToSegmentDist(
+function pointToSegmentDist(
   px: number,
   pz: number,
   x1: number,
   z1: number,
   x2: number,
   z2: number,
-): { dist: number; cx: number; cz: number; t: number } {
+): { dist: number; projX: number; projZ: number; t: number } {
   const dx = x2 - x1;
   const dz = z2 - z1;
   const lenSq = dx * dx + dz * dz;
   if (lenSq < 1e-6) {
-    return { dist: Math.hypot(px - x1, pz - z1), cx: x1, cz: z1, t: 0 };
+    return { dist: Math.hypot(px - x1, pz - z1), projX: x1, projZ: z1, t: 0 };
   }
   const t = Math.max(0, Math.min(1, ((px - x1) * dx + (pz - z1) * dz) / lenSq));
-  const cx = x1 + t * dx;
-  const cz = z1 + t * dz;
-  return { dist: Math.hypot(px - cx, pz - cz), cx, cz, t };
+  const projX = x1 + t * dx;
+  const projZ = z1 + t * dz;
+  return { dist: Math.hypot(px - projX, pz - projZ), projX, projZ, t };
 }
 
-/**
- * Axis-aligned or diagonal road overlap test for a point (with extra clearance margin).
- */
 function isPointNearRoad(
   px: number,
   pz: number,
   roads: RoadSegment[],
   roundabouts: RoundaboutDef[],
   asphaltPads: AsphaltPadDef[],
-  margin = 0,
+  extraMargin: number,
+  includePads = false,
 ): boolean {
   for (const r of roads) {
-    const halfW = r.width * 0.5 + margin;
-    // Fast AABB reject
-    const minX = Math.min(r.x1, r.x2) - halfW;
-    const maxX = Math.max(r.x1, r.x2) + halfW;
-    const minZ = Math.min(r.z1, r.z2) - halfW;
-    const maxZ = Math.max(r.z1, r.z2) + halfW;
-    if (px < minX || px > maxX || pz < minZ || pz > maxZ) continue;
-
-    // For axis-aligned roads, include square corner extension by width/2 at junctions
-    const isHoriz = Math.abs(r.z1 - r.z2) < 0.01;
-    const isVert = Math.abs(r.x1 - r.x2) < 0.01;
-    if (isHoriz) {
-      const ext = r.width * 0.5;
-      if (
-        px >= Math.min(r.x1, r.x2) - ext - margin &&
-        px <= Math.max(r.x1, r.x2) + ext + margin &&
-        Math.abs(pz - r.z1) <= halfW
-      ) {
-        return true;
-      }
-    } else if (isVert) {
-      const ext = r.width * 0.5;
-      if (
-        pz >= Math.min(r.z1, r.z2) - ext - margin &&
-        pz <= Math.max(r.z1, r.z2) + ext + margin &&
-        Math.abs(px - r.x1) <= halfW
-      ) {
-        return true;
-      }
-    } else {
-      const { dist } = pointToSegmentDist(px, pz, r.x1, r.z1, r.x2, r.z2);
-      if (dist <= halfW) return true;
-    }
+    const { dist } = pointToSegmentDist(px, pz, r.x1, r.z1, r.x2, r.z2);
+    if (dist < r.width * 0.5 + extraMargin) return true;
   }
-
   for (const rb of roundabouts) {
     const d = Math.hypot(px - rb.x, pz - rb.z);
-    if (d >= Math.max(0, rb.innerR - margin) && d <= rb.outerR + margin) {
-      return true;
+    if (d < rb.outerR + extraMargin) return true;
+  }
+  if (includePads) {
+    for (const pad of asphaltPads) {
+      if (
+        px > pad.minX - extraMargin &&
+        px < pad.maxX + extraMargin &&
+        pz > pad.minZ - extraMargin &&
+        pz < pad.maxZ + extraMargin
+      ) {
+        return true;
+      }
     }
   }
-
-  for (const pad of asphaltPads) {
-    if (
-      px >= pad.minX - margin &&
-      px <= pad.maxX + margin &&
-      pz >= pad.minZ - margin &&
-      pz <= pad.maxZ + margin
-    ) {
-      return true;
-    }
+  // Keep Arno River channel clear of buildings/trees!
+  if (
+    px > ARNO_RIVER.minX - extraMargin &&
+    px < ARNO_RIVER.maxX + extraMargin &&
+    pz < ARNO_RIVER.maxZ + extraMargin
+  ) {
+    return true;
   }
-
   return false;
 }
 
-/**
- * Validates that an axis-aligned footprint does not intrude into any road,
- * roundabout asphalt, or open dock drift yard.
- */
 function boxOverlapsRoad(
   minX: number,
   maxX: number,
@@ -416,20 +451,13 @@ function boxOverlapsRoad(
   roundabouts: RoundaboutDef[],
   asphaltPads: AsphaltPadDef[],
   margin: number,
-  allowPads = false,
+  ignorePads = false,
 ): boolean {
-  const padsToCheck = allowPads ? [] : asphaltPads;
-  const stepsX = Math.max(2, Math.ceil((maxX - minX) / 8));
-  const stepsZ = Math.max(2, Math.ceil((maxZ - minZ) / 8));
-  for (let ix = 0; ix <= stepsX; ix++) {
-    const x = minX + ((maxX - minX) * ix) / stepsX;
-    for (let iz = 0; iz <= stepsZ; iz++) {
-      const z = minZ + ((maxZ - minZ) * iz) / stepsZ;
-      if (isPointNearRoad(x, z, roads, roundabouts, padsToCheck, margin)) {
-        return true;
-      }
-      // Also protect Hero Roundabout entire inner + outer sidewalk collar
-      if (Math.hypot(x - HERO_ROUNDABOUT.x, z - HERO_ROUNDABOUT.z) < HERO_ROUNDABOUT.outerR + margin + 6) {
+  const sampleXs = [minX, (minX + maxX) * 0.5, maxX];
+  const sampleZs = [minZ, (minZ + maxZ) * 0.5, maxZ];
+  for (const sx of sampleXs) {
+    for (const sz of sampleZs) {
+      if (isPointNearRoad(sx, sz, roads, roundabouts, asphaltPads, margin, !ignorePads)) {
         return true;
       }
     }
@@ -446,81 +474,117 @@ function seededRand(seed: number): () => number {
 }
 
 export function buildWorldMapData(): WorldMapData {
-  const rand = seededRand(20261222);
+  const rand = seededRand(20260711);
+
+  const roundabouts: RoundaboutDef[] = [
+    HERO_ROUNDABOUT,
+    COLOSSEUM_PIAZZA,
+    FLORENCE_PIAZZA,
+    AMALFI_PIAZZA,
+    COMO_PIAZZA,
+  ];
 
   // ---------------------------------------------------------------------------
-  // 1. SEAMLESS 4-DISTRICT ROAD NETWORK (width 24-30, zero dead-ends!)
+  // 1. CONNECTED ITALIAN ROAD NETWORK (All 5 Piazzas linked seamlessly!)
   // ---------------------------------------------------------------------------
   const roads: RoadSegment[] = [
-    // Major North-South Arterials (includes x = -180, 0, 180!)
-    { id: 'central-ns', x1: 0, z1: -360, x2: 0, z2: 295, width: 30, district: 'downtown', hasArrows: true, isMainArterial: true },
-    { id: 'west-main-ns', x1: -180, z1: -360, x2: -180, z2: 264, width: 28, district: 'downtown', hasArrows: true, isMainArterial: true },
-    { id: 'sakura-north-arm', x1: 180, z1: -360, x2: 180, z2: -236, width: 28, district: 'sakura', hasArrows: true, isMainArterial: true },
-    { id: 'sakura-docks-ns', x1: 180, z1: -124, x2: 180, z2: 295, width: 28, district: 'docks', hasArrows: true, isMainArterial: true },
+    // --- GRAND CENTRAL N-S & E-W ARTERIALS (Converge at Center Piazza Trevi (0,0)!) ---
+    { id: 'central-ns-north', x1: 0, z1: -360, x2: 0, z2: -54, width: 28, district: 'sakura', hasArrows: true, isMainArterial: true },
+    { id: 'central-ns-south', x1: 0, z1: 54, x2: 0, z2: 295, width: 28, district: 'docks', hasArrows: true, isMainArterial: true },
+    { id: 'central-ew-west', x1: -310, z1: 0, x2: -54, z2: 0, width: 28, district: 'downtown', hasArrows: true, isMainArterial: true },
+    { id: 'central-ew-east', x1: 54, z1: 0, x2: 320, z2: 0, width: 28, district: 'sakura', hasArrows: true, isMainArterial: true },
 
-    // Secondary North-South Avenues & Perimeter Loops
-    { id: 'downtown-west-ns', x1: -310, z1: -360, x2: -310, z2: 0, width: 26, district: 'downtown', hasArrows: true },
-    { id: 'downtown-mid-ns', x1: -90, z1: -360, x2: -90, z2: 0, width: 24, district: 'downtown', hasArrows: true },
-    { id: 'sakura-east-ns', x1: 320, z1: -360, x2: 320, z2: 0, width: 26, district: 'sakura', hasArrows: true },
-    { id: 'coastal-west-ns', x1: -270, z1: 0, x2: -270, z2: 264, width: 26, district: 'coastal', hasArrows: true },
-    { id: 'coastal-mid-ns', x1: -90, z1: 0, x2: -90, z2: 264, width: 24, district: 'coastal', hasArrows: true },
-    { id: 'docks-east-quay-ns', x1: 295, z1: 0, x2: 295, z2: 295, width: 26, district: 'docks', hasArrows: true },
+    // --- NORTH TRANS-ITALIAN CORRIDOR (Florence Duomo (-180,-180) <-> Rome Colosseum (180,-180)) ---
+    { id: 'florence-west-bridge', x1: -310, z1: -180, x2: -230, z2: -180, width: 26, district: 'downtown', hasArrows: true, isMainArterial: true },
+    { id: 'florence-rome-link', x1: -130, z1: -180, x2: 124, z2: -180, width: 28, district: 'sakura', hasArrows: true, isMainArterial: true },
+    { id: 'rome-east-exit', x1: 236, z1: -180, x2: 320, z2: -180, width: 26, district: 'sakura', hasArrows: true },
 
-    // Major East-West Arterials (includes z = -180, 0, 180!)
-    { id: 'cross-city-ew', x1: -310, z1: 0, x2: 320, z2: 0, width: 30, district: 'downtown', hasArrows: true, isMainArterial: true },
-    { id: 'midtown-sakura-west-ew', x1: -310, z1: -180, x2: 124, z2: -180, width: 28, district: 'sakura', hasArrows: true, isMainArterial: true },
-    { id: 'sakura-east-arm-ew', x1: 236, z1: -180, x2: 320, z2: -180, width: 28, district: 'sakura', hasArrows: true, isMainArterial: true },
-    { id: 'south-cross-ew', x1: -270, z1: 180, x2: 295, z2: 180, width: 28, district: 'coastal', hasArrows: true, isMainArterial: true },
+    // --- OUTER RING HIGHWAYS ---
+    { id: 'north-ring', x1: -310, z1: -360, x2: 320, z2: -360, width: 26, district: 'downtown', isMainArterial: true },
+    { id: 'west-ring-florence', x1: -310, z1: -360, x2: -310, z2: 0, width: 26, district: 'downtown', isMainArterial: true },
+    { id: 'east-ring-rome', x1: 320, z1: -360, x2: 320, z2: 0, width: 26, district: 'sakura', isMainArterial: true },
 
-    // Secondary East-West Streets & Waterfront Boulevards
-    { id: 'north-ring-ew', x1: -310, z1: -360, x2: 320, z2: -360, width: 26, district: 'sakura', hasArrows: true },
-    { id: 'downtown-north-ew', x1: -310, z1: -270, x2: 0, z2: -270, width: 24, district: 'downtown' },
-    { id: 'downtown-south-ew', x1: -310, z1: -90, x2: 0, z2: -90, width: 24, district: 'downtown' },
-    { id: 'coastal-mid-ew', x1: -270, z1: 90, x2: 0, z2: 90, width: 24, district: 'coastal' },
-    { id: 'coastal-beachfront-ew', x1: -270, z1: 264, x2: 0, z2: 264, width: 28, district: 'coastal', hasArrows: true },
-    { id: 'docks-south-quay-ew', x1: 0, z1: 295, x2: 295, z2: 295, width: 28, district: 'docks', hasArrows: true },
+    // --- FLORENCE GRID STREETS (NW, crossing Arno River on stone arch bridges!) ---
+    { id: 'florence-ns-north', x1: -180, z1: -360, x2: -180, z2: -230, width: 26, district: 'downtown' },
+    { id: 'florence-ns-south', x1: -180, z1: -130, x2: -180, z2: 0, width: 26, district: 'downtown', hasArrows: true, isMainArterial: true },
+    { id: 'florence-ns-inner', x1: -90, z1: -360, x2: -90, z2: 0, width: 24, district: 'downtown' },
+    { id: 'florence-ew-north', x1: -310, z1: -270, x2: 0, z2: -270, width: 24, district: 'downtown' },
+    { id: 'florence-ew-south', x1: -310, z1: -90, x2: 0, z2: -90, width: 24, district: 'downtown' },
 
-    // Sweeping Diagonal Coastal Touge S-Curves!
-    { id: 'coastal-scurve-1', x1: -270, z1: 90, x2: -180, z2: 180, width: 24, district: 'coastal', hasArrows: true },
-    { id: 'coastal-scurve-2', x1: -270, z1: 180, x2: -180, z2: 264, width: 24, district: 'coastal', hasArrows: true },
-    { id: 'coastal-scurve-3', x1: -90, z1: 180, x2: 0, z2: 90, width: 24, district: 'coastal', hasArrows: true },
+    // --- ROME COLOSSEUM APPROACH BOULEVARDS (NE) ---
+    { id: 'rome-ns-north', x1: 180, z1: -360, x2: 180, z2: -236, width: 26, district: 'sakura', hasArrows: true },
+    { id: 'rome-ns-south', x1: 180, z1: -124, x2: 180, z2: 0, width: 26, district: 'sakura', hasArrows: true, isMainArterial: true },
+
+    // --- AMALFI COAST CORNICHE & PIAZZA ROADS (SW) ---
+    { id: 'amalfi-west-blvd', x1: -270, z1: 0, x2: -270, z2: 264, width: 26, district: 'coastal', isMainArterial: true },
+    { id: 'amalfi-beach-hwy', x1: -270, z1: 264, x2: 0, z2: 264, width: 28, district: 'coastal', hasArrows: true, isMainArterial: true },
+    { id: 'amalfi-ns-north', x1: -180, z1: 0, x2: -180, z2: 136, width: 26, district: 'coastal', isMainArterial: true },
+    { id: 'amalfi-ns-south', x1: -180, z1: 224, x2: -180, z2: 264, width: 26, district: 'coastal' },
+    { id: 'amalfi-ew-west', x1: -270, z1: 180, x2: -224, z2: 180, width: 24, district: 'coastal' },
+    { id: 'amalfi-ew-east', x1: -136, z1: 180, x2: 0, z2: 180, width: 24, district: 'coastal' },
+    { id: 'amalfi-curve-sw', x1: -270, z1: 180, x2: -180, z2: 264, width: 24, district: 'coastal' },
+    { id: 'amalfi-curve-ne', x1: -115, z1: 115, x2: 0, z2: 90, width: 24, district: 'coastal' },
+
+    // --- LAKE COMO LAKESIDE PROMENADES & PIAZZA ROADS (SE) ---
+    { id: 'como-east-promenade', x1: 295, z1: 0, x2: 295, z2: 295, width: 26, district: 'docks', isMainArterial: true },
+    { id: 'como-south-promenade', x1: 0, z1: 295, x2: 295, z2: 295, width: 28, district: 'docks', hasArrows: true, isMainArterial: true },
+    { id: 'como-ns-north', x1: 180, z1: 0, x2: 180, z2: 136, width: 26, district: 'docks', hasArrows: true, isMainArterial: true },
+    { id: 'como-ns-south', x1: 180, z1: 224, x2: 180, z2: 295, width: 26, district: 'docks' },
+    { id: 'como-ew-west', x1: 0, z1: 180, x2: 136, z2: 180, width: 26, district: 'docks', hasArrows: true },
+    { id: 'como-ew-east', x1: 224, z1: 180, x2: 295, z2: 180, width: 26, district: 'docks' },
   ];
 
-  const roundabouts: RoundaboutDef[] = [HERO_ROUNDABOUT, DOCKS_DRIFT_DONUT];
-
-  // Wide open industrial asphalt drift yards in Docks
-  const asphaltPads: AsphaltPadDef[] = [
-    { minX: 15, maxX: 166, minZ: 15, maxZ: 166 }, // North-West Docks Drift Donut Yard
-    { minX: 15, maxX: 166, minZ: 194, maxZ: 281 }, // South-West Docks Container Drift Yard
-    { minX: 194, maxX: 282, minZ: 15, maxZ: 166 }, // North-East Docks Container Alleys
-    { minX: 194, maxX: 282, minZ: 194, maxZ: 281 }, // South-East Docks Cargo Yard
-  ];
+  // No concrete dock pads — Lake Como features sunlit lush villa grounds & lakeside stone promenades!
+  const asphaltPads: AsphaltPadDef[] = [];
 
   // ---------------------------------------------------------------------------
-  // 2. PAINTED MAGENTA WEATHERED DRIFT ZONES (visual paint + 1.5x bonus!)
+  // 2. WARM PEACH (#FFC8A2) PIAZZA DRIFT RINGS & BOULEVARD DRIFT STRIPS!
   // ---------------------------------------------------------------------------
   const driftZones: DriftZoneDef[] = [
-    // Signature Hero Cherry Blossom Roundabout Outer Ring (r = 49..58)
+    // All 5 Piazza Drift Rings!
     {
-      id: 'sakura-hero-ring',
+      id: 'piazza-trevi-ring',
       kind: 'ring',
       cx: HERO_ROUNDABOUT.x,
       cz: HERO_ROUNDABOUT.z,
-      innerR: 49,
-      outerR: 58,
+      innerR: HERO_ROUNDABOUT.driftInnerR,
+      outerR: HERO_ROUNDABOUT.driftOuterR,
     },
-    // Industrial Docks Drift Donut Ring around (90, 90)
     {
-      id: 'docks-donut-ring',
+      id: 'colosseum-ring',
       kind: 'ring',
-      cx: DOCKS_DRIFT_DONUT.x,
-      cz: DOCKS_DRIFT_DONUT.z,
-      innerR: 28,
-      outerR: 37,
+      cx: COLOSSEUM_PIAZZA.x,
+      cz: COLOSSEUM_PIAZZA.z,
+      innerR: COLOSSEUM_PIAZZA.driftInnerR,
+      outerR: COLOSSEUM_PIAZZA.driftOuterR,
     },
-    // Coastal Sunset Beachfront Sweeper Strip (along z = 264 beachfront highway)
     {
-      id: 'coastal-beach-strip',
+      id: 'florence-duomo-ring',
+      kind: 'ring',
+      cx: FLORENCE_PIAZZA.x,
+      cz: FLORENCE_PIAZZA.z,
+      innerR: FLORENCE_PIAZZA.driftInnerR,
+      outerR: FLORENCE_PIAZZA.driftOuterR,
+    },
+    {
+      id: 'amalfi-belvedere-ring',
+      kind: 'ring',
+      cx: AMALFI_PIAZZA.x,
+      cz: AMALFI_PIAZZA.z,
+      innerR: AMALFI_PIAZZA.driftInnerR,
+      outerR: AMALFI_PIAZZA.driftOuterR,
+    },
+    {
+      id: 'lake-como-ring',
+      kind: 'ring',
+      cx: COMO_PIAZZA.x,
+      cz: COMO_PIAZZA.z,
+      innerR: COMO_PIAZZA.driftInnerR,
+      outerR: COMO_PIAZZA.driftOuterR,
+    },
+    // Scenic Boulevard Peach Drift Strips
+    {
+      id: 'amalfi-beach-strip',
       kind: 'strip',
       x1: -235,
       z1: 270,
@@ -528,9 +592,8 @@ export function buildWorldMapData(): WorldMapData {
       z2: 270,
       width: 9,
     },
-    // Coastal Touge Diagonal Hairpin Strip
     {
-      id: 'coastal-hairpin-diag',
+      id: 'amalfi-hairpin-diag',
       kind: 'strip',
       x1: -260,
       z1: 188,
@@ -538,19 +601,17 @@ export function buildWorldMapData(): WorldMapData {
       z2: 256,
       width: 9,
     },
-    // Downtown Grand Boulevard Drift Strip
     {
-      id: 'downtown-ave-strip',
+      id: 'florence-rome-strip',
       kind: 'strip',
-      x1: -173,
-      z1: -250,
-      x2: -173,
-      z2: -110,
+      x1: -105,
+      z1: -173,
+      x2: 105,
+      z2: -173,
       width: 8.5,
     },
-    // Industrial Docks South Quay Drift Straight
     {
-      id: 'docks-quay-strip',
+      id: 'como-promenade-strip',
       kind: 'strip',
       x1: 75,
       z1: 301,
@@ -561,21 +622,23 @@ export function buildWorldMapData(): WorldMapData {
   ];
 
   // ---------------------------------------------------------------------------
-  // 3. WATER ZONES (Coastal Turquoise Ocean + Industrial Harbor)
+  // 3. WATER ZONES (Amalfi Sea + Lake Como + Arno River Canal in Florence!)
   // ---------------------------------------------------------------------------
   const waterZones: MinimapWater[] = [
-    // West Coastal Ocean (x < -330, z >= 0)
+    // West Amalfi Mediterranean Sea (x < -330, z >= 0)
     { x: -WORLD_HALF_SIZE, z: 0, w: WORLD_HALF_SIZE - 330, h: WORLD_HALF_SIZE },
-    // South Coastal Ocean (x < 0, z > 315)
+    // South Amalfi Mediterranean Sea (x < 0, z > 315)
     { x: -WORLD_HALF_SIZE, z: 315, w: WORLD_HALF_SIZE, h: WORLD_HALF_SIZE - 315 },
-    // East Industrial Harbor (x > 335, z >= 0)
+    // East Lake Como Waters (x > 335, z >= 0)
     { x: 335, z: 0, w: WORLD_HALF_SIZE - 335, h: WORLD_HALF_SIZE },
-    // South Industrial Harbor (x >= 0, z > 335)
+    // South Lake Como Waters (x >= 0, z > 335)
     { x: 0, z: 335, w: WORLD_HALF_SIZE, h: WORLD_HALF_SIZE - 335 },
+    // Florence Arno River Canal (x = -258..-232, z = -420..0)
+    { x: ARNO_RIVER.minX, z: ARNO_RIVER.minZ, w: ARNO_RIVER.maxX - ARNO_RIVER.minX, h: ARNO_RIVER.maxZ - ARNO_RIVER.minZ },
   ];
 
   // ---------------------------------------------------------------------------
-  // 4. SIDEWALK BLOCKS, BUILDINGS, CONTAINERS, CRANES, TREES, LAMPS & COLLIDERS
+  // 4. SIDEWALKS, BUILDINGS, TREES, LAMPS & VALIDATED COLLIDERS
   // ---------------------------------------------------------------------------
   const sidewalks: SidewalkBlockDef[] = [];
   const buildings: BuildingDef[] = [];
@@ -590,10 +653,9 @@ export function buildWorldMapData(): WorldMapData {
     const maxX = b.x + b.w * 0.5;
     const minZ = b.z - b.d * 0.5;
     const maxZ = b.z + b.d * 0.5;
-    if (boxOverlapsRoad(minX, maxX, minZ, maxZ, roads, roundabouts, asphaltPads, margin, b.district === 'docks')) {
+    if (boxOverlapsRoad(minX, maxX, minZ, maxZ, roads, roundabouts, asphaltPads, margin, true)) {
       return false;
     }
-    // Check overlap with existing colliders
     for (const c of colliders) {
       if (maxX + 1.5 > c.minX && minX - 1.5 < c.maxX && maxZ + 1.5 > c.minZ && minZ - 1.5 < c.maxZ) {
         return false;
@@ -629,64 +691,53 @@ export function buildWorldMapData(): WorldMapData {
 
   // --- WORLD & WATER BOUNDARY COLLIDERS ---
   colliders.push(
-    // North outer boundary (well north of z = -360 road edge at -373)
-    { minX: -WORLD_HALF_SIZE - 10, maxX: WORLD_HALF_SIZE + 10, minZ: -WORLD_HALF_SIZE - 10, maxZ: -395, height: 12, tag: 'boundary:north' },
-    // West north-half boundary (well west of x = -310 road edge at -323)
-    { minX: -WORLD_HALF_SIZE - 10, maxX: -378, minZ: -WORLD_HALF_SIZE - 10, maxZ: 2, height: 12, tag: 'boundary:west-north' },
-    // East north-half boundary (well east of x = 320 road edge at 333)
-    { minX: 382, maxX: WORLD_HALF_SIZE + 10, minZ: -WORLD_HALF_SIZE - 10, maxZ: 2, height: 12, tag: 'boundary:east-north' },
-    // West Coastal Ocean surf boundary
-    { minX: -WORLD_HALF_SIZE - 10, maxX: -326, minZ: 0, maxZ: WORLD_HALF_SIZE + 10, height: 8, tag: 'water:coastal-west' },
-    // South Coastal Ocean surf boundary
-    { minX: -WORLD_HALF_SIZE - 10, maxX: 0, minZ: 312, maxZ: WORLD_HALF_SIZE + 10, height: 8, tag: 'water:coastal-south' },
-    // East Docks Quay Water boundary
-    { minX: 332, maxX: WORLD_HALF_SIZE + 10, minZ: 0, maxZ: WORLD_HALF_SIZE + 10, height: 8, tag: 'water:docks-east' },
-    // South Docks Quay Water boundary
-    { minX: 0, maxX: WORLD_HALF_SIZE + 10, minZ: 332, maxZ: WORLD_HALF_SIZE + 10, height: 8, tag: 'water:docks-south' },
+    { minX: -WORLD_HALF_SIZE - 20, maxX: WORLD_HALF_SIZE + 20, minZ: -WORLD_HALF_SIZE - 20, maxZ: -395, height: 30, tag: 'boundary:north' },
+    { minX: -WORLD_HALF_SIZE - 20, maxX: -395, minZ: -WORLD_HALF_SIZE, maxZ: 0, height: 30, tag: 'boundary:west-north' },
+    { minX: 395, maxX: WORLD_HALF_SIZE + 20, minZ: -WORLD_HALF_SIZE, maxZ: 0, height: 30, tag: 'boundary:east-north' },
+    // Amalfi Sea & Lake Como water edges
+    { minX: -WORLD_HALF_SIZE - 20, maxX: -330, minZ: 0, maxZ: WORLD_HALF_SIZE + 20, height: 15, tag: 'water:amalfi-west' },
+    { minX: -WORLD_HALF_SIZE, maxX: 0, minZ: 315, maxZ: WORLD_HALF_SIZE + 20, height: 15, tag: 'water:amalfi-south' },
+    { minX: 335, maxX: WORLD_HALF_SIZE + 20, minZ: 0, maxZ: WORLD_HALF_SIZE + 20, height: 15, tag: 'water:como-east' },
+    { minX: 0, maxX: WORLD_HALF_SIZE + 20, minZ: 335, maxZ: WORLD_HALF_SIZE + 20, height: 15, tag: 'water:como-south' },
   );
 
-  // --- HERO ROUNDABOUT CENTER ISLAND COLLIDER (smooth 5-box inscribed circle, r ~ 25.3) ---
-  const rcx = HERO_ROUNDABOUT.x;
-  const rcz = HERO_ROUNDABOUT.z;
-  const islandBoxes: Array<[number, number]> = [
-    [24.4, 6.4],
-    [6.4, 24.4],
-    [21.2, 13.4],
-    [13.4, 21.2],
-    [17.8, 17.8],
+  // Arno River bank colliders ONLY between bridges (z = -360, -270, -180, -90, 0 are wide open bridges!)
+  const arnoSpans: Array<[number, number]> = [
+    [-345, -285],
+    [-255, -195],
+    [-165, -105],
+    [-75, -16],
   ];
-  for (const [hx, hz] of islandBoxes) {
+  for (const [zMin, zMax] of arnoSpans) {
     colliders.push({
-      minX: rcx - hx,
-      maxX: rcx + hx,
-      minZ: rcz - hz,
-      maxZ: rcz + hz,
-      height: 5,
-      tag: 'roundabout:sakura-island',
+      minX: ARNO_RIVER.minX + 1,
+      maxX: ARNO_RIVER.maxX - 1,
+      minZ: zMin,
+      maxZ: zMax,
+      height: 12,
+      tag: 'water:arno-river',
     });
   }
 
-  // --- DOCKS DRIFT DONUT CENTER ISLAND COLLIDER (around (90, 90), r ~ 15) ---
-  colliders.push({
-    minX: DOCKS_DRIFT_DONUT.x - 13,
-    maxX: DOCKS_DRIFT_DONUT.x + 13,
-    minZ: DOCKS_DRIFT_DONUT.z - 13,
-    maxZ: DOCKS_DRIFT_DONUT.z + 13,
-    height: 7.5,
-    tag: 'docks:donut-island',
-  });
+  // --- SMOOTH 5-BOX CIRCULAR ISLAND COLLIDERS FOR ALL 5 GRAND PIAZZAS ---
+  const pushCircularIslandCollider = (cx: number, cz: number, innerR: number, height: number, tag: string) => {
+    const r = innerR - 0.5;
+    colliders.push(
+      { minX: cx - r * 0.72, maxX: cx + r * 0.72, minZ: cz - r * 0.72, maxZ: cz + r * 0.72, height, tag },
+      { minX: cx - r * 0.96, maxX: cx + r * 0.96, minZ: cz - r * 0.36, maxZ: cz + r * 0.36, height, tag },
+      { minX: cx - r * 0.36, maxX: cx + r * 0.36, minZ: cz - r * 0.96, maxZ: cz + r * 0.96, height, tag },
+      { minX: cx - r * 0.88, maxX: cx + r * 0.88, minZ: cz - r * 0.52, maxZ: cz + r * 0.52, height, tag },
+      { minX: cx - r * 0.52, maxX: cx + r * 0.52, minZ: cz - r * 0.88, maxZ: cz + r * 0.88, height, tag },
+    );
+  };
 
-  // ---------------------------------------------------------------------------
-  // --- ICONIC DISTRICT LANDMARK COLLIDERS (all outside roads & clear of roundabouts!) ---
-  const st = LANDMARK_SPOTS.syndicateTower;
-  colliders.push({
-    minX: st.x - st.halfW,
-    maxX: st.x + st.halfW,
-    minZ: st.z - st.halfD,
-    maxZ: st.z + st.halfD,
-    height: st.height,
-    tag: 'landmark:syndicate-tower',
-  });
+  pushCircularIslandCollider(HERO_ROUNDABOUT.x, HERO_ROUNDABOUT.z, HERO_ROUNDABOUT.innerR, 18, 'piazza:trevi');
+  pushCircularIslandCollider(COLOSSEUM_PIAZZA.x, COLOSSEUM_PIAZZA.z, COLOSSEUM_PIAZZA.innerR, 18, 'piazza:colosseum');
+  pushCircularIslandCollider(FLORENCE_PIAZZA.x, FLORENCE_PIAZZA.z, FLORENCE_PIAZZA.innerR, 24, 'piazza:florence-duomo');
+  pushCircularIslandCollider(AMALFI_PIAZZA.x, AMALFI_PIAZZA.z, AMALFI_PIAZZA.innerR, 14, 'piazza:amalfi-belvedere');
+  pushCircularIslandCollider(COMO_PIAZZA.x, COMO_PIAZZA.z, COMO_PIAZZA.innerR, 14, 'piazza:como-marina');
+
+  // --- LANDMARK COLLIDERS (Coastal Lighthouse + Piazza Trevi Triumphal Arch Sidewalk Pillars) ---
   const lh = LANDMARK_SPOTS.coastalLighthouse;
   colliders.push({
     minX: lh.x - lh.radius,
@@ -696,150 +747,118 @@ export function buildWorldMapData(): WorldMapData {
     height: lh.height,
     tag: 'landmark:coastal-lighthouse',
   });
-  const tg = LANDMARK_SPOTS.toriiGate;
+  const ta = LANDMARK_SPOTS.treviArch;
   for (const side of [-1, 1]) {
-    const pz = tg.z + side * tg.pillarOffsetZ;
+    const px = ta.x + side * ta.pillarOffsetX;
     colliders.push({
-      minX: tg.x - tg.pillarRadius,
-      maxX: tg.x + tg.pillarRadius,
-      minZ: pz - tg.pillarRadius,
-      maxZ: pz + tg.pillarRadius,
-      height: 12,
-      tag: 'landmark:torii-pillar',
+      minX: px - ta.pillarRadius,
+      maxX: px + ta.pillarRadius,
+      minZ: ta.z - ta.pillarRadius,
+      maxZ: ta.z + ta.pillarRadius,
+      height: 14,
+      tag: 'landmark:trevi-arch-pillar',
     });
   }
 
-  // DISTRICT 1: VILLA QUARTER (x < 0, z < 0) — sunlit terracotta villas & café blocks!
   // ---------------------------------------------------------------------------
-  const downtownPalette = ['#f5e8cf', '#ebd1a7', '#e8b88a', '#f3dec0', '#ecc3b0', '#f6edd9', '#e5c496', '#edd5b4'];
-  const downtownRoofs = ['#c65d3b', '#b84f2f', '#d26d48', '#b55638', '#c96742'];
+  // QUADRANT 1: FLORENCE (NW, x < 0, z < 0) — Duomo, Arno River & Tuscan Palazzi!
+  // ---------------------------------------------------------------------------
+  const florencePalette = ['#f5e8cf', '#ebd1a7', '#e8be8c', '#f3dec0', '#ebc5b2', '#f7edd9', '#e5c496'];
+  const terracottaRoofs = ['#c65d3b', '#b84f2f', '#d26d48', '#b55638', '#c96742'];
   const awningPalette = ['#5a3d2b', '#c65d3b', '#52735a'];
 
-  const dtXSpans: Array<[number, number]> = [
-    [-297, -194],
-    [-166, -102],
-    [-78, -15],
+  // Clean sidewalk spans avoiding Arno River (-258..-232), Florence Duomo (-180,-180 r=56), & Center Trevi (0,0 r=60)
+  const flBlocks: Array<[number, number, number, number]> = [
+    [-297, -262, -347, -282],
+    [-297, -262, -258, -194],
+    [-297, -262, -166, -102],
+    [-297, -262, -78, -15],
+    [-228, -194, -347, -282],
+    [-228, -194, -78, -15],
+    [-166, -102, -347, -282],
+    [-166, -102, -78, -15],
+    [-78, -15, -347, -282],
+    [-78, -15, -258, -194],
+    [-78, -15, -166, -102],
   ];
-  const dtZSpans: Array<[number, number]> = [
-    [-347, -282],
-    [-258, -194],
-    [-166, -102],
-    [-78, -15],
-  ];
 
-  for (let bx = 0; bx < dtXSpans.length; bx++) {
-    for (let bz = 0; bz < dtZSpans.length; bz++) {
-      const [minX, maxX] = dtXSpans[bx];
-      const [minZ, maxZ] = dtZSpans[bz];
-      const isTowerPlaza = bx === 2 && bz === 2;
-      sidewalks.push({ minX, maxX, minZ, maxZ, district: 'downtown', hasGrassInner: !isTowerPlaza });
+  for (let i = 0; i < flBlocks.length; i++) {
+    const [minX, maxX, minZ, maxZ] = flBlocks[i];
+    sidewalks.push({ minX, maxX, minZ, maxZ, district: 'downtown', hasGrassInner: maxX - minX > 45 });
 
-      if (isTowerPlaza) {
-        // Reserve central block for Grand Hotel Riviera & Campanile Bell Tower!
-        const lampInset = 2.4;
-        pushLamp({ x: minX + lampInset, z: minZ + 12, rotY: Math.PI * 0.5, hasBanner: true, bannerColor: '#d9534f' });
-        pushLamp({ x: maxX - lampInset, z: maxZ - 12, rotY: -Math.PI * 0.5, hasBanner: true, bannerColor: '#d9534f' });
-        pushLamp({ x: (minX + maxX) * 0.5, z: minZ + lampInset, rotY: Math.PI, hasBanner: true, bannerColor: '#e0a028' });
-        pushLamp({ x: (minX + maxX) * 0.5, z: maxZ - lampInset, rotY: 0, hasBanner: true, bannerColor: '#e0a028' });
-        pushTree({ x: minX + 6, z: minZ + 6, kind: 'cypress', scale: 1.15, seed: 8801, inPlanter: true }, 2.2);
-        pushTree({ x: maxX - 6, z: minZ + 6, kind: 'cypress', scale: 1.15, seed: 8802, inPlanter: true }, 2.2);
-        pushTree({ x: minX + 6, z: maxZ - 6, kind: 'lemon', scale: 1.05, seed: 8803, inPlanter: true }, 2.2);
-        pushTree({ x: maxX - 6, z: maxZ - 6, kind: 'sakura', scale: 1.05, seed: 8804, inPlanter: true }, 2.2);
-        continue;
+    const pad = 5.5;
+    const iw = maxX - minX - pad * 2;
+    const id = maxZ - minZ - pad * 2;
+    const cols = iw > 44 ? 2 : 1;
+    const rows = id > 44 ? 2 : 1;
+    const gap = 3.0;
+    const cellW = (iw - gap * (cols - 1)) / cols;
+    const cellD = (id - gap * (rows - 1)) / rows;
+
+    for (let c = 0; c < cols; c++) {
+      for (let r = 0; r < rows; r++) {
+        const cx = minX + pad + c * (cellW + gap) + cellW * 0.5;
+        const cz = minZ + pad + r * (cellD + gap) + cellD * 0.5;
+        const floors = 2 + Math.floor(rand() * 3);
+        const h = floors * 5.0 + 2.5 + rand() * 3.2;
+        const isShop = rand() < 0.7;
+        pushBuilding(
+          {
+            x: cx,
+            z: cz,
+            w: Math.min(28, cellW * 0.9),
+            d: Math.min(26, cellD * 0.88),
+            h,
+            kind: isShop ? 'shop' : 'townhome',
+            district: 'downtown',
+            wallColor: florencePalette[(i + c + r) % florencePalette.length],
+            roofColor: terracottaRoofs[(i + c * 2) % terracottaRoofs.length],
+            pitchedRoof: true,
+            floors,
+            awningSide: isShop ? (r === rows - 1 ? 'south' : 'north') : undefined,
+            awningColor: awningPalette[(i + c + r) % awningPalette.length],
+          },
+          4.5,
+        );
       }
-
-      const bw = maxX - minX;
-      const bd = maxZ - minZ;
-      const pad = 7.5;
-      const innerMinX = minX + pad;
-      const innerMaxX = maxX - pad;
-      const innerMinZ = minZ + pad;
-      const innerMaxZ = maxZ - pad;
-      const iw = innerMaxX - innerMinX;
-      const id = innerMaxZ - innerMinZ;
-
-      const cols = bw > 80 ? 3 : 2;
-      const rows = 2;
-      const gap = 3.2;
-      const cellW = (iw - gap * (cols - 1)) / cols;
-      const cellD = (id - gap * (rows - 1)) / rows;
-
-      for (let c = 0; c < cols; c++) {
-        for (let r = 0; r < rows; r++) {
-          const cx = innerMinX + c * (cellW + gap) + cellW * 0.5;
-          const cz = innerMinZ + r * (cellD + gap) + cellD * 0.5;
-          const bW = cellW * (0.88 + rand() * 0.1);
-          const bD = cellD * (0.86 + rand() * 0.12);
-          const floors = 2 + Math.floor(rand() * 3);
-          const h = floors * 5.0 + 2.5 + rand() * 3.2;
-          const isShop = (r === 1 && rand() < 0.72) || (c === 0 && rand() < 0.5);
-          const kind: BuildingKind = isShop ? 'shop' : rand() < 0.25 ? 'modern' : 'townhome';
-          const pitchedRoof = rand() < 0.86; // Iconic Mediterranean terracotta pitched roofs!
-          const wallColor = downtownPalette[Math.floor(rand() * downtownPalette.length)];
-          const roofColor = downtownRoofs[Math.floor(rand() * downtownRoofs.length)];
-
-          let awningSide: BuildingDef['awningSide'];
-          if (isShop) {
-            if (r === 1) awningSide = 'south';
-            else if (r === 0) awningSide = 'north';
-            else if (c === 0) awningSide = 'west';
-            else awningSide = 'east';
-          }
-
-          pushBuilding(
-            {
-              x: cx,
-              z: cz,
-              w: bW,
-              d: bD,
-              h,
-              kind,
-              district: 'downtown',
-              wallColor,
-              roofColor,
-              pitchedRoof,
-              floors,
-              awningSide,
-              awningColor: awningPalette[(bx + bz + c + r) % awningPalette.length],
-              hasACUnit: false,
-            },
-            4.5,
-          );
-        }
-      }
-
-      const lampInset = 2.4;
-      pushLamp({ x: minX + lampInset, z: minZ + lampInset + 10, rotY: Math.PI * 0.5, hasBanner: false, bannerColor: '#e0a028' });
-      pushLamp({ x: maxX - lampInset, z: maxZ - lampInset - 10, rotY: -Math.PI * 0.5, hasBanner: false, bannerColor: '#e0a028' });
-      pushLamp({ x: (minX + maxX) * 0.5, z: maxZ - lampInset, rotY: 0, hasBanner: false, bannerColor: '#e0a028' });
-
-      // Slender Mediterranean cypress & sunlit lemon trees in terracotta planters!
-      pushTree(
-        {
-          x: minX + 3.8,
-          z: (minZ + maxZ) * 0.5,
-          kind: (bx + bz) % 2 === 0 ? 'cypress' : 'lemon',
-          scale: 0.95 + rand() * 0.28,
-          seed: bx * 31 + bz * 17,
-          inPlanter: true,
-        },
-        2.2,
-      );
-      pushTree(
-        {
-          x: maxX - 3.8,
-          z: minZ + 12,
-          kind: (bx + bz) % 3 === 0 ? 'sakura' : 'cypress',
-          scale: 0.95 + rand() * 0.25,
-          seed: bx * 43 + bz * 19 + 5,
-          inPlanter: true,
-        },
-        2.2,
-      );
     }
+
+    pushLamp({ x: minX + 2.4, z: (minZ + maxZ) * 0.5, rotY: Math.PI * 0.5, hasBanner: false, bannerColor: '#e0a028' });
+    pushTree(
+      {
+        x: maxX - 3.6,
+        z: minZ + 8,
+        kind: i % 2 === 0 ? 'sakura' : 'cypress',
+        scale: 1.0 + rand() * 0.25,
+        seed: 400 + i * 29,
+        inPlanter: true,
+      },
+      2.4,
+    );
   }
 
-  // Outer West & North Villa Quarter Hillside Backdrop Villas
+  // Florence Duomo Outer Ring Trees (light-pink blossom + slender cypresses!) & Lamps
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * Math.PI * 2 + Math.PI / 12;
+    const modQ = Math.abs(((a + Math.PI / 4) % (Math.PI / 2)) - Math.PI / 4);
+    if (modQ < 0.28) continue;
+    const lx = FLORENCE_PIAZZA.x + Math.cos(a) * 60;
+    const lz = FLORENCE_PIAZZA.z + Math.sin(a) * 60;
+    pushLamp({ x: lx, z: lz, rotY: Math.atan2(FLORENCE_PIAZZA.x - lx, FLORENCE_PIAZZA.z - lz), hasBanner: true, bannerColor: '#e0a028' });
+    pushTree(
+      {
+        x: FLORENCE_PIAZZA.x + Math.cos(a) * 68,
+        z: FLORENCE_PIAZZA.z + Math.sin(a) * 68,
+        kind: i % 2 === 0 ? 'sakura' : 'cypress',
+        scale: 1.1,
+        seed: 5100 + i * 17,
+        inPlanter: true,
+      },
+      2.8,
+    );
+  }
+
+  // Florence outer west & north skyline palazzi
   for (let z = -345; z <= -35; z += 42) {
     pushBuilding(
       {
@@ -847,68 +866,54 @@ export function buildWorldMapData(): WorldMapData {
         z,
         w: 32,
         d: 30,
-        h: 16 + rand() * 11,
+        h: 16 + rand() * 10,
         kind: 'townhome',
         district: 'downtown',
-        wallColor: downtownPalette[Math.floor(rand() * downtownPalette.length)],
-        roofColor: downtownRoofs[Math.floor(rand() * downtownRoofs.length)],
+        wallColor: florencePalette[Math.floor(rand() * florencePalette.length)],
+        roofColor: terracottaRoofs[Math.floor(rand() * terracottaRoofs.length)],
         pitchedRoof: true,
         floors: 3,
         awningSide: 'east',
         awningColor: awningPalette[Math.floor(rand() * awningPalette.length)],
-        hasACUnit: false,
       },
       5.0,
     );
   }
   for (let x = -305; x <= -25; x += 44) {
+    if (x > ARNO_RIVER.minX - 18 && x < ARNO_RIVER.maxX + 18) continue;
     pushBuilding(
       {
         x,
         z: -386,
         w: 32,
         d: 18,
-        h: 15 + rand() * 10,
+        h: 15 + rand() * 9,
         kind: 'townhome',
         district: 'downtown',
-        wallColor: downtownPalette[Math.floor(rand() * downtownPalette.length)],
-        roofColor: downtownRoofs[Math.floor(rand() * downtownRoofs.length)],
+        wallColor: florencePalette[Math.floor(rand() * florencePalette.length)],
+        roofColor: terracottaRoofs[Math.floor(rand() * terracottaRoofs.length)],
         pitchedRoof: true,
         floors: 3,
-        hasACUnit: false,
       },
       5.0,
     );
   }
 
   // ---------------------------------------------------------------------------
-  // DISTRICT 2: PIAZZA DEL SOLE (x >= 0, z < 0) — Solstice Fountain & Bougainvillea!
+  // QUADRANT 2: ROME — COLOSSEUM & PIAZZA TREVI (NE, x >= 0, z < 0)
+  // Ochre & Terracotta Roman Palazzi, Umbrella Pines, Cypress & Pink Blossoms!
   // ---------------------------------------------------------------------------
-  const sakuraPalette = ['#f6ebd4', '#f2dec0', '#ebc598', '#f0cab6', '#f5e4c4', '#e8ba8c'];
-  const sakuraRoofs = ['#c65d3b', '#b84f2f', '#d26f48'];
-
-  const sakuraBlocks: Array<[number, number, number, number]> = [
-    [15, 166, -347, -194],
-    [194, 307, -347, -194],
-    [15, 166, -166, -15],
-    [194, 307, -166, -15],
-  ];
+  const romePalette = ['#edd09d', '#e5b57c', '#de986e', '#f4e3c5', '#e8bf8e', '#f0d5aa'];
+  const romeRoofs = ['#c65d3b', '#b84f2f', '#d26f48'];
 
   sidewalks.push(
-    { minX: 15, maxX: 112, minZ: -206, maxZ: -194, district: 'sakura' },
-    { minX: 15, maxX: 112, minZ: -166, maxZ: -154, district: 'sakura' },
-    { minX: 154, maxX: 166, minZ: -112, maxZ: -15, district: 'sakura' },
-    { minX: 194, maxX: 206, minZ: -112, maxZ: -15, district: 'sakura' },
-    { minX: 154, maxX: 166, minZ: -347, maxZ: -248, district: 'sakura' },
-    { minX: 194, maxX: 206, minZ: -347, maxZ: -248, district: 'sakura' },
-    { minX: 15, maxX: 112, minZ: -347, maxZ: -230, district: 'sakura', hasGrassInner: true },
-    { minX: 15, maxX: 112, minZ: -130, maxZ: -15, district: 'sakura', hasGrassInner: true },
-    { minX: 248, maxX: 307, minZ: -347, maxZ: -230, district: 'sakura', hasGrassInner: true },
-    { minX: 248, maxX: 307, minZ: -130, maxZ: -15, district: 'sakura', hasGrassInner: true },
+    { minX: 15, maxX: 112, minZ: -347, maxZ: -212, district: 'sakura', hasGrassInner: true },
+    { minX: 248, maxX: 307, minZ: -347, maxZ: -212, district: 'sakura', hasGrassInner: true },
+    { minX: 248, maxX: 307, minZ: -148, maxZ: -15, district: 'sakura', hasGrassInner: true },
+    { minX: 74, maxX: 156, minZ: -148, maxZ: -15, district: 'sakura', hasGrassInner: true },
   );
 
-  // Sunlit Riviera café villas & boutiques framing Piazza del Sole!
-  const sakuraBuildingSpecs: Array<{
+  const romePalazzi: Array<{
     x: number;
     z: number;
     w: number;
@@ -918,32 +923,31 @@ export function buildWorldMapData(): WorldMapData {
     awningColor?: string;
     kind?: BuildingKind;
   }> = [
-    { x: 45, z: -220, w: 28, d: 22, h: 14, awning: 'south', awningColor: '#5a3d2b', kind: 'shop' },
-    { x: 84, z: -220, w: 26, d: 22, h: 16, awning: 'south', awningColor: '#c65d3b', kind: 'shop' },
-    { x: 45, z: -140, w: 28, d: 22, h: 13, awning: 'north', awningColor: '#52735a', kind: 'shop' },
-    { x: 84, z: -140, w: 26, d: 22, h: 15, awning: 'north', awningColor: '#5a3d2b', kind: 'shop' },
+    // Framing the Rome-Florence Boulevard (z = -180)
+    { x: 42, z: -222, w: 30, d: 24, h: 16, awning: 'south', awningColor: '#5a3d2b', kind: 'shop' },
+    { x: 84, z: -222, w: 28, d: 24, h: 17, awning: 'south', awningColor: '#c65d3b', kind: 'shop' },
+    { x: 96, z: -138, w: 28, d: 24, h: 15, awning: 'north', awningColor: '#52735a', kind: 'shop' },
+    { x: 132, z: -120, w: 26, d: 22, h: 16, awning: 'east', awningColor: '#5a3d2b', kind: 'shop' },
 
-    { x: 42, z: -315, w: 30, d: 28, h: 17, awning: 'east', awningColor: '#5a3d2b', kind: 'townhome' },
-    { x: 86, z: -315, w: 30, d: 28, h: 15, awning: 'south', awningColor: '#c65d3b', kind: 'shop' },
-    { x: 42, z: -272, w: 28, d: 26, h: 16, awning: 'west', awningColor: '#52735a', kind: 'townhome' },
-    { x: 132, z: -318, w: 28, d: 28, h: 14, awning: 'east', awningColor: '#5a3d2b', kind: 'shop' },
+    // Framing the Colosseum Piazza (180, -180)
+    { x: 42, z: -315, w: 30, d: 28, h: 18, awning: 'east', awningColor: '#5a3d2b', kind: 'townhome' },
+    { x: 86, z: -315, w: 30, d: 28, h: 16, awning: 'south', awningColor: '#c65d3b', kind: 'shop' },
+    { x: 42, z: -270, w: 28, d: 26, h: 17, awning: 'west', awningColor: '#52735a', kind: 'townhome' },
+    { x: 132, z: -318, w: 28, d: 28, h: 15, awning: 'east', awningColor: '#5a3d2b', kind: 'shop' },
 
-    { x: 42, z: -48, w: 30, d: 28, h: 16, awning: 'south', awningColor: '#c65d3b', kind: 'shop' },
-    { x: 86, z: -48, w: 30, d: 28, h: 14, awning: 'south', awningColor: '#5a3d2b', kind: 'townhome' },
-    { x: 42, z: -92, w: 28, d: 26, h: 15, awning: 'west', awningColor: '#52735a', kind: 'townhome' },
-    { x: 132, z: -48, w: 26, d: 28, h: 16, awning: 'east', awningColor: '#5a3d2b', kind: 'shop' },
+    { x: 278, z: -315, w: 30, d: 28, h: 16, awning: 'south', awningColor: '#5a3d2b', kind: 'shop' },
+    { x: 278, z: -268, w: 30, d: 28, h: 15, awning: 'west', awningColor: '#c65d3b', kind: 'townhome' },
+    { x: 230, z: -318, w: 26, d: 26, h: 17, awning: 'west', awningColor: '#5a3d2b', kind: 'shop' },
 
-    { x: 278, z: -315, w: 30, d: 28, h: 15, awning: 'south', awningColor: '#5a3d2b', kind: 'shop' },
-    { x: 278, z: -268, w: 30, d: 28, h: 13, awning: 'west', awningColor: '#c65d3b', kind: 'townhome' },
-    { x: 230, z: -318, w: 26, d: 26, h: 16, awning: 'west', awningColor: '#5a3d2b', kind: 'shop' },
-
-    { x: 278, z: -48, w: 30, d: 28, h: 16, awning: 'south', awningColor: '#52735a', kind: 'shop' },
-    { x: 278, z: -95, w: 30, d: 28, h: 14, awning: 'west', awningColor: '#5a3d2b', kind: 'townhome' },
-    { x: 230, z: -48, w: 26, d: 26, h: 15, awning: 'west', awningColor: '#c65d3b', kind: 'shop' },
+    { x: 278, z: -48, w: 30, d: 28, h: 17, awning: 'south', awningColor: '#52735a', kind: 'shop' },
+    { x: 278, z: -95, w: 30, d: 28, h: 15, awning: 'west', awningColor: '#5a3d2b', kind: 'townhome' },
+    { x: 230, z: -48, w: 26, d: 26, h: 16, awning: 'west', awningColor: '#c65d3b', kind: 'shop' },
+    { x: 112, z: -48, w: 28, d: 24, h: 16, awning: 'south', awningColor: '#c65d3b', kind: 'shop' },
+    { x: 136, z: -86, w: 26, d: 24, h: 15, awning: 'east', awningColor: '#5a3d2b', kind: 'townhome' },
   ];
 
-  for (let i = 0; i < sakuraBuildingSpecs.length; i++) {
-    const s = sakuraBuildingSpecs[i];
+  for (let i = 0; i < romePalazzi.length; i++) {
+    const s = romePalazzi[i];
     pushBuilding(
       {
         x: s.x,
@@ -953,13 +957,12 @@ export function buildWorldMapData(): WorldMapData {
         h: s.h,
         kind: s.kind ?? 'shop',
         district: 'sakura',
-        wallColor: sakuraPalette[i % sakuraPalette.length],
-        roofColor: sakuraRoofs[i % sakuraRoofs.length],
+        wallColor: romePalette[i % romePalette.length],
+        roofColor: romeRoofs[i % romeRoofs.length],
         pitchedRoof: true,
         floors: Math.max(2, Math.round(s.h / 5)),
         awningSide: s.awning,
         awningColor: s.awningColor ?? '#5a3d2b',
-        hasACUnit: false,
       },
       5.5,
     );
@@ -972,11 +975,11 @@ export function buildWorldMapData(): WorldMapData {
         z,
         w: 28,
         d: 30,
-        h: 13 + rand() * 8,
+        h: 14 + rand() * 8,
         kind: 'shop',
         district: 'sakura',
-        wallColor: sakuraPalette[Math.floor(rand() * sakuraPalette.length)],
-        roofColor: sakuraRoofs[Math.floor(rand() * sakuraRoofs.length)],
+        wallColor: romePalette[Math.floor(rand() * romePalette.length)],
+        roofColor: romeRoofs[Math.floor(rand() * romeRoofs.length)],
         pitchedRoof: true,
         floors: 3,
         awningSide: 'west',
@@ -986,39 +989,54 @@ export function buildWorldMapData(): WorldMapData {
     );
   }
 
-  // Piazza Trevi Center Island: 2 slender cypress accents tucked behind rear NW/NE corners
-  // of the Baroque Palazzo Poli facade so the entire Trevi Fountain & turquoise pool stay unobstructed!
+  // Center Piazza Trevi (0,0) Rear-Flank Cypresses + Outer Ring Pink Blossoms, Cypresses & Lamps!
   trees.push(
-    { x: rcx - 14.5, z: rcz - 14.2, kind: 'cypress', scale: 1.12, seed: 901 },
-    { x: rcx + 14.5, z: rcz - 14.2, kind: 'cypress', scale: 1.12, seed: 902 },
+    { x: HERO_ROUNDABOUT.x - 14.5, z: HERO_ROUNDABOUT.z - 14.2, kind: 'cypress', scale: 1.12, seed: 901 },
+    { x: HERO_ROUNDABOUT.x + 14.5, z: HERO_ROUNDABOUT.z - 14.2, kind: 'cypress', scale: 1.12, seed: 902 },
   );
+  for (let i = 0; i < 16; i++) {
+    const angle = (i / 16) * Math.PI * 2 + Math.PI / 16;
+    const modQ = Math.abs(((angle + Math.PI / 4) % (Math.PI / 2)) - Math.PI / 4);
+    if (modQ < 0.28) continue;
+    const lx = HERO_ROUNDABOUT.x + Math.cos(angle) * 63.5;
+    const lz = HERO_ROUNDABOUT.z + Math.sin(angle) * 63.5;
+    pushLamp({ x: lx, z: lz, rotY: Math.atan2(-lx, -lz), hasBanner: true, bannerColor: '#e0a028' });
+    pushTree(
+      {
+        x: HERO_ROUNDABOUT.x + Math.cos(angle) * 72,
+        z: HERO_ROUNDABOUT.z + Math.sin(angle) * 72,
+        kind: i % 3 === 0 ? 'cypress' : 'sakura',
+        scale: 1.12 + (i % 2) * 0.14,
+        seed: 1100 + i * 31,
+        inPlanter: true,
+      },
+      2.6,
+    );
+  }
 
-  // Outer Roundabout Plaza Ring: Espresso Cast-Iron Lamps, Cypress, Lemon & Bougainvillea!
-  const ringCount = 16;
-  for (let i = 0; i < ringCount; i++) {
-    const angle = (i / ringCount) * Math.PI * 2 + Math.PI / 16;
-    const modQuarter = Math.abs(((angle + Math.PI / 4) % (Math.PI / 2)) - Math.PI / 4);
-    if (modQuarter < 0.27) continue;
+  // Rome Colosseum Piazza (180, -180) Outer Ring: Iconic Roman Umbrella Pines, Cypresses & Pink Blossoms!
+  for (let i = 0; i < 16; i++) {
+    const angle = (i / 16) * Math.PI * 2 + Math.PI / 16;
+    const modQ = Math.abs(((angle + Math.PI / 4) % (Math.PI / 2)) - Math.PI / 4);
+    if (modQ < 0.27) continue;
 
-    const lx = rcx + Math.cos(angle) * 65.5;
-    const lz = rcz + Math.sin(angle) * 65.5;
+    const lx = COLOSSEUM_PIAZZA.x + Math.cos(angle) * 65.5;
+    const lz = COLOSSEUM_PIAZZA.z + Math.sin(angle) * 65.5;
     pushLamp({
       x: lx,
       z: lz,
-      rotY: Math.atan2(rcx - lx, rcz - lz),
+      rotY: Math.atan2(COLOSSEUM_PIAZZA.x - lx, COLOSSEUM_PIAZZA.z - lz),
       hasBanner: true,
       bannerColor: '#e0a028',
     });
 
-    const tx = rcx + Math.cos(angle) * 75.5;
-    const tz = rcz + Math.sin(angle) * 75.5;
-    const treeKind: TreeDef['kind'] = i % 3 === 0 ? 'cypress' : i % 3 === 1 ? 'sakura' : 'lemon';
+    const treeKind: TreeDef['kind'] = i % 3 === 0 ? 'pine' : i % 3 === 1 ? 'sakura' : 'cypress';
     pushTree(
       {
-        x: tx,
-        z: tz,
+        x: COLOSSEUM_PIAZZA.x + Math.cos(angle) * 75.5,
+        z: COLOSSEUM_PIAZZA.z + Math.sin(angle) * 75.5,
         kind: treeKind,
-        scale: 1.1 + (i % 3) * 0.14,
+        scale: 1.15 + (i % 3) * 0.14,
         seed: 1200 + i * 53,
         inPlanter: true,
       },
@@ -1026,64 +1044,52 @@ export function buildWorldMapData(): WorldMapData {
     );
   }
 
-  // Extra Riviera groves (cypress + lemon + magenta bougainvillea) in Piazza quadrants
-  for (let qi = 0; qi < sakuraBlocks.length; qi++) {
-    const [bMinX, bMaxX, bMinZ, bMaxZ] = sakuraBlocks[qi];
-    for (let k = 0; k < 10; k++) {
+  // Extra Roman pines, cypresses & pink blossom groves across Rome quadrant
+  const romeGroves: Array<[number, number, number, number]> = [
+    [15, 166, -347, -194],
+    [194, 307, -347, -194],
+    [74, 166, -166, -15],
+    [194, 307, -166, -15],
+  ];
+  for (let qi = 0; qi < romeGroves.length; qi++) {
+    const [bMinX, bMaxX, bMinZ, bMaxZ] = romeGroves[qi];
+    for (let k = 0; k < 8; k++) {
       const tx = bMinX + 10 + rand() * (bMaxX - bMinX - 20);
       const tz = bMinZ + 10 + rand() * (bMaxZ - bMinZ - 20);
-      if (Math.hypot(tx - rcx, tz - rcz) < 70) continue;
       const roll = rand();
-      const kind: TreeDef['kind'] = roll < 0.36 ? 'cypress' : roll < 0.7 ? 'sakura' : 'lemon';
-      pushTree(
-        {
-          x: tx,
-          z: tz,
-          kind,
-          scale: 1.0 + rand() * 0.35,
-          seed: 1600 + qi * 100 + k * 17,
-        },
-        4.0,
-      );
+      const kind: TreeDef['kind'] = roll < 0.42 ? 'sakura' : roll < 0.72 ? 'pine' : 'cypress';
+      pushTree({ x: tx, z: tz, kind, scale: 1.0 + rand() * 0.35, seed: 1600 + qi * 100 + k * 17 }, 4.0);
     }
   }
 
-  // Boulevard Lamps & Cypress/Bougainvillea framing the Triumphal Arch approach!
-  for (let x = 28; x <= 104; x += 26) {
-    pushLamp({ x, z: -196.5, rotY: 0, hasBanner: true, bannerColor: '#e0a028' });
-    pushLamp({ x, z: -163.5, rotY: Math.PI, hasBanner: true, bannerColor: '#e0a028' });
-    pushTree({ x: x + 12, z: -201, kind: x % 52 === 0 ? 'cypress' : 'sakura', scale: 1.05, seed: 2100 + x, inPlanter: true }, 2.4);
-    pushTree({ x: x + 12, z: -159, kind: x % 52 === 0 ? 'lemon' : 'cypress', scale: 1.05, seed: 2200 + x, inPlanter: true }, 2.4);
-  }
-
   // ---------------------------------------------------------------------------
-  // DISTRICT 3: AMALFI CORNICHE (x < 0, z >= 0) — Turquoise Coves, Villas & Cypress!
+  // QUADRANT 3: AMALFI COAST (SW, x < 0, z >= 0) — Pastel Cliffside Villas, Lemon Groves & Sea!
   // ---------------------------------------------------------------------------
-  const coastalPalette = ['#f7ecd4', '#f2d9b1', '#ecc19f', '#f4e3be', '#dfece8', '#f6efe0'];
-  const coastalRoofs = ['#c65d3b', '#d16e47', '#b84f2f', '#c96640'];
+  const amalfiPalette = ['#f7ecd4', '#f7cf9c', '#f5b8bc', '#f9e39e', '#d6eee8', '#f6efe0'];
+  const amalfiRoofs = ['#c65d3b', '#d16e47', '#b84f2f', '#c96640'];
 
-  const coastalVillaSpots: Array<[number, number, number, number]> = [
-    [-225, 45, 26, 20],
-    [-135, 45, 28, 22],
-    [-46, 45, 28, 22],
-    [-135, 135, 24, 20],
-    [-135, 224, 26, 20],
+  const amalfiVillas: Array<[number, number, number, number]> = [
+    [-225, 48, 26, 20],
+    [-135, 48, 28, 22],
+    [-225, 110, 22, 18],
+    [-108, 128, 22, 18],
+    [-108, 224, 24, 18],
     [-46, 224, 28, 22],
-    [-26, 154, 18, 16],
+    [-46, 134, 22, 18],
   ];
-  for (let i = 0; i < coastalVillaSpots.length; i++) {
-    const [vx, vz, vw, vd] = coastalVillaSpots[i];
+  for (let i = 0; i < amalfiVillas.length; i++) {
+    const [vx, vz, vw, vd] = amalfiVillas[i];
     pushBuilding(
       {
         x: vx,
         z: vz,
         w: vw,
         d: vd,
-        h: 9.5 + (i % 3) * 2.5,
+        h: 9.5 + (i % 3) * 3.0,
         kind: 'shop',
         district: 'coastal',
-        wallColor: coastalPalette[i % coastalPalette.length],
-        roofColor: coastalRoofs[i % coastalRoofs.length],
+        wallColor: amalfiPalette[i % amalfiPalette.length],
+        roofColor: amalfiRoofs[i % amalfiRoofs.length],
         pitchedRoof: true,
         floors: 2,
         awningSide: vz > 180 ? 'south' : 'north',
@@ -1093,7 +1099,7 @@ export function buildWorldMapData(): WorldMapData {
     );
   }
 
-  // Sunlit Riviera seaside cabanas lining South Cove Beach
+  // Stacked pastel seaside cabanas lining South Cove Beach & West Beach
   const southHutXs = [-250, -216, -142, -108, -72, -36];
   for (let i = 0; i < southHutXs.length; i++) {
     pushBuilding(
@@ -1102,10 +1108,10 @@ export function buildWorldMapData(): WorldMapData {
         z: 294,
         w: 12,
         d: 10,
-        h: 6.2,
+        h: 6.2 + (i % 2) * 1.8,
         kind: 'beach_hut',
         district: 'coastal',
-        wallColor: coastalPalette[(i + 1) % coastalPalette.length],
+        wallColor: amalfiPalette[(i + 1) % amalfiPalette.length],
         roofColor: '#c65d3b',
         pitchedRoof: true,
         floors: 1,
@@ -1115,8 +1121,6 @@ export function buildWorldMapData(): WorldMapData {
       4.0,
     );
   }
-
-  // Seaside cabanas lining West Cove Beach
   const westHutZs = [42, 118, 162, 224];
   for (let i = 0; i < westHutZs.length; i++) {
     pushBuilding(
@@ -1125,10 +1129,10 @@ export function buildWorldMapData(): WorldMapData {
         z: westHutZs[i],
         w: 10,
         d: 12,
-        h: 6.2,
+        h: 6.2 + (i % 2) * 1.8,
         kind: 'beach_hut',
         district: 'coastal',
-        wallColor: coastalPalette[(i + 2) % coastalPalette.length],
+        wallColor: amalfiPalette[(i + 2) % amalfiPalette.length],
         roofColor: '#c65d3b',
         pitchedRoof: true,
         floors: 1,
@@ -1139,232 +1143,162 @@ export function buildWorldMapData(): WorldMapData {
     );
   }
 
-  // Coastal Palms & Cypress trees lining Amalfi Corniche!
+  // Amalfi Lemon Groves, Coastal Palms & Light-Pink Blossoms!
   for (let x = -275; x <= -18; x += 24) {
     if (Math.abs(x - -180) < 16) continue;
-    pushTree({ x, z: 284, kind: Math.abs(x) % 48 === 0 ? 'cypress' : 'palm', scale: 1.05 + rand() * 0.25, seed: 3100 + x }, 2.6);
+    pushTree({ x, z: 284, kind: Math.abs(x) % 48 === 0 ? 'lemon' : 'palm', scale: 1.05 + rand() * 0.25, seed: 3100 + x }, 2.6);
   }
   for (let z = 25; z <= 275; z += 26) {
-    pushTree({ x: -290, z, kind: z % 52 === 0 ? 'cypress' : 'palm', scale: 1.05 + rand() * 0.25, seed: 3400 + z }, 2.6);
+    pushTree({ x: -290, z, kind: z % 52 === 0 ? 'lemon' : 'palm', scale: 1.05 + rand() * 0.25, seed: 3400 + z }, 2.6);
   }
-  const inlandPalms: Array<[number, number]> = [
-    [-218, 128],
-    [-242, 152],
-    [-198, 212],
-    [-232, 240],
-    [-58, 112],
-    [-34, 134],
-    [-154, 72],
-    [-112, 72],
-    [-156, 200],
+  const amalfiGroveSpots: Array<[number, number]> = [
+    [-218, 86],
+    [-242, 140],
+    [-124, 96],
+    [-92, 156],
     [-112, 242],
+    [-64, 178],
+    [-58, 92],
+    [-156, 72],
+    [-232, 232],
+    [-142, 232],
   ];
-  for (let i = 0; i < inlandPalms.length; i++) {
+  for (let i = 0; i < amalfiGroveSpots.length; i++) {
     pushTree(
       {
-        x: inlandPalms[i][0],
-        z: inlandPalms[i][1],
-        kind: i % 3 === 0 ? 'cypress' : i % 3 === 1 ? 'lemon' : 'palm',
+        x: amalfiGroveSpots[i][0],
+        z: amalfiGroveSpots[i][1],
+        kind: i % 3 === 0 ? 'lemon' : i % 3 === 1 ? 'sakura' : 'cypress',
         scale: 1.1,
         seed: 3800 + i * 19,
       },
       3.5,
     );
   }
-
   for (let x = -245; x <= -25; x += 44) {
     pushLamp({ x, z: 247.5, rotY: 0, hasBanner: false, bannerColor: '#2ea3b2' });
   }
 
   // ---------------------------------------------------------------------------
-  // DISTRICT 4: PORTO VECCHIO (x >= 0, z >= 0) — Mediterranean Boathouses, Crates & Harbor!
+  // QUADRANT 4: LAKE COMO (SE, x >= 0, z >= 0) — Lakeside Villas, Cypress & Pink Blossoms!
   // ---------------------------------------------------------------------------
-  const containerColors = ['#c9563c', '#e6b245', '#2e8d9c', '#346496', '#d68549'];
-  const containerCodes = ['PV-01', 'SOL-4', 'RIV-9', 'AMA-7', 'GP-22'];
+  const comoPalette = ['#f6ebd6', '#f2cfbe', '#ebd29f', '#f4e0c8', '#e6c2a8', '#f5e8cc'];
+  const comoRoofs = ['#c65d3b', '#b84f2f', '#cf6d49'];
 
-  const pushContainerStack = (
-    x: number,
-    z: number,
-    w: number,
-    d: number,
-    levels: number,
-    colorIdx: number,
-    skipRoadCheck = false,
-  ): void => {
-    const minX = x - w * 0.5;
-    const maxX = x + w * 0.5;
-    const minZ = z - d * 0.5;
-    const maxZ = z + d * 0.5;
-    if (!skipRoadCheck && boxOverlapsRoad(minX, maxX, minZ, maxZ, roads, roundabouts, asphaltPads, 3.0, true)) {
-      return;
-    }
-    const ch = 4.6;
-    for (let lv = 0; lv < levels; lv++) {
-      const ci = (colorIdx + lv * 2) % containerColors.length;
-      containers.push({
-        x,
-        z,
-        w,
-        d,
-        h: ch,
-        yBase: lv * ch,
-        color: containerColors[ci],
-        code: containerCodes[ci],
-        addCollider: lv === 0,
-      });
-    }
-    if (!skipRoadCheck) {
-      colliders.push({ minX, maxX, minZ, maxZ, height: ch * levels, tag: 'docks:container' });
-    }
-  };
+  // Luxury Bellagio / Villa del Balbianello style Italian Lakeside Villas (replacing old dockyards!)
+  const comoVillaSpecs: Array<{
+    x: number;
+    z: number;
+    w: number;
+    d: number;
+    h: number;
+    awning?: BuildingDef['awningSide'];
+    kind?: BuildingKind;
+  }> = [
+    // NW Lake Como Estate Gardens (clear of Center Trevi r=60 & Como Piazza (180,180) r=50)
+    { x: 96, z: 62, w: 30, d: 24, h: 15, awning: 'south', kind: 'townhome' },
+    { x: 54, z: 118, w: 28, d: 24, h: 14, awning: 'east', kind: 'shop' },
+    { x: 108, z: 122, w: 28, d: 22, h: 16, awning: 'south', kind: 'townhome' },
 
-  pushContainerStack(90, 86, 18, 6.5, 2, 0, true);
-  pushContainerStack(90, 94, 18, 6.5, 1, 1, true);
+    // NE Lake Como Waterfront Villas overlooking East Lake Como!
+    { x: 240, z: 54, w: 32, d: 24, h: 16, awning: 'east', kind: 'townhome' },
+    { x: 242, z: 106, w: 30, d: 24, h: 15, awning: 'east', kind: 'shop' },
 
-  pushContainerStack(34, 34, 20, 7, 2, 2);
-  pushContainerStack(146, 34, 20, 7, 2, 3);
-  pushContainerStack(34, 146, 20, 7, 2, 0);
-  pushContainerStack(146, 146, 20, 7, 1, 1);
+    // SW Lake Como Lakeside Estates
+    { x: 56, z: 238, w: 34, d: 26, h: 15, awning: 'south', kind: 'townhome' },
+    { x: 112, z: 242, w: 28, d: 24, h: 14, awning: 'south', kind: 'shop' },
 
-  pushContainerStack(220, 44, 22, 7.2, 2, 0);
-  pushContainerStack(220, 53, 22, 7.2, 1, 1);
-  pushContainerStack(262, 48, 7.2, 22, 2, 2);
-
-  pushContainerStack(220, 128, 22, 7.2, 2, 3);
-  pushContainerStack(262, 128, 7.2, 22, 2, 4);
-
-  // Porto Vecchio Mediterranean Boathouses (warm sunlit plaster + terracotta tile roofs!)
-  pushBuilding(
-    {
-      x: 56,
-      z: 238,
-      w: 44,
-      d: 32,
-      h: 14,
-      kind: 'warehouse',
-      district: 'docks',
-      wallColor: '#edd7b4',
-      roofColor: '#c65d3b',
-      pitchedRoof: true,
-      floors: 2,
-      hasACUnit: false,
-    },
-    6.0,
-  );
-  pushContainerStack(126, 220, 22, 7.2, 2, 1);
-  pushContainerStack(126, 256, 22, 7.2, 2, 2);
-
-  pushBuilding(
-    {
-      x: 238,
-      z: 238,
-      w: 44,
-      d: 32,
-      h: 15,
-      kind: 'warehouse',
-      district: 'docks',
-      wallColor: '#e8c49a',
-      roofColor: '#b84f2f',
-      pitchedRoof: true,
-      floors: 2,
-      hasACUnit: false,
-    },
-    6.0,
-  );
-
-  // 3 Mediterranean Harbor Cranes (warm gold & coral-terracotta steel)
-  cranes.push(
-    { x: 320, z: 72, rotY: Math.PI * 0.5, color: '#e6ae3c' },
-    { x: 320, z: 222, rotY: Math.PI * 0.5, color: '#cf583c' },
-    { x: 225, z: 320, rotY: 0, color: '#e6ae3c' },
-  );
-  for (const cr of cranes) {
-    colliders.push({
-      minX: cr.x - 6,
-      maxX: cr.x + 6,
-      minZ: cr.z - 6,
-      maxZ: cr.z + 6,
-      height: 28,
-      tag: 'docks:crane',
-    });
-  }
-
-  // Dockside industrial streetlamps
-  for (let z = 30; z <= 270; z += 60) {
-    pushLamp({ x: 311, z, rotY: -Math.PI * 0.5, hasBanner: false, bannerColor: '#f0b829' });
-  }
-  for (let x = 35; x <= 265; x += 58) {
-    pushLamp({ x, z: 311, rotY: Math.PI, hasBanner: false, bannerColor: '#f0b829' });
-  }
-
-  // ---------------------------------------------------------------------------
-  // 5. CROSSWALKS, YIELD SHARK-TEETH & ROAD ARROWS (matching photo-1..3!)
-  // ---------------------------------------------------------------------------
-  const crosswalks: CrosswalkDef[] = [
-    // 4 Hero Roundabout entrances with crosswalk + white yield shark-teeth triangles!
-    { x: rcx - 67, z: rcz, width: 26, depth: 6.5, rotY: Math.PI * 0.5, hasYieldTeeth: true, yieldOffsetZ: 5.5 },
-    { x: rcx + 67, z: rcz, width: 26, depth: 6.5, rotY: -Math.PI * 0.5, hasYieldTeeth: true, yieldOffsetZ: 5.5 },
-    { x: rcx, z: rcz - 67, width: 26, depth: 6.5, rotY: 0, hasYieldTeeth: true, yieldOffsetZ: 5.5 },
-    { x: rcx, z: rcz + 67, width: 26, depth: 6.5, rotY: Math.PI, hasYieldTeeth: true, yieldOffsetZ: 5.5 },
-
-    // Major Downtown & Cross-City Intersections
-    { x: -180, z: -180 + 18, width: 25, depth: 5.5, rotY: 0 },
-    { x: -180, z: -180 - 18, width: 25, depth: 5.5, rotY: 0 },
-    { x: -180 + 18, z: -180, width: 25, depth: 5.5, rotY: Math.PI * 0.5 },
-    { x: -180 - 18, z: -180, width: 25, depth: 5.5, rotY: Math.PI * 0.5 },
-
-    { x: -90, z: -180 + 18, width: 22, depth: 5.0, rotY: 0 },
-    { x: -90, z: -90 + 16, width: 22, depth: 5.0, rotY: 0 },
-    { x: 0, z: -180 + 18, width: 26, depth: 5.5, rotY: 0 },
-    { x: 0, z: -180 - 18, width: 26, depth: 5.5, rotY: 0 },
-    { x: 18, z: -180, width: 25, depth: 5.5, rotY: Math.PI * 0.5 },
-    { x: -18, z: -180, width: 25, depth: 5.5, rotY: Math.PI * 0.5 },
-
-    { x: 0, z: 18, width: 26, depth: 5.5, rotY: 0 },
-    { x: 0, z: -18, width: 26, depth: 5.5, rotY: 0 },
-    { x: -180, z: 18, width: 25, depth: 5.5, rotY: 0 },
-    { x: 180, z: 18, width: 25, depth: 5.5, rotY: 0 },
-    { x: -180, z: 180 + 18, width: 25, depth: 5.5, rotY: 0 },
-    { x: 180, z: 180 + 18, width: 25, depth: 5.5, rotY: 0 },
+    // SE Bellagio Lakeside Grand Villas overlooking South & East Lake Como!
+    { x: 244, z: 242, w: 32, d: 26, h: 16, awning: 'south', kind: 'townhome' },
+    // Cozy lakeside wooden boathouses along the Lake Como promenade edge
+    { x: 318, z: 68, w: 14, d: 24, h: 8.5, awning: 'west', kind: 'warehouse' },
+    { x: 318, z: 222, w: 14, d: 24, h: 8.5, awning: 'west', kind: 'warehouse' },
+    { x: 226, z: 318, w: 24, d: 14, h: 8.5, awning: 'north', kind: 'warehouse' },
   ];
 
+  for (let i = 0; i < comoVillaSpecs.length; i++) {
+    const v = comoVillaSpecs[i];
+    pushBuilding(
+      {
+        x: v.x,
+        z: v.z,
+        w: v.w,
+        d: v.d,
+        h: v.h,
+        kind: v.kind ?? 'townhome',
+        district: 'docks',
+        wallColor: comoPalette[i % comoPalette.length],
+        roofColor: comoRoofs[i % comoRoofs.length],
+        pitchedRoof: true,
+        floors: v.kind === 'warehouse' ? 1 : 3,
+        awningSide: v.awning,
+        awningColor: awningPalette[i % awningPalette.length],
+      },
+      5.5,
+    );
+  }
+
+  // Lake Como lush manicured Cypress & Light-Pink Blossom lakeside promenade trees!
+  for (let z = 34; z <= 274; z += 30) {
+    pushTree({ x: 312, z, kind: z % 60 === 0 ? 'sakura' : 'cypress', scale: 1.15, seed: 6100 + z, inPlanter: true }, 2.4);
+  }
+  for (let x = 36; x <= 276; x += 30) {
+    pushTree({ x, z: 312, kind: x % 60 === 0 ? 'sakura' : 'cypress', scale: 1.15, seed: 6400 + x, inPlanter: true }, 2.4);
+  }
+  const comoGardenSpots: Array<[number, number]> = [
+    [66, 86],
+    [138, 86],
+    [82, 152],
+    [136, 150],
+    [224, 82],
+    [262, 146],
+    [88, 214],
+    [142, 264],
+    [228, 214],
+    [266, 266],
+  ];
+  for (let i = 0; i < comoGardenSpots.length; i++) {
+    pushTree(
+      {
+        x: comoGardenSpots[i][0],
+        z: comoGardenSpots[i][1],
+        kind: i % 2 === 0 ? 'sakura' : 'cypress',
+        scale: 1.12,
+        seed: 6700 + i * 23,
+      },
+      3.5,
+    );
+  }
+
+  // Lake Como lakeside cast-iron lamps
+  for (let z = 48; z <= 264; z += 48) {
+    pushLamp({ x: 279, z, rotY: Math.PI * 0.5, hasBanner: false, bannerColor: '#e0a028' });
+  }
+  for (let x = 48; x <= 264; x += 48) {
+    pushLamp({ x, z: 279, rotY: 0, hasBanner: false, bannerColor: '#e0a028' });
+  }
+
+  // ---------------------------------------------------------------------------
+  // 5. CROSSWALKS & ROAD ARROWS AROUND ALL 5 GRAND PIAZZAS!
+  // ---------------------------------------------------------------------------
+  const crosswalks: CrosswalkDef[] = [];
   const arrows: RoadArrowDef[] = [];
-  // Roundabout tangential arrows (counter-clockwise drift flow, matching photo-2 & photo-3!)
-  for (let i = 0; i < 6; i++) {
-    const a = (i / 6) * Math.PI * 2 + 0.25;
-    const ar = 38;
-    const ax = rcx + Math.cos(a) * ar;
-    const az = rcz + Math.sin(a) * ar;
-    // Tangent along counter-clockwise
-    arrows.push({ x: ax, z: az, rotY: -a });
-  }
-  // Avenue directional lane arrows (matching photo-1!)
-  const straightArrowPairs: Array<{ x: number; z: number; horiz: boolean }> = [
-    { x: 55, z: -180, horiz: true },
-    { x: 92, z: -180, horiz: true },
-    { x: -45, z: -180, horiz: true },
-    { x: -135, z: -180, horiz: true },
-    { x: -245, z: -180, horiz: true },
-    { x: -180, z: -225, horiz: false },
-    { x: -180, z: -135, horiz: false },
-    { x: -180, z: -45, horiz: false },
-    { x: 0, z: -90, horiz: false },
-    { x: 0, z: 90, horiz: false },
-    { x: 180, z: -60, horiz: false },
-    { x: 180, z: 90, horiz: false },
-    { x: -135, z: 264, horiz: true },
-    { x: -45, z: 264, horiz: true },
-    { x: 90, z: 180, horiz: true },
-    { x: 240, z: 295, horiz: true },
-  ];
-  for (const p of straightArrowPairs) {
-    if (p.horiz) {
-      arrows.push({ x: p.x, z: p.z - 6.5, rotY: -Math.PI * 0.5 });
-      arrows.push({ x: p.x, z: p.z + 6.5, rotY: Math.PI * 0.5 });
-    } else {
-      arrows.push({ x: p.x - 6.5, z: p.z, rotY: 0 });
-      arrows.push({ x: p.x + 6.5, z: p.z, rotY: Math.PI });
-    }
+
+  for (const rb of roundabouts) {
+    const entryR = rb.outerR + 5;
+    const arrowR = rb.outerR + 18;
+    crosswalks.push(
+      { x: rb.x - entryR, z: rb.z, width: 24, depth: 5.5, rotY: Math.PI * 0.5, hasYieldTeeth: rb.isHero, yieldOffsetZ: -4.2 },
+      { x: rb.x + entryR, z: rb.z, width: 24, depth: 5.5, rotY: -Math.PI * 0.5, hasYieldTeeth: rb.isHero, yieldOffsetZ: -4.2 },
+      { x: rb.x, z: rb.z - entryR, width: 24, depth: 5.5, rotY: 0, hasYieldTeeth: rb.isHero, yieldOffsetZ: -4.2 },
+      { x: rb.x, z: rb.z + entryR, width: 24, depth: 5.5, rotY: Math.PI, hasYieldTeeth: rb.isHero, yieldOffsetZ: -4.2 },
+    );
+    arrows.push(
+      { x: rb.x - arrowR, z: rb.z + 6, rotY: Math.PI * 0.5 },
+      { x: rb.x + arrowR, z: rb.z - 6, rotY: -Math.PI * 0.5 },
+      { x: rb.x - 6, z: rb.z - arrowR, rotY: 0 },
+      { x: rb.x + 6, z: rb.z + arrowR, rotY: Math.PI },
+    );
   }
 
   return {
@@ -1386,9 +1320,6 @@ export function buildWorldMapData(): WorldMapData {
   };
 }
 
-/**
- * Spatial query: is point (x, z) currently inside any painted Magenta Drift Zone?
- */
 export function queryIsInDriftZone(x: number, z: number, driftZones: DriftZoneDef[]): boolean {
   for (const dz of driftZones) {
     if (dz.kind === 'ring') {
@@ -1406,21 +1337,23 @@ export function queryIsInDriftZone(x: number, z: number, driftZones: DriftZoneDe
   return false;
 }
 
-/**
- * Spatial query: is point (x, z) on drivable asphalt road or dock drift yard?
- */
 export function queryIsOnRoad(x: number, z: number, map: WorldMapData): boolean {
-  for (const c of map.colliders) {
-    if (x >= c.minX && x <= c.maxX && z >= c.minZ && z <= c.maxZ) {
-      return false;
+  for (const rb of map.roundabouts) {
+    const d = Math.hypot(x - rb.x, z - rb.z);
+    if (d >= rb.innerR - 0.5 && d <= rb.outerR + 1.0) return true;
+  }
+  for (const r of map.roads) {
+    const { dist } = pointToSegmentDist(x, z, r.x1, r.z1, r.x2, r.z2);
+    if (dist <= r.width * 0.5 + 1.0) return true;
+  }
+  for (const pad of map.asphaltPads) {
+    if (x >= pad.minX && x <= pad.maxX && z >= pad.minZ && z <= pad.maxZ) {
+      return true;
     }
   }
-  return isPointNearRoad(x, z, map.roads, map.roundabouts, map.asphaltPads, 0);
+  return false;
 }
 
-/**
- * Finds the nearest drivable road center point + road heading (useful for unstuck / busted respawn!).
- */
 export function queryNearestRoadPoint(
   x: number,
   z: number,
@@ -1432,37 +1365,32 @@ export function queryNearestRoadPoint(
   let bestHeading: number = SPAWN_POINT.heading;
 
   for (const r of map.roads) {
-    const res = pointToSegmentDist(x, z, r.x1, r.z1, r.x2, r.z2);
-    if (res.dist < bestDist) {
-      bestDist = res.dist;
-      bestX = res.cx;
-      bestZ = res.cz;
+    const { dist, projX, projZ } = pointToSegmentDist(x, z, r.x1, r.z1, r.x2, r.z2);
+    if (dist < bestDist) {
+      bestDist = dist;
+      bestX = projX;
+      bestZ = projZ;
       bestHeading = Math.atan2(r.x2 - r.x1, r.z2 - r.z1);
     }
   }
 
   for (const rb of map.roundabouts) {
-    const midR = (rb.innerR + rb.outerR) * 0.5;
     const dx = x - rb.x;
     const dz = z - rb.z;
     const d = Math.hypot(dx, dz) || 1;
-    const radialDist = Math.abs(d - midR);
-    if (radialDist < bestDist) {
-      bestDist = radialDist;
-      const angle = Math.atan2(dz, dx);
-      bestX = rb.x + Math.cos(angle) * midR;
-      bestZ = rb.z + Math.sin(angle) * midR;
-      // Tangent heading counter-clockwise
-      bestHeading = Math.atan2(-Math.sin(angle), Math.cos(angle));
+    const midR = (rb.innerR + rb.outerR) * 0.5;
+    const ringDist = Math.abs(d - midR);
+    if (ringDist < bestDist) {
+      bestDist = ringDist;
+      bestX = rb.x + (dx / d) * midR;
+      bestZ = rb.z + (dz / d) * midR;
+      bestHeading = Math.atan2(dz / d, -dx / d);
     }
   }
 
   return { x: bestX, z: bestZ, heading: bestHeading };
 }
 
-/**
- * Converts map data into clean static minimap geometry for MinimapRenderer.
- */
 export function buildMinimapStaticData(map: WorldMapData): {
   roads: MinimapRoad[];
   roundabouts: MinimapRoundabout[];
@@ -1482,6 +1410,6 @@ export function buildMinimapStaticData(map: WorldMapData): {
       innerR: rb.innerR,
       outerR: rb.outerR,
     })),
-    waterZones: map.waterZones.map((w) => ({ ...w })),
+    waterZones: map.waterZones,
   };
 }

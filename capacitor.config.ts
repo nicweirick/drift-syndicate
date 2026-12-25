@@ -2,7 +2,7 @@ import type { CapacitorConfig } from '@capacitor/cli';
 
 const config: CapacitorConfig = {
   appId: 'com.driftsyndicate.game',
-  appName: 'Drift Syndicate',
+  appName: 'Drift Syndicate: Solar Riviera',
   webDir: 'dist',
   backgroundColor: '#89cce0',
   ios: {

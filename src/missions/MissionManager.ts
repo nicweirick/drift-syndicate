@@ -8,13 +8,14 @@ import {
   RivalHudMarker,
   TrafficObstacle,
 } from '../types';
-import { computeMedalTier } from '../data/chapters';
+import { computeAnyMissionMedalTier, type StageId } from '../data/stages';
 import {
   MISSIONS,
   MissionDefinition,
   MissionPoint,
   ensureClearPosition,
   getMissionById,
+  getMissionsForStage,
 } from './MissionDefinitions';
 import {
   RivalManager,
@@ -141,7 +142,7 @@ interface StuntRampTarget {
 const STICKY_PROMPT_GRACE_SEC = 2.5;
 const PER_MISSION_COOLDOWN_SEC = 4.5;
 const DRIFT_ZONE_RING_RADIUS = 52;
-const DRIFT_ZONE_COLOR = '#d96248';
+const DRIFT_ZONE_COLOR = '#FFC8A2';
 const DRIFT_ARROW_HIDE_RADIUS = 95;
 const GOLD_ACCENT = 0xf0b429;
 const GOLD_HEX = '#f0b429';
@@ -197,7 +198,8 @@ export class MissionManager {
   private colliders: BoxCollider[] = [];
   private worldRamps: JumpRamp[] = [];
 
-  private readonly missions: MissionDefinition[];
+  private stageId: StageId = 'stage-1';
+  private missions: MissionDefinition[];
   private readonly beacons: BeaconVisual[] = [];
 
   // Active checkpoint & preview visuals (pre-built once, zero per-frame allocations)
@@ -712,6 +714,56 @@ export class MissionManager {
 
   public getGhostManager(): GhostManager {
     return this.ghost;
+  }
+
+  public getStageId(): StageId {
+    return this.stageId;
+  }
+
+  /**
+   * Switches active mission set & 3D start beacons between Stage 1 (Classic Italy)
+   * and Stage 2 (Dolomites & Venice), clearing any active mission/cooldowns cleanly.
+   */
+  public setStage(
+    stageId: StageId,
+    colliders?: BoxCollider[],
+    ramps?: JumpRamp[]
+  ): void {
+    this.clearActiveMissionState();
+    this.missionCooldowns.clear();
+    this.stageId = stageId;
+
+    const source = getMissionsForStage(stageId);
+    this.missions = source.map((m) => ({
+      ...m,
+      startPoint: { ...m.startPoint },
+      checkpoints: m.checkpoints?.map((cp) => ({ ...cp })),
+      safehousePoint: m.safehousePoint ? { ...m.safehousePoint } : undefined,
+      rivals: m.rivals?.map((r) => ({ ...r })),
+      podiumRewards: m.podiumRewards ? [...m.podiumRewards] : undefined,
+      chainConfig: m.chainConfig
+        ? {
+            ...m.chainConfig,
+            stage2Checkpoints: m.chainConfig.stage2Checkpoints.map((cp) => ({ ...cp })),
+          }
+        : undefined,
+    }));
+
+    if (colliders) {
+      this.ensureClearOfColliders(colliders);
+    }
+    if (ramps) {
+      this.setRamps(ramps);
+    }
+
+    // Dispose and rebuild start beacons cleanly for the new stage
+    for (const b of this.beacons) {
+      disposeSubtree(b.group);
+      this.rootGroup.remove(b.group);
+    }
+    this.beacons.length = 0;
+    this.buildBeacons();
+    this.lastHudState = this.buildHudState(0);
   }
 
   public getActiveMission(): MissionDefinition | null {
@@ -1686,7 +1738,7 @@ export class MissionManager {
       this.lastPlayerZ,
       this.lastPlayerHeading
     );
-    const medal = computeMedalTier(m.id, elapsedSec, scoreMetric);
+    const medal = computeAnyMissionMedalTier(m.id, elapsedSec, scoreMetric);
 
     const meta: MissionCompleteMeta = {
       elapsedSec,

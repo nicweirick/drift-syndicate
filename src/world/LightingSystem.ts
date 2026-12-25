@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { TimeOfDay } from '../types';
+import { setWorldRimColor } from './ToonMaterials';
 
 export interface LightingUpdateResult {
   darkness: number;
@@ -15,13 +16,10 @@ interface LightingPreset {
   hemiSky: THREE.Color;
   hemiGround: THREE.Color;
   hemiIntensity: number;
+  rimColor: THREE.Color;
   darkness: number;
 }
 
-/**
- * Solar Riviera Daylight: warm golden-cream Mediterranean sunlight,
- * crisp azure sky, warm honey-sandstone ground bounce (no muddy gray shadows!).
- */
 const DAY_PRESET: LightingPreset = {
   sky: new THREE.Color('#89cce0'),
   fog: new THREE.Color('#d7e8ea'),
@@ -31,13 +29,10 @@ const DAY_PRESET: LightingPreset = {
   hemiSky: new THREE.Color(0xedf6fc),
   hemiGround: new THREE.Color(0xd9b88f),
   hemiIntensity: 1.02,
+  rimColor: new THREE.Color('#fff3d4'),
   darkness: 0,
 };
 
-/**
- * Tuscan Riviera Sunset: molten peach-gold low-angle sun, warm rosé-apricot horizon,
- * rich plum-terracotta shadow bounce & glowing amber café streetlamps.
- */
 const SUNSET_PRESET: LightingPreset = {
   sky: new THREE.Color('#eb9a78'),
   fog: new THREE.Color('#e89e82'),
@@ -47,13 +42,10 @@ const SUNSET_PRESET: LightingPreset = {
   hemiSky: new THREE.Color(0xffcba6),
   hemiGround: new THREE.Color(0x6e4c6d),
   hemiIntensity: 0.9,
+  rimColor: new THREE.Color('#ffc488'),
   darkness: 0.55,
 };
 
-/**
- * Mediterranean Midnight: deep navy-indigo coastal sky, crisp silver-blue moonlight,
- * lifted harbor bounce so warm amber café pools, villa windows & lighthouse beam pop!
- */
 const NIGHT_PRESET: LightingPreset = {
   sky: new THREE.Color('#142038'),
   fog: new THREE.Color('#1a2946'),
@@ -63,6 +55,7 @@ const NIGHT_PRESET: LightingPreset = {
   hemiSky: new THREE.Color(0x4c6aa8),
   hemiGround: new THREE.Color(0x2d385c),
   hemiIntensity: 0.76,
+  rimColor: new THREE.Color('#7eb0f5'),
   darkness: 1.0,
 };
 
@@ -75,7 +68,7 @@ function smoothstep(edge0: number, edge1: number, x: number): number {
 
 /**
  * Smooth Day / Sunset / Night / Auto Solar Riviera lighting controller.
- * Zero per-frame heap allocations; keeps shadow camera cleanly centered on sunLight.target.
+ * Synchronizes directional sunlight, hemisphere bounce, fog, sky, and cel rim-light tint.
  */
 export class LightingSystem {
   private mode: TimeOfDay = 'day';
@@ -88,6 +81,7 @@ export class LightingSystem {
   private readonly curSunOffset = DAY_PRESET.sunOffset.clone();
   private readonly curHemiSky = DAY_PRESET.hemiSky.clone();
   private readonly curHemiGround = DAY_PRESET.hemiGround.clone();
+  private readonly curRimColor = DAY_PRESET.rimColor.clone();
   private curSunIntensity = DAY_PRESET.sunIntensity;
   private curHemiIntensity = DAY_PRESET.hemiIntensity;
   private curDarkness = 0;
@@ -99,6 +93,7 @@ export class LightingSystem {
   private readonly tgtSunOffset = new THREE.Vector3();
   private readonly tgtHemiSky = new THREE.Color();
   private readonly tgtHemiGround = new THREE.Color();
+  private readonly tgtRimColor = new THREE.Color();
   private tgtSunIntensity = DAY_PRESET.sunIntensity;
   private tgtHemiIntensity = DAY_PRESET.hemiIntensity;
   private tgtDarkness = 0;
@@ -134,6 +129,7 @@ export class LightingSystem {
     this.tgtSunOffset.copy(a.sunOffset).lerp(b.sunOffset, t);
     this.tgtHemiSky.copy(a.hemiSky).lerp(b.hemiSky, t);
     this.tgtHemiGround.copy(a.hemiGround).lerp(b.hemiGround, t);
+    this.tgtRimColor.copy(a.rimColor).lerp(b.rimColor, t);
     this.tgtSunIntensity = a.sunIntensity + (b.sunIntensity - a.sunIntensity) * t;
     this.tgtHemiIntensity = a.hemiIntensity + (b.hemiIntensity - a.hemiIntensity) * t;
     this.tgtDarkness = a.darkness + (b.darkness - a.darkness) * t;
@@ -146,6 +142,7 @@ export class LightingSystem {
     this.tgtSunOffset.copy(p.sunOffset);
     this.tgtHemiSky.copy(p.hemiSky);
     this.tgtHemiGround.copy(p.hemiGround);
+    this.tgtRimColor.copy(p.rimColor);
     this.tgtSunIntensity = p.sunIntensity;
     this.tgtHemiIntensity = p.hemiIntensity;
     this.tgtDarkness = p.darkness;
@@ -207,6 +204,7 @@ export class LightingSystem {
     this.curSunOffset.lerp(this.tgtSunOffset, alpha);
     this.curHemiSky.lerp(this.tgtHemiSky, alpha);
     this.curHemiGround.lerp(this.tgtHemiGround, alpha);
+    this.curRimColor.lerp(this.tgtRimColor, alpha);
     this.curSunIntensity += (this.tgtSunIntensity - this.curSunIntensity) * alpha;
     this.curHemiIntensity += (this.tgtHemiIntensity - this.curHemiIntensity) * alpha;
     this.curDarkness += (this.tgtDarkness - this.curDarkness) * alpha;
@@ -222,6 +220,8 @@ export class LightingSystem {
     hemiLight.color.copy(this.curHemiSky);
     hemiLight.groundColor.copy(this.curHemiGround);
     hemiLight.intensity = this.curHemiIntensity;
+
+    setWorldRimColor(this.curRimColor);
 
     if (scene.background instanceof THREE.Color) {
       scene.background.copy(this.curSky);

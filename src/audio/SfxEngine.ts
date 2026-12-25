@@ -68,6 +68,12 @@ export class SfxEngine {
   private engineFilter: BiquadFilterNode | null = null;
   private engineGain: GainNode | null = null;
 
+  // Optional Roots supercharger whine (e.g. Mini Sovrano S/C)
+  private scWhineOsc: OscillatorNode | null = null;
+  private scWhineHarm: OscillatorNode | null = null;
+  private scWhineFilter: BiquadFilterNode | null = null;
+  private scWhineGain: GainNode | null = null;
+
   // Continuous tire screech nodes
   private screechNoiseSrc: AudioBufferSourceNode | null = null;
   private screechBandpass: BiquadFilterNode | null = null;
@@ -92,6 +98,7 @@ export class SfxEngine {
   private smoothedRpm = 0.12;
   private currentGear = 1;
   private gearShiftDip = 0;
+  private engineSilenced = false;
 
   // Rate-limiting timestamps for rapid collisions/smashes/horns/jumps
   private lastSmashTime = -1;
@@ -127,13 +134,15 @@ export class SfxEngine {
     if (this.continuousStarted) {
       if (this.engineGain) {
         const now = this.ctx.currentTime;
-        this.engineGain.gain.setTargetAtTime(this.muted ? 0.0 : 0.048, now, 0.04);
+        const target = this.muted || this.engineSilenced ? 0.0 : 0.048;
+        this.engineGain.gain.setTargetAtTime(target, now, 0.05);
       }
       return;
     }
 
     this.continuousStarted = true;
     this.setupContinuousEngine(this.ctx, this.outputNode);
+    this.setupContinuousSupercharger(this.ctx, this.outputNode);
     this.setupContinuousTireScreech(this.ctx, this.outputNode);
     this.setupContinuousNitro(this.ctx, this.outputNode);
     this.setupContinuousSiren(this.ctx, this.outputNode);
@@ -141,6 +150,23 @@ export class SfxEngine {
 
   public setMuted(muted: boolean): void {
     this.muted = muted;
+  }
+
+  public setEngineSilenced(silenced: boolean): void {
+    this.engineSilenced = silenced;
+    if (this.ctx && this.ctx.state === 'running') {
+      const now = this.ctx.currentTime;
+      if (this.engineGain) {
+        this.engineGain.gain.setTargetAtTime(
+          this.muted || silenced ? 0.0 : 0.048,
+          now,
+          0.08,
+        );
+      }
+      if (silenced && this.scWhineGain) {
+        this.scWhineGain.gain.setTargetAtTime(0.0, now, 0.06);
+      }
+    }
   }
 
   private setupContinuousEngine(ctx: AudioContext, dest: AudioNode): void {
@@ -174,7 +200,7 @@ export class SfxEngine {
 
     const gain = ctx.createGain();
     gain.gain.setValueAtTime(0.0001, now);
-    if (!this.muted) {
+    if (!this.muted && !this.engineSilenced) {
       gain.gain.setTargetAtTime(0.048, now, 0.04);
     }
 
@@ -198,6 +224,44 @@ export class SfxEngine {
     this.engineHarmGain = harmGain;
     this.engineFilter = filter;
     this.engineGain = gain;
+  }
+
+  private setupContinuousSupercharger(ctx: AudioContext, dest: AudioNode): void {
+    const now = ctx.currentTime;
+
+    // Iconic Roots blower whine: pure sine core + subtle triangle 1.5x/2x harmonic
+    const osc = ctx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(1100, now);
+
+    const harm = ctx.createOscillator();
+    harm.type = 'triangle';
+    harm.frequency.setValueAtTime(2200, now);
+
+    const harmGain = ctx.createGain();
+    harmGain.gain.value = 0.22;
+
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(1400, now);
+    bp.Q.value = 2.8;
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0, now);
+
+    osc.connect(bp);
+    harm.connect(harmGain);
+    harmGain.connect(bp);
+    bp.connect(gain);
+    gain.connect(dest);
+
+    osc.start(now);
+    harm.start(now);
+
+    this.scWhineOsc = osc;
+    this.scWhineHarm = harm;
+    this.scWhineFilter = bp;
+    this.scWhineGain = gain;
   }
 
   private setupContinuousTireScreech(ctx: AudioContext, dest: AudioNode): void {
@@ -299,13 +363,15 @@ export class SfxEngine {
   }
 
   /**
-   * Frame update for continuous engine, tire screech, nitro whoosh, and police siren.
+   * Frame update for continuous engine, optional supercharger whine, tire screech,
+   * nitro whoosh, and police siren.
    */
   public update(
     dt: number,
     vehicle: VehicleState,
     police: PoliceHudState,
     carEnginePitch: number,
+    supercharged = false,
   ): void {
     if (!this.ctx || this.ctx.state !== 'running') return;
     if (!this.continuousStarted) {
@@ -316,13 +382,19 @@ export class SfxEngine {
     const now = this.ctx.currentTime;
     const pitchScale = clamp(safeFinite(carEnginePitch, 1.0), 0.6, 1.85);
 
-    this.updateEngine(safeDt, now, vehicle, pitchScale);
+    this.updateEngine(safeDt, now, vehicle, pitchScale, Boolean(supercharged));
     this.updateTireScreech(now, vehicle);
     this.updateNitroWhoosh(now, vehicle);
     this.updatePoliceSiren(safeDt, now, police);
   }
 
-  private updateEngine(dt: number, now: number, vehicle: VehicleState, pitchScale: number): void {
+  private updateEngine(
+    dt: number,
+    now: number,
+    vehicle: VehicleState,
+    pitchScale: number,
+    supercharged: boolean,
+  ): void {
     if (
       !this.engineSaw ||
       !this.engineSub ||
@@ -390,12 +462,36 @@ export class SfxEngine {
     const harmLevel = clamp(0.08 + this.smoothedRpm * 0.14 + (vehicle.isBoosting ? 0.12 : 0), 0.05, 0.36);
     this.engineHarmGain.gain.setTargetAtTime(harmLevel, now, 0.05);
 
-    // Non-fatiguing balanced engine volume
+    // Non-fatiguing balanced engine volume (silenced cleanly while on Title Screen)
     const speedFactor = clamp(speedKmh / 140, 0, 1);
-    const engGain = this.muted
-      ? 0.0
-      : clamp(0.048 + speedFactor * 0.068 + throttleLoad * 0.022 + (vehicle.isBoosting ? 0.03 : 0), 0.04, 0.165);
+    const engGain =
+      this.muted || this.engineSilenced
+        ? 0.0
+        : clamp(0.048 + speedFactor * 0.068 + throttleLoad * 0.022 + (vehicle.isBoosting ? 0.03 : 0), 0.04, 0.165);
     this.engineGain.gain.setTargetAtTime(engGain, now, 0.055);
+
+    // Roots supercharger whine (~1.08kHz..3.75kHz) for supercharged cars (e.g. Mini Sovrano S/C)
+    if (this.scWhineOsc && this.scWhineHarm && this.scWhineFilter && this.scWhineGain) {
+      if (!supercharged || this.muted || this.engineSilenced) {
+        this.scWhineGain.gain.setTargetAtTime(0.0, now, 0.05);
+      } else {
+        const whineHz = clamp(
+          1060 + this.smoothedRpm * 1720 + speedFactor * 480 + (vehicle.isBoosting ? 420 : 0),
+          1050,
+          3800,
+        );
+        this.scWhineOsc.frequency.setTargetAtTime(whineHz, now, 0.035);
+        this.scWhineHarm.frequency.setTargetAtTime(Math.min(7600, whineHz * 1.5), now, 0.035);
+        this.scWhineFilter.frequency.setTargetAtTime(whineHz * 1.08, now, 0.04);
+
+        const whineGain = clamp(
+          0.004 + speedFactor * 0.014 + throttleLoad * 0.011 + (vehicle.isBoosting ? 0.008 : 0),
+          0.003,
+          0.034,
+        );
+        this.scWhineGain.gain.setTargetAtTime(whineGain, now, 0.05);
+      }
+    }
   }
 
   private updateTireScreech(now: number, vehicle: VehicleState): void {
@@ -1501,6 +1597,8 @@ export class SfxEngine {
     stopNode(this.engineSaw);
     stopNode(this.engineSub);
     stopNode(this.engineHarm);
+    stopNode(this.scWhineOsc);
+    stopNode(this.scWhineHarm);
     stopNode(this.screechNoiseSrc);
     stopNode(this.screechWhistle);
     stopNode(this.nitroSrc);
@@ -1518,6 +1616,10 @@ export class SfxEngine {
     this.engineHarmGain = null;
     this.engineFilter = null;
     this.engineGain = null;
+    this.scWhineOsc = null;
+    this.scWhineHarm = null;
+    this.scWhineFilter = null;
+    this.scWhineGain = null;
     this.screechNoiseSrc = null;
     this.screechBandpass = null;
     this.screechGain = null;
